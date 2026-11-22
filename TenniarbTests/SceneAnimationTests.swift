@@ -157,6 +157,44 @@ final class SceneAnimationTests: XCTestCase {
         XCTAssertEqual(a.frames.map(\.offset), [0, 1])
     }
 
+    func testSVGAnimationsAndStillPicture() throws {
+        let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("web/fixtures/scene")
+        let fixture = try SceneLoader(root: fixtures).load("animations.tenn")
+        let screen = try XCTUnwrap(
+            fixture.build("Animations", measurer: Scene.TextMeasurer(estimated: true), eval: sceneEvalVars))
+        let svg = SceneSVG.document(screen)
+        for expected in [
+            "@keyframes spin{from{rotate:0deg}to{rotate:360deg}}",
+            "@keyframes pulse{0%{opacity:1}50%{opacity:0.25}100%{opacity:1}}",
+            "@keyframes breathe{0%{scale:1}50%{scale:1.4}100%{scale:1}}",
+            "@keyframes fade-in{from{opacity:0}to{opacity:1}}",
+            "@keyframes warm{from{fill:rgb(207,19,162)}to{fill:rgb(47,107,255)}}",
+            "@keyframes blink{from{opacity:1}to{opacity:0.1}}",
+            "animation:spin 1200ms linear infinite", "animation:spin 3s linear infinite",
+            "animation:pulse 1200ms ease-in-out infinite", "animation:pulse 1200ms ease-in-out 2",
+            "animation:breathe 900ms ease-out 2", "animation:breathe 900ms ease-in-out 2",
+            "animation:fade-in 600ms ease-out", "animation:fade-in 2s ease-in",
+            "animation:warm 2s linear infinite", "animation:blink 700ms ease-in 3",
+            "transform-box:fill-box;transform-origin:center", "id=\"tenniarb-anim-1\"", "opacity=\"0\"",
+        ] {
+            XCTAssertTrue(svg.contains(expected), "missing \(expected)")
+        }
+        XCTAssertEqual(svg.components(separatedBy: "@keyframes pulse{").count - 1, 1)
+        XCTAssertEqual(svg.components(separatedBy: "id=\"tenniarb-anim-").count - 1, 11)
+
+        let badge = try XCTUnwrap(
+            fixture.build("Animations.Badge", measurer: Scene.TextMeasurer(estimated: true), eval: sceneEvalVars))
+        let badgeSVG = SceneSVG.document(badge)
+        XCTAssertTrue(badgeSVG.contains("animation:pulse 1200ms ease-in-out infinite"))
+        XCTAssertTrue(badgeSVG.contains("@keyframes pulse{0%{opacity:1}50%{opacity:0.25}100%{opacity:1}}"))
+        XCTAssertEqual(badgeSVG.components(separatedBy: "id=\"tenniarb-anim-").count - 1, 1)
+
+        let still = try tree("element Screen { item Box { width 10; height 10 } }")
+        let stillScreen = try XCTUnwrap(still.build("Screen", measurer: Scene.TextMeasurer(estimated: true)))
+        XCTAssertFalse(SceneSVG.document(stillScreen).contains("@keyframes"))
+    }
+
     func testABadKeyframeIsWarned() throws {
         let tree = try tree(
             """

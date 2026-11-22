@@ -35,6 +35,22 @@ extension Scene {
 }
 
 extension Scene.Animation {
+    var shorthand: String {
+        let time: String
+        if duration.truncatingRemainder(dividingBy: 1) == 0 {
+            time = "\(cssNumber(duration))s"
+        } else {
+            time = "\(cssNumber(duration * 1000))ms"
+        }
+        var result = "\(name) \(time) \(easing)"
+        if repeatCount < 0 {
+            result += " infinite"
+        } else if repeatCount > 1 {
+            result += " \(repeatCount)"
+        }
+        return result
+    }
+
     /// The rotate in degrees, the scale and the opacity at now seconds, from the frames. loop plays a finite
     /// animation again after its end: the editor previews every animation that way.
     func values(at now: Double, loop: Bool) -> (rotate: Double, scale: Double, opacity: Double) {

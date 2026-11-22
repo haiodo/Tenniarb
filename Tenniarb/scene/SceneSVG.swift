@@ -37,6 +37,9 @@ private struct SVGWriter {
     private var nextID = 0
     private var hrefs: [String: String] = [:]
     private var rotations: [ObjectIdentifier: Double] = [:]
+    private var animationCSS = ""
+    private var animationNames: Set<String> = []
+    private var animationCount = 0
 
     init(_ screen: Scene.Screen) {
         self.screen = screen
@@ -46,6 +49,9 @@ private struct SVGWriter {
     mutating func document(scale: Double) -> String {
         item(screen.placed(), ox: 0, oy: 0, isRoot: true)
         links()
+        if !animationCSS.isEmpty {
+            defs.append("<style>\(esc(animationCSS))</style>")
+        }
         let w = num(screen.w)
         let h = num(screen.h)
         let width = num(ceil(screen.w * scale))
@@ -72,6 +78,20 @@ private struct SVGWriter {
             transform += " translate(\(cx) \(cy)) rotate(\(num(deg))) translate(-\(cx) -\(cy))"
         }
         var attrs = " transform=\"\(transform)\""
+        if let animation = screen.animation(of: pl) {
+            animationCount += 1
+            let name = "tenniarb-anim-\(animationCount)"
+            attrs += " id=\"\(name)\""
+            animationCSS += "#\(name){animation:\(animation.shorthand);transform-box:fill-box;transform-origin:center}"
+            if animationNames.insert(animation.name).inserted {
+                animationCSS += "@keyframes \(animation.name){"
+                for frame in animation.frames {
+                    let declarations = frame.props.map(decl).filter { !$0.isEmpty }.joined(separator: ";")
+                    animationCSS += "\(frame.percent){\(declarations)}"
+                }
+                animationCSS += "}"
+            }
+        }
         if !isRoot && st.opacity < 1 {
             attrs += " opacity=\"\(num(st.opacity))\""
         }
