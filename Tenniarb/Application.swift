@@ -345,6 +345,12 @@ public class TenniarbApplication: NSApplication {
         viewMenu.addItem(NSMenuItem(title: "Zoom In", action: #selector(SceneDrawView.zoomIn(_:)), keyEquivalent: "="))
         viewMenu.addItem(NSMenuItem(title: "Zoom Out", action: #selector(SceneDrawView.zoomOut(_:)), keyEquivalent: "-"))
         viewMenu.addItem(NSMenuItem(title: "Reset Zoom", action: #selector(SceneDrawView.resetZoom(_:)), keyEquivalent: "0"))
+        viewMenu.addItem(
+            NSMenuItem(title: "Zoom to Fit", action: #selector(ViewController.zoomToFitAction(_:)), keyEquivalent: "9"))
+        viewMenu.addItem(
+            NSMenuItem(
+                title: "Zoom to Selection", action: #selector(ViewController.zoomToSelectionAction(_:)),
+                keyEquivalent: ""))
 
         viewMenu.addItem(NSMenuItem.separator())
         let commentsItem = NSMenuItem(

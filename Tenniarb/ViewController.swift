@@ -469,6 +469,14 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         scene?.resetZoom(nil)
     }
 
+    @objc func zoomToFitAction(_ sender: Any?) {
+        editorViewController?.shownCanvas?.zoomToFit(nil)
+    }
+
+    @objc func zoomToSelectionAction(_ sender: Any?) {
+        editorViewController?.shownCanvas?.zoomToSelection(nil)
+    }
+
     func updateZoomLabel(_ percentage: Int) {
         zoomLabel?.stringValue = "\(percentage)%"
     }
@@ -597,6 +605,9 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             }
             if action == #selector(selectAllLinks) || action == #selector(selectAllItemsKind) {
                 return true
+            }
+            if action == #selector(self.zoomToFitAction(_:)) || action == #selector(self.zoomToSelectionAction(_:)) {
+                return editorViewController?.shownCanvas != nil
             }
             if action == #selector(self.editTitle(_:)) || action == #selector(self.editBody(_:)) || action == #selector(self.editValue(_:))
                 || action == #selector(self.showOperationBox(_:))

@@ -1256,15 +1256,23 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     // MARK: - Camera
 
     /// Fits the shown screen into the view, centered; a window starts here.
-    func zoomToFit() {
-        guard let screen else {
-            zoom = 1
-            pan = .zero
-            return
-        }
+    @objc func zoomToFit(_ sender: NSMenuItem? = nil) {
+        guard let screen else { return }
         let content = SceneCanvasView.contentSize(screen)
         zoom = SceneCanvasView.fitZoom(content.width, content.height, bounds.width, bounds.height)
         pan = .zero
+    }
+
+    /// Centres the first selected drawn item with a 10% reserve, as zoomToSelection of Go.
+    @objc func zoomToSelection(_ sender: NSMenuItem? = nil) {
+        guard let pl = placed(at: selection), pl.w > 0, pl.h > 0 else { return }
+        let z = SceneCanvasView.clampZoom(0.9 * min(bounds.width / pl.w, bounds.height / pl.h))
+        let centre = Scene.Point(x: pl.x + pl.w / 2, y: pl.y + pl.h / 2)
+        zoom = z
+        let o = fittedOrigin
+        pan = NSPoint(
+            x: bounds.midX - o.x - centre.x * z,
+            y: bounds.midY - o.y - centre.y * z)
     }
 
     /// Multiplies the zoom by factor about a point of the view, keeping the scene point under it there.

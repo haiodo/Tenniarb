@@ -1054,4 +1054,150 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
             "a layout keeps the camera")
     }
 
+    /// The View menu reaches the canvas through the window controller while Items keeps the focus.
+    func testTheViewMenuZoomCommandsReachTheCanvasWhenFocusIsOutsideIt() throws {
+        let root = try workspace()
+        let document = try openTestDocument(copy("web/fixtures/scene/scene-text.tenn", to: root))
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        let window = try XCTUnwrap(vc.view.window)
+        window.makeKeyAndOrderFront(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let canvas = try XCTUnwrap(vc.editorViewController?.shownCanvas)
+        let outline = try XCTUnwrap(vc.outlineSidebarController?.itemsOutlineView)
+
+        XCTAssertTrue(window.makeFirstResponder(outline))
+        XCTAssertTrue(window.firstResponder === outline)
+        XCTAssertFalse(window.firstResponder === canvas)
+        XCTAssertTrue(window.contentViewController === vc)
+
+        var responder: NSResponder? = outline.nextResponder
+        while let next = responder, next !== vc {
+            responder = next.nextResponder
+        }
+        XCTAssertTrue(responder === vc, "the ViewController is not in the responder chain")
+
+        let menu = try XCTUnwrap(NSApp.mainMenu?.items.compactMap(\.submenu).first { $0.title == "View" })
+        let fit = try XCTUnwrap(menu.items.first { $0.action == #selector(ViewController.zoomToFitAction(_:)) })
+        let selection = try XCTUnwrap(
+            menu.items.first { $0.action == #selector(ViewController.zoomToSelectionAction(_:)) })
+        XCTAssertEqual(fit.keyEquivalent, "9")
+        XCTAssertEqual(fit.keyEquivalentModifierMask, .command)
+        XCTAssertEqual(selection.keyEquivalent, "")
+        XCTAssertNil(fit.target)
+        XCTAssertNil(selection.target)
+        XCTAssertTrue(vc.validateMenuItem(fit))
+        XCTAssertTrue(vc.validateMenuItem(selection))
+
+        let screen = try XCTUnwrap(canvas.screen)
+        canvas.frame = NSRect(origin: .zero, size: NSSize(width: 335, height: 225))
+        canvas.zoom = 3
+        canvas.scroll(by: NSPoint(x: 40, y: -20))
+        XCTAssertTrue(window.makeFirstResponder(outline))
+        let fitAction = try XCTUnwrap(fit.action)
+        XCTAssertEqual(fitAction, #selector(ViewController.zoomToFitAction(_:)))
+        XCTAssertTrue(NSApp.sendAction(fitAction, to: vc, from: fit))
+        let content = SceneCanvasView.contentSize(screen)
+        XCTAssertEqual(
+            canvas.zoom,
+            SceneCanvasView.fitZoom(content.width, content.height, canvas.bounds.width, canvas.bounds.height),
+            accuracy: 1e-9)
+        XCTAssertEqual(canvas.pan, .zero)
+
+        let path = try XCTUnwrap(canvas.hitItem(Scene.Point(x: 220, y: 40)))
+        canvas.select(path)
+        let pl = try XCTUnwrap(canvas.placed(at: path))
+        canvas.frame = NSRect(origin: .zero, size: NSSize(width: 800, height: 600))
+        XCTAssertTrue(window.makeFirstResponder(outline))
+        let selectionAction = try XCTUnwrap(selection.action)
+        XCTAssertEqual(selectionAction, #selector(ViewController.zoomToSelectionAction(_:)))
+        XCTAssertTrue(NSApp.sendAction(selectionAction, to: vc, from: selection))
+        XCTAssertEqual(
+            canvas.zoom, SceneCanvasView.clampZoom(0.9 * min(800 / pl.w, 600 / pl.h)), accuracy: 1e-9)
+        let centre = canvas.viewPoint(Scene.Point(x: pl.x + pl.w / 2, y: pl.y + pl.h / 2))
+        XCTAssertEqual(centre.x, canvas.bounds.midX, accuracy: 1e-6)
+        XCTAssertEqual(centre.y, canvas.bounds.midY, accuracy: 1e-6)
+    }
+
+    /// Fit fills a frame smaller than the screen, as Go's FitCamera: no pan, both corners inside.
+    func testZoomToFitFitsTheScreenAndDropsThePan() throws {
+        let canvas = try canvas("web/fixtures/scene/scene-text.tenn")
+        let screen = try XCTUnwrap(canvas.screen)
+        canvas.frame = NSRect(origin: .zero, size: NSSize(width: 335, height: 225))
+        canvas.zoom = 3
+        canvas.scroll(by: NSPoint(x: 40, y: -20))
+
+        canvas.zoomToFit(nil)
+
+        let content = SceneCanvasView.contentSize(screen)
+        XCTAssertEqual(
+            canvas.zoom,
+            SceneCanvasView.fitZoom(content.width, content.height, canvas.bounds.width, canvas.bounds.height),
+            accuracy: 1e-9)
+        XCTAssertEqual(canvas.pan, .zero)
+        for p in [Scene.Point(x: 0, y: 0), Scene.Point(x: screen.w, y: screen.h)] {
+            let v = canvas.viewPoint(p)
+            XCTAssertTrue(canvas.bounds.contains(NSPoint(x: v.x, y: v.y)), "a screen corner is outside the view")
+        }
+    }
+
+    /// Selection centres the drawn item and leaves 10% on the tighter axis, as Go's zoomToSelection.
+    func testZoomToSelectionCentresTheItemWithAReserve() throws {
+        let canvas = try canvas("web/fixtures/scene/scene-text.tenn")
+        let path = try XCTUnwrap(canvas.hitItem(Scene.Point(x: 220, y: 40)))
+        canvas.select(path)
+        let pl = try XCTUnwrap(canvas.placed(at: path))
+        canvas.frame = NSRect(origin: .zero, size: NSSize(width: 800, height: 600))
+
+        canvas.zoomToSelection(nil)
+
+        let expected = SceneCanvasView.clampZoom(0.9 * min(800 / pl.w, 600 / pl.h))
+        XCTAssertEqual(canvas.zoom, expected, accuracy: 1e-9)
+        let centre = canvas.viewPoint(Scene.Point(x: pl.x + pl.w / 2, y: pl.y + pl.h / 2))
+        XCTAssertEqual(centre.x, canvas.bounds.midX, accuracy: 1e-6)
+        XCTAssertEqual(centre.y, canvas.bounds.midY, accuracy: 1e-6)
+        let ratioW = pl.w * canvas.zoom / canvas.bounds.width
+        let ratioH = pl.h * canvas.zoom / canvas.bounds.height
+        XCTAssertLessThanOrEqual(ratioW, 0.9 + 1e-9)
+        XCTAssertLessThanOrEqual(ratioH, 0.9 + 1e-9)
+        XCTAssertEqual(max(ratioW, ratioH), 0.9, accuracy: 1e-9, "the tighter axis fills the reserve")
+    }
+
+    /// Without a drawn selection the command leaves the camera alone, as Go's zoomToSelection.
+    func testZoomToSelectionLeavesTheCameraWithoutADrawnSelection() throws {
+        let canvas = try canvas("web/fixtures/scene/scene-text.tenn")
+        XCTAssertNil(canvas.selection)
+        canvas.zoom = 3
+        canvas.scroll(by: NSPoint(x: 40, y: -20))
+        let pan = canvas.pan
+
+        canvas.zoomToSelection(nil)
+
+        XCTAssertEqual(canvas.zoom, 3, accuracy: 1e-9)
+        XCTAssertEqual(canvas.pan, pan)
+    }
+
+    /// A zero-size item cannot fit, so the command keeps the camera, as Go's pl.W <= 0 guard.
+    func testZoomToSelectionLeavesTheCameraForAZeroSizeItem() throws {
+        let canvas = try canvas(
+            text: """
+                element A {
+                    item Zero { width 0; height 0 }
+                }
+                """)
+        canvas.select([0])
+        let zero = try XCTUnwrap(canvas.placed(at: [0]))
+        XCTAssertEqual(zero.r.name, "Zero")
+        XCTAssertEqual(zero.w, 0, accuracy: 1e-9)
+        canvas.zoom = 3
+        canvas.scroll(by: NSPoint(x: 40, y: -20))
+        let pan = canvas.pan
+
+        canvas.zoomToSelection(nil)
+
+        XCTAssertEqual(canvas.zoom, 3, accuracy: 1e-9)
+        XCTAssertEqual(canvas.pan, pan)
+    }
+
 }
