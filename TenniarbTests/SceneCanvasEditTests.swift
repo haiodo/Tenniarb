@@ -181,7 +181,7 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
     // MARK: - Inline title
 
     func testDeleteAndEscapeOnTheCanvas() throws {
-        let document = try document("element Screen { item A { title Hello }; item B { title World } }")
+        let document = try document("element Screen { item A { title Hello }; item B { auto-layout column; title World } }")
         let before = try XCTUnwrap(document.sceneText)
         let canvas = try canvas(document)
         let path = try XCTUnwrap(path(in: canvas) { $0.src?.key == "A" })
