@@ -212,7 +212,13 @@ extension Scene.Tree {
     private func build(
         _ measurer: Scene.TextMeasurer, _ eval: Scene.EvalFunc?, _ classic: Scene.ClassicFunc?, _ expand: () -> Scene.RNode?
     ) -> Scene.Screen? {
-        let failures = diagnostics.filter { !$0.warn }.count
+        var local: [Scene.Diagnostic] = []
+        let previousSink = diagnosticSink
+        diagnosticSink = { local.append($0) }
+        defer {
+            diagnosticSink = previousSink
+            lastBuildDiagnostics = local
+        }
         guard let rn = expand() else { return nil }
         let p = Scene.Prep(self, measurer: measurer, eval: eval, classic: classic)
         p.classic = !sceneRoot(rn)
@@ -230,7 +236,7 @@ extension Scene.Tree {
         }
         applyStyles(rn)
         let root = p.root(rn)
-        if diagnostics.filter({ !$0.warn }).count > failures {
+        if local.contains(where: { !$0.warn }) {
             return nil
         }
         root.layout()

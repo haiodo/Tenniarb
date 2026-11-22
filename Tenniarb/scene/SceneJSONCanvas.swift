@@ -666,14 +666,12 @@ extension JSONCanvas {
         }
 
         func build(_ el: Scene.Node) throws -> Scene.Screen {
-            let before = tree.diagnostics.count
             // go/jsoncanvas builds with scene.Options{}: gfx.EstimateText, the metrics of the stand, not
             // the CoreText the window draws with.
             if let screen = tree.buildElement(el, measurer: Scene.TextMeasurer(estimated: true)) {
                 return screen
             }
-            let added = Array(tree.diagnostics.dropFirst(before))
-            let message = added.map { d in
+            let message = tree.lastBuildDiagnostics.map { d in
                 "\(d.pos): \(d.warn ? "warning: " : "")\(d.message)"
             }.joined(separator: "\n")
             throw CanvasError(message: message.isEmpty ? "the element does not build" : message)

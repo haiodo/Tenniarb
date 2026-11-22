@@ -321,4 +321,100 @@ final class SceneLoaderTests: XCTestCase {
         }
     }
 
+    func testDiagnosticsAreSortedAndWarningsStayNonFatal() throws {
+        let root = try workspace([
+            "a.tenn": """
+            element A --from-file "z/b.tenn"
+            element B {
+                item B1 { width ${1 +} }
+            }
+            """,
+            "z/b.tenn": """
+            element C {
+                kind Gadget
+                item C1 { width ${2 +} }
+            }
+            """,
+        ])
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let tree = try SceneLoader(root: root).load("a.tenn")
+        XCTAssertEqual(
+            tree.diagnostics.map { "\($0.pos.file):\($0.pos.line): \($0.warn ? "warning" : "error")" },
+            ["a.tenn:3: error", "z/b.tenn:2: warning", "z/b.tenn:3: error"])
+        XCTAssertEqual(tree.fatalCount, 2)
+        XCTAssertEqual(tree.diagnostics.filter(\.warn).count, 1)
+    }
+
+    func testTheSameBrokenFileMountedTwiceReportsEachDiagnosticOnce() throws {
+        let root = try workspace([
+            "main.tenn": """
+            element "Main" {
+                element "One" --from-file "bad.tenn"
+                element "Two" --from-file "bad.tenn"
+            }
+            """,
+            "bad.tenn": """
+            item "Bad" {
+                width ${1 +}
+                height ${2 +}
+            }
+            """,
+        ])
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let tree = try SceneLoader(root: root).load("main.tenn")
+        XCTAssertEqual(tree.diagnostics.count, 2, "\(tree.diagnostics)")
+        XCTAssertEqual(tree.diagnostics.filter { $0.message.hasPrefix("expression ") }.count, 2)
+        XCTAssertEqual(tree.fatalCount, 2)
+    }
+
+    func testARepeatedBuildKeepsTheSameDiagnostics() throws {
+        let root = try workspace([
+            "board.tenn": """
+            element "Screen" {
+                item "Box" {
+                    width 10
+                    height 10
+                    color linear
+                }
+            }
+            """
+        ])
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let tree = try SceneLoader(root: root).load("board.tenn")
+        XCTAssertTrue(tree.diagnostics.isEmpty)
+        let measurer = Scene.TextMeasurer(estimated: true)
+        _ = try XCTUnwrap(tree.build("Screen", measurer: measurer))
+        let first = tree.diagnostics.count
+        XCTAssertGreaterThanOrEqual(first, 1)
+        XCTAssertEqual(tree.fatalCount, 0)
+
+        _ = try XCTUnwrap(tree.build("Screen", measurer: measurer))
+        XCTAssertEqual(tree.diagnostics.count, first)
+    }
+
+    func testDiagnosticIdentityAndStableOrderingUseUTF8() {
+        let tree = Scene.Tree(root: URL(fileURLWithPath: "/"))
+        let composed = "é"
+        let decomposed = "e\u{301}"
+        tree.report(Scene.Pos(file: composed, line: 1, col: 1), warn: false, composed)
+        tree.report(Scene.Pos(file: decomposed, line: 2, col: 2), warn: false, composed)
+        tree.report(Scene.Pos(file: decomposed, line: 2, col: 1), warn: false, composed)
+        tree.report(Scene.Pos(file: decomposed, line: 2, col: 1), warn: false, decomposed)
+        tree.report(Scene.Pos(file: decomposed, line: 2, col: 1), warn: true, decomposed)
+        tree.report(Scene.Pos(file: decomposed, line: 2, col: 1), warn: true, decomposed)
+        tree.sortDiagnostics()
+
+        XCTAssertEqual(tree.diagnostics.count, 5)
+        XCTAssertEqual(tree.fatalCount, 4)
+        XCTAssertEqual(tree.diagnostics.map { Array($0.pos.file.utf8) },
+                       Array(repeating: Array(decomposed.utf8), count: 4) + [Array(composed.utf8)])
+        XCTAssertEqual(tree.diagnostics.map(\.pos.col), [1, 1, 1, 2, 1])
+        XCTAssertEqual(tree.diagnostics.prefix(3).map { Array($0.message.utf8) },
+                       [Array(composed.utf8), Array(decomposed.utf8), Array(decomposed.utf8)])
+        XCTAssertEqual(tree.diagnostics.prefix(3).map(\.warn), [false, false, true])
+    }
+
 }

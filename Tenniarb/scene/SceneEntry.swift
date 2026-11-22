@@ -46,6 +46,7 @@ extension SceneLoader {
             } catch {
                 let plain = try load(file)
                 plain.fail(property.pos, "entry: \(error)")
+                plain.sortDiagnostics()
                 return plain
             }
         }

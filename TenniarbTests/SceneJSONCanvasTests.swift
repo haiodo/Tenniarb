@@ -94,6 +94,28 @@ final class SceneJSONCanvasTests: XCTestCase {
 
     // MARK: - .tenn to canvas
 
+    func testRepeatedBuildAndExportReportTheSameError() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tenniarb-canvas-error-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try "element Screen { item Page { body --from-file \"missing.md\" } }\n"
+            .write(to: root.appendingPathComponent("board.tenn"), atomically: true, encoding: .utf8)
+        let tree = try SceneLoader(root: root).load("board.tenn")
+        let measurer = Scene.TextMeasurer(estimated: true)
+        XCTAssertNil(tree.build("Screen", measurer: measurer))
+        XCTAssertNil(tree.build("Screen", measurer: measurer))
+        var messages: [String] = []
+        for _ in 0..<2 {
+            XCTAssertThrowsError(try JSONCanvas.fromTree(tree)) { error in
+                messages.append(String(describing: error))
+            }
+        }
+        XCTAssertEqual(messages.count, 2)
+        XCTAssertEqual(messages.first, messages.last)
+        XCTAssertTrue(messages.first?.contains("no such file") == true)
+    }
+
     func testTennToCanvasMatchesGo() throws {
         let tool = try tool("tenn2canvas")
         let names = try FileManager.default.contentsOfDirectory(atPath: fixtures.path)

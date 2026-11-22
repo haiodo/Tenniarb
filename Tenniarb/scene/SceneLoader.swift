@@ -24,10 +24,24 @@ struct SceneLoadError: Error, CustomStringConvertible {
 }
 
 extension Scene {
-    struct Diagnostic: Equatable {
+    struct Diagnostic: Hashable {
         var pos: Pos
         var message: String
         var warn: Bool
+
+        static func == (lhs: Diagnostic, rhs: Diagnostic) -> Bool {
+            lhs.pos.file.utf8.elementsEqual(rhs.pos.file.utf8) && lhs.pos.line == rhs.pos.line
+                && lhs.pos.col == rhs.pos.col && lhs.warn == rhs.warn
+                && lhs.message.utf8.elementsEqual(rhs.message.utf8)
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(Array(pos.file.utf8))
+            hasher.combine(pos.line)
+            hasher.combine(pos.col)
+            hasher.combine(warn)
+            hasher.combine(Array(message.utf8))
+        }
     }
 
     /// A loaded workspace file with everything it imports.
@@ -39,6 +53,9 @@ extension Scene {
         var order: [Node] = []  // file roots in load order
         var texts: [String: String] = [:]  // text of every loaded file
         var diagnostics: [Diagnostic] = []
+        private var seen: Set<Diagnostic> = []
+        var diagnosticSink: ((Diagnostic) -> Void)?
+        var lastBuildDiagnostics: [Diagnostic] = []
         var ctxs: [ObjectIdentifier: MountCtx] = [:]  // file root -> the first chain of mounts that reaches it
 
         init(root: URL) {
@@ -56,7 +73,23 @@ extension Scene {
         var fatalCount: Int { diagnostics.filter { !$0.warn }.count }
 
         func report(_ pos: Pos, warn: Bool, _ message: String) {
-            diagnostics.append(Diagnostic(pos: pos, message: message, warn: warn))
+            let diagnostic = Diagnostic(pos: pos, message: message, warn: warn)
+            diagnosticSink?(diagnostic)
+            guard seen.insert(diagnostic).inserted else { return }
+            diagnostics.append(diagnostic)
+        }
+
+        func sortDiagnostics() {
+            diagnostics = diagnostics.enumerated().sorted { left, right in
+                let a = left.element.pos
+                let b = right.element.pos
+                if !a.file.utf8.elementsEqual(b.file.utf8) {
+                    return a.file.utf8.lexicographicallyPrecedes(b.file.utf8)
+                }
+                if a.line != b.line { return a.line < b.line }
+                if a.col != b.col { return a.col < b.col }
+                return left.offset < right.offset
+            }.map { $0.element }
         }
 
         /// Finds rel relative to file at, a slash path in the tree; ok is false when the result leaves the root.
@@ -143,6 +176,7 @@ final class SceneLoader {
             throw SceneLoadError(message: "\(relative(entryAbs)) does not mount \(relative(abs))")
         }
         tree.main = main
+        tree.sortDiagnostics()
         return tree
     }
 
