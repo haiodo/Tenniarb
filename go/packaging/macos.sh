@@ -11,7 +11,29 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 icon=$tmp/TennIco.icns
 cat "$root/Tenniarb/TennIco.icns" >"$icon"
 # The app icon is the Swift app's asset-catalog icon; TennIco.icns stays the document icon.
-ICON="$root/Tenniarb/Assets.xcassets/AppIcon.appiconset/Icon-v3.png" \
+# iconutil rejects every .iconset on macOS 27; build the icns from the 1024 px catalog icon instead.
+for size in 16 32 64 128 256 512 1024; do
+	sips -z "$size" "$size" "$root/Tenniarb/Assets.xcassets/AppIcon.appiconset/Icon-v3.png" --out "$tmp/icon-$size.png" >/dev/null
+done
+python3 - "$tmp" <<'PY'
+import struct
+import sys
+from pathlib import Path
+
+tmp = Path(sys.argv[1])
+types = [
+    ("icp4", 16), ("icp5", 32), ("icp6", 64),
+    ("ic07", 128), ("ic08", 256), ("ic09", 512), ("ic10", 1024),
+    ("ic11", 32), ("ic12", 64), ("ic13", 256), ("ic14", 512),
+]
+out = bytearray(b"icns\x00\x00\x00\x00")
+for kind, size in types:
+    png = (tmp / f"icon-{size}.png").read_bytes()
+    out += kind.encode("ascii") + struct.pack(">I", 8 + len(png)) + png
+struct.pack_into(">I", out, 4, len(out))
+(tmp / "AppIcon.icns").write_bytes(out)
+PY
+ICON="$tmp/AppIcon.icns" \
 	DOC_EXTS=tenn DOC_NAME="Tenniarb file" DOC_ICON=$icon DOC_UTI=tenniarb.tenn \
 	bash "$gowt/tooling/darwin/mkapp.sh" "$bin" "$out" Tenniarb >/dev/null # the module cache drops the exec bit
 app=$out/Tenniarb.app
