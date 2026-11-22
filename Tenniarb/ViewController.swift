@@ -20,7 +20,7 @@ import Cocoa
 import Tenn
 import UniformTypeIdentifiers
 
-class ViewController: NSViewController, IElementModelListener, NSMenuItemValidation, NSSplitViewDelegate {
+class ViewController: NSViewController, IElementModelListener, NSMenuItemValidation, NSSplitViewDelegate, NSTextViewDelegate {
 
     @IBOutlet weak var scene: SceneDrawView!
 
@@ -32,6 +32,12 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
     /// The tree of the document in this window; nil for a classic one.
     private var sceneTree: Scene.Tree?
+    private var sceneCodeVisible = true
+    private var sceneCodeTimer: DispatchWorkItem?
+    private var sceneCodeNode: Scene.Node?
+    private var sceneCodeSource = ""
+    private var sceneCodeApplying = false
+    private var sceneCodeSelection: [Int]?
 
     /// The document this window shows, for the scene canvas to write its edits through.
     weak var document: Document?
@@ -281,6 +287,10 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         worldTree.dataSource = self.outlineViewDelegate
 
         self.textViewDelegate = TextPropertiesDelegate(self, self.textView!)
+        if sceneTree != nil {
+            textView.delegate = self
+            refreshSceneCode()
+        }
 
         // Set up zoom level callback to update the label
         scene.onZoomChanged = { [weak self] percentage in
@@ -559,6 +569,10 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                 return canExportSelection
             }
             if action == #selector(exportSVG(_:)) {
+                return sceneTree != nil
+            }
+            if action == #selector(toggleSceneCode(_:)) {
+                menuItem.state = sceneCodeVisible ? .on : .off
                 return sceneTree != nil
             }
             if action == #selector(exportPagesPNG(_:)) || action == #selector(exportPagesPDF(_:)) {
@@ -883,11 +897,11 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     }
 
     func updateTextProperties() {
-        if document?.sceneTree == nil {
-            inspectorController?.refresh()
-        }
+        guard document?.sceneTree == nil else { return }
+        inspectorController?.refresh()
         if let element = self.selectedElement, let delegate = self.textViewDelegate {
             DispatchQueue.main.async(execute: {
+                guard self.document?.sceneTree == nil else { return }
                 delegate.setTextValue(element, self.activeItems.first)
             })
         }
@@ -913,11 +927,111 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     func setSceneTree(_ tree: Scene.Tree?) {
         sceneTree = tree
         if isViewLoaded {
+            textViewDelegate?.changes += 1
+            textView.delegate = tree == nil ? textViewDelegate : self
+            if tree == nil {
+                sceneCodeTimer?.cancel()
+                sceneCodeNode = nil
+                textView.isEditable = true
+            }
+            propertiesPanelController.containerView.isHidden = tree != nil && !sceneCodeVisible
             editorViewController?.showScene(tree)
             reloadSceneItems()
             inspectorController?.refresh()
             refreshCompare()
+            refreshSceneCode()
         }
+    }
+
+    @objc func toggleSceneCode(_ sender: Any?) {
+        guard sceneTree != nil else { return }
+        sceneCodeVisible.toggle()
+        propertiesPanelController.containerView.isHidden = !sceneCodeVisible
+        if sceneCodeVisible { refreshSceneCode() }
+    }
+
+    private func refreshSceneCode() {
+        guard sceneTree != nil, !sceneCodeApplying, let canvas = editorViewController?.sceneCanvas?.canvas else { return }
+        let node = canvas.selectedNode ?? canvas.screenNode
+        guard let node, let tree = sceneTree, let source = tree.source(node.pos.file) else {
+            sceneCodeTimer?.cancel()
+            sceneCodeNode = nil
+            sceneCodeSource = ""
+            textView.string = ""
+            textView.isEditable = false
+            return
+        }
+        let isPart = canvas.part(at: canvas.selection) != nil
+        if sceneCodeNode === node && sceneCodeSelection == canvas.selection
+            && sceneCodeSource.utf8.elementsEqual(source.utf8) { return }
+        sceneCodeTimer?.cancel()
+        sceneCodeNode = node
+        sceneCodeSelection = canvas.selection
+        sceneCodeSource = source
+        if isPart, let placed = canvas.placed(at: canvas.selection) {
+            let head = node.kind == .use ? commandText("use", node.path, "as", node.name) : commandText("item", node.name)
+            let lines = placed.props().map { prop in
+                "  " + commandText(prop.name, prop.val ?? prop.args.map { $0.getIdentText() ?? $0.toStr(0, false) })
+            }
+            textView.string = ([head + " {"] + lines + ["}"]).joined(separator: "\n")
+        } else {
+            textView.string = Scene.ownText(source, node: node)
+        }
+        textView.isEditable = node.kind != .file && node.pos.file == tree.main?.pos.file
+            && !isPart
+    }
+
+    func textDidChange(_ notification: Notification) {
+        guard notification.object as? NSTextView === textView, sceneTree != nil, textView.isEditable,
+            let node = sceneCodeNode, let document else { return }
+        sceneCodeTimer?.cancel()
+        let source = sceneCodeSource
+        let panel = textView.string
+        let selectionPath = sceneCodeSelection
+        let work = DispatchWorkItem { [weak self, weak node, weak document] in
+            guard let self, let node, let document, self.document === document, self.sceneCodeNode === node,
+                self.textView.string.utf8.elementsEqual(panel.utf8), let current = document.sceneText,
+                current.utf8.elementsEqual(source.utf8), let tree = self.sceneTree,
+                let canvas = self.editorViewController?.sceneCanvas?.canvas,
+                (canvas.selectedNode ?? canvas.screenNode) === node,
+                canvas.selection == selectionPath,
+                canvas.part(at: canvas.selection) == nil, node.pos.file == tree.main?.pos.file else { return }
+            guard !panel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                let edit = Scene.replaceOwnEdit(source, node: node, panel: panel) else {
+                canvas.setMessage("Not applied: invalid or empty code")
+                return
+            }
+            guard !Array(source.utf8)[edit.start..<edit.end].elementsEqual(edit.new.utf8) else { return }
+            let selection = self.textView.selectedRange()
+            self.sceneCodeApplying = true
+            var refresh = false
+            defer {
+                self.sceneCodeApplying = false
+                if refresh { self.refreshSceneCode() }
+            }
+            do {
+                try document.applySceneEdits([edit], in: node.pos.file)
+                if canvas.selection == nil && node !== canvas.screenNode && node.kind != .element {
+                    canvas.selectSource(at: node.range.start)
+                }
+                guard let next = canvas.selectedNode ?? canvas.screenNode,
+                    next.range.start == node.range.start && next.pos.file == node.pos.file else {
+                    self.sceneCodeNode = nil
+                    refresh = true
+                    return
+                }
+                self.sceneCodeNode = next
+                self.sceneCodeSelection = canvas.selection
+                self.sceneCodeSource = document.sceneText ?? ""
+                self.textView.string = panel
+                self.textView.setSelectedRange(selection)
+                canvas.setMessage(nil)
+            } catch {
+                canvas.setMessage(error.localizedDescription)
+            }
+        }
+        sceneCodeTimer = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
     }
 
     // MARK: - Compare with Git
@@ -1853,6 +1967,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         canvas.onSelectionChange = { [weak self] in
             inspector?()
             self?.navigationSync()
+            self?.refreshSceneCode()
         }
         canvas.onLinkSelectionChange = { [weak self] in self?.reloadSceneItems() }
         canvas.onLinkSelectionCleared = { [weak self] in

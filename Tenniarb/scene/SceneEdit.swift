@@ -578,3 +578,171 @@ func prependEdit(_ text: String, _ node: Scene.Node, _ cmd: String) -> Scene.Tex
     }
     return Scene.TextEdit(start: ls, end: ls, new: indentLines(cmd, indentAt(text, first)) + "\n")
 }
+
+private struct CodeStub {
+    var start: Int
+    var end: Int
+    var kid: Scene.Node
+    var full: Bool
+}
+
+private func codeRange(_ node: TennNode, _ ends: [Int: Int]) -> Scene.Range {
+    guard let token = node.token else { return Scene.Range() }
+    if node.kind == .BlockExpr, let end = ends[token.pos] {
+        return Scene.Range(start: token.pos, end: end)
+    }
+    let extra: Int
+    switch token.type {
+    case .stringLit, .expression, .expressionBlock, .markdownLit, .imageData: extra = 1
+    default: extra = 0
+    }
+    let end = (node.children ?? []).reduce(token.pos + token.size + extra) { max($0, codeRange($1, ends).end) }
+    return Scene.Range(start: token.pos, end: end)
+}
+
+private func codeKid(_ command: TennNode, _ owner: Scene.Kind) -> (Scene.Kind, String)? {
+    let children = command.children ?? []
+    guard command.kind == .Command, !children.isEmpty else { return nil }
+    let args = children.dropFirst().filter { $0.kind != .BlockExpr }.map { $0.getIdentText() ?? "" }
+    let first = args.first ?? ""
+    switch command.getIdent(0) {
+    case "item": return (.item, normalizeName(first))
+    case "slot" where owner == .item: return (.slot, normalizeName(first))
+    case "use" where args.count == 3 && args[1] == "as": return (.use, normalizeName(args[2]))
+    default: return nil
+    }
+}
+
+private func codeKids(_ command: TennNode, _ owner: Scene.Kind) -> [TennNode] {
+    var result: [TennNode] = []
+    for block in (command.children ?? []).dropFirst() where block.kind == .BlockExpr {
+        for child in block.children ?? [] where child.token != nil {
+            if codeKid(child, owner) != nil {
+                result.append(child)
+            } else if owner == .use, ["at", "replace", "slot"].contains(child.getIdent(0) ?? "") {
+                result.append(contentsOf: codeKids(child, owner))
+            }
+        }
+    }
+    return result
+}
+
+private func codeStubs(_ node: Scene.Node, _ code: String) -> ([CodeStub], TennNode?) {
+    let parser = TennParser()
+    let ast = parser.parse(code)
+    guard !parser.errors.hasErrors(), let root = ast.children?.first, root.token != nil else { return ([], nil) }
+    let kids = sceneKids(node)
+    let ends = tennBlockEnds(code)
+    var used = Set<Int>()
+    var stubs: [CodeStub] = []
+    var left: [TennNode] = []
+    for command in codeKids(root, node.kind) {
+        guard let (kind, key) = codeKid(command, node.kind) else { continue }
+        guard let index = kids.indices.first(where: { !used.contains($0) && kids[$0].kind == kind && kids[$0].key == key }) else {
+            left.append(command)
+            continue
+        }
+        used.insert(index)
+        let range = codeRange(command, ends)
+        let full = command.children?.last?.kind == .BlockExpr || kids[index].body == Scene.Range()
+        stubs.append(CodeStub(start: range.start, end: range.end, kid: kids[index], full: full))
+    }
+    for kind in [Scene.Kind.item, .use, .slot] {
+        let commands = left.filter { codeKid($0, node.kind)?.0 == kind }
+        let free = kids.indices.filter { !used.contains($0) && kids[$0].kind == kind }
+        guard commands.count == free.count else { continue }
+        for (command, index) in zip(commands, free) {
+            let range = codeRange(command, ends)
+            stubs.append(CodeStub(start: range.start, end: range.end, kid: kids[index], full: command.children?.last?.kind == .BlockExpr))
+        }
+    }
+    return (stubs.sorted { $0.start < $1.start }, root)
+}
+
+private func kidHead(_ text: String, _ kid: Scene.Node) -> String {
+    let end = kid.body == Scene.Range() ? kid.range.end : kid.body.start
+    return textSlice(text, kid.range.start, end).replacingOccurrences(of: "[ \\t\\n]+$", with: "", options: .regularExpression)
+}
+
+private func reindentCode(_ text: String, _ indent: String, _ more: Bool) -> String {
+    var lines = text.components(separatedBy: "\n")
+    for index in lines.indices.dropFirst() where !lines[index].isEmpty || (more && index == lines.count - 1) {
+        lines[index] = indent + lines[index]
+    }
+    return lines.joined(separator: "\n")
+}
+
+extension Scene {
+    static func ownText(_ source: String, node: Node) -> String {
+        guard node.range.start >= 0, node.range.end <= source.utf8.count else { return "" }
+        var result = ""
+        var offset = node.range.start
+        for kid in sceneKids(node) where kid.range.start >= offset && kid.range.end <= node.range.end {
+            result += textSlice(source, offset, kid.range.start)
+            result += sceneKids(kid).isEmpty ? textSlice(source, kid.range.start, kid.range.end) : kidHead(source, kid)
+            offset = kid.range.end
+        }
+        result += textSlice(source, offset, node.range.end)
+        return dedent(result, indentAt(source, node.range.start))
+    }
+
+    static func replaceOwnEdit(_ source: String, node: Node, panel: String) -> TextEdit? {
+        guard node.range.start >= 0, node.range.end <= source.utf8.count else { return nil }
+        var code = panel
+        while code.hasSuffix("\n") { code.removeLast() }
+        var (stubs, root) = codeStubs(node, code)
+        guard let parsedRoot = root else { return nil }
+        let kids = sceneKids(node)
+        let indent = indentAt(source, node.range.start)
+        if kids.isEmpty {
+            return TextEdit(start: node.range.start, end: node.range.end, new: reindentCode(code, indent, false))
+        }
+        if stubs.isEmpty {
+            let range = codeRange(parsedRoot, tennBlockEnds(code))
+            var body = Scene.Range()
+            if let block = parsedRoot.children?.last, block.kind == .BlockExpr, let token = block.token {
+                body = Scene.Range(start: token.pos, end: range.end)
+            }
+            let command = Scene.Node(kind: .item, range: range, body: body)
+            let edit = insertEdit(code, command, kids.map { kidHead(source, $0) }.joined(separator: "\n"))
+            code = textSlice(code, 0, edit.start) + edit.new + textSlice(code, edit.end, code.utf8.count)
+            (stubs, root) = codeStubs(node, code)
+            guard !stubs.isEmpty, root != nil else { return nil }
+        }
+        struct Edit { var start: Int; var end: Int; var text: String; var order: Int }
+        var edits: [Edit] = []
+        func raw(_ kid: Node) -> String { textSlice(source, kid.range.start, kid.range.end) }
+        func add(_ start: Int, _ end: Int, _ text: String) {
+            edits.append(Edit(start: start, end: end, text: text, order: edits.count))
+        }
+        for stub in stubs where !stub.full { add(stub.start, stub.end, raw(stub.kid)) }
+        var previous: CodeStub?
+        var lost: [Node] = []
+        for kid in kids {
+            if let stub = stubs.first(where: { $0.kid === kid }) {
+                for missing in lost {
+                    let sep = blank(textSlice(code, lineStart(code, stub.start), stub.start)) ? "\n" + indent + indentAt(code, stub.start) : "; "
+                    add(stub.start, stub.start, raw(missing) + sep)
+                }
+                lost = []
+                previous = stub
+            } else if let stub = previous {
+                let bytes = Array(code.utf8)
+                let lineEnd = bytes[stub.end...].firstIndex(of: 10) ?? bytes.count
+                let sep = blank(textSlice(code, stub.end, lineEnd)) ? "\n" + indent + indentAt(code, stub.start) : "; "
+                add(stub.end, stub.end, sep + raw(kid))
+            } else {
+                lost.append(kid)
+            }
+        }
+        edits.sort { ($0.start, $0.end, $0.order) < ($1.start, $1.end, $1.order) }
+        var result = ""
+        var offset = 0
+        for edit in edits {
+            result += reindentCode(textSlice(code, offset, edit.start), indent, true) + edit.text
+            offset = edit.end
+        }
+        result += reindentCode(textSlice(code, offset, code.utf8.count), indent, false)
+        return TextEdit(start: node.range.start, end: node.range.end, new: result)
+    }
+}

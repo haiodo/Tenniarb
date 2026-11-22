@@ -72,6 +72,39 @@ final class SceneEditTests: SceneDocumentTestCase {
 
     // MARK: - Edits
 
+    func testOwnTextPreservesChildren() throws {
+        let source = "item Экран {\n\titem A { item Inner { title Hi } }\n\titem A { item Other }\n\tcolor red\n}\n"
+        let tree = try load(source)
+        let screen = try node(tree, "Экран")
+        let panel = Scene.ownText(source, node: screen)
+        XCTAssertEqual(panel, "item Экран {\n\titem A\n\titem A\n\tcolor red\n}")
+        let same = try XCTUnwrap(Scene.replaceOwnEdit(source, node: screen, panel: panel))
+        XCTAssertEqual(apply(source, same), source)
+        let changed = panel.replacingOccurrences(of: "color red", with: "color blue")
+        let edit = try XCTUnwrap(Scene.replaceOwnEdit(source, node: screen, panel: changed))
+        XCTAssertEqual(apply(source, edit), source.replacingOccurrences(of: "color red", with: "color blue"))
+        let deleted = panel.replacingOccurrences(of: "\titem A\n", with: "")
+        let restored = try XCTUnwrap(Scene.replaceOwnEdit(source, node: screen, panel: deleted))
+        XCTAssertTrue(apply(source, restored).contains("item Inner { title Hi }"))
+        XCTAssertTrue(apply(source, restored).contains("item Other"))
+        XCTAssertNil(Scene.replaceOwnEdit(source, node: screen, panel: "item Экран {"))
+    }
+
+    func testOwnTextMergesInlineChildren() throws {
+        let source = "item P { item A { item X }; item B { item Y }; gap 2 }\n"
+        let tree = try load(source)
+        let parent = try node(tree, "P")
+        let panel = Scene.ownText(source, node: parent)
+        XCTAssertEqual(panel, "item P { item A; item B; gap 2 }")
+        let moved = "item P { gap 2; item B; item A; item New { title Hi } }"
+        let edit = try XCTUnwrap(Scene.replaceOwnEdit(source, node: parent, panel: moved))
+        XCTAssertEqual(apply(source, edit), "item P { gap 2; item B { item Y }; item A { item X }; item New { title Hi } }\n")
+        let removed = try XCTUnwrap(Scene.replaceOwnEdit(source, node: parent, panel: "item P { gap 2 }"))
+        let result = apply(source, removed)
+        XCTAssertTrue(result.contains("item A { item X }"))
+        XCTAssertTrue(result.contains("item B { item Y }"))
+    }
+
     /// What penimport writes: tabs, and plain commands packed on one line.
     private let tabDoc = "item Page {\n\tcolor white; gap 1\n\titem Row {\n\t\tgap 1\n\t\titem A { title a }\n\t}\n\titem Empty\n}\n"
 

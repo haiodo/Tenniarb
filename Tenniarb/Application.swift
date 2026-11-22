@@ -352,6 +352,10 @@ public class TenniarbApplication: NSApplication {
                 title: "Zoom to Selection", action: #selector(ViewController.zoomToSelectionAction(_:)),
                 keyEquivalent: ""))
 
+        let codeItem = NSMenuItem(title: "Toggle Code", action: #selector(ViewController.toggleSceneCode(_:)), keyEquivalent: "Y")
+        codeItem.keyEquivalentModifierMask = [.command, .shift]
+        viewMenu.addItem(codeItem)
+
         viewMenu.addItem(NSMenuItem.separator())
         let commentsItem = NSMenuItem(
             title: "Comments…", action: #selector(ViewController.showCommentList(_:)), keyEquivalent: "M")

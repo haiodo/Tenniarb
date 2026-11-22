@@ -862,6 +862,31 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
 
     // MARK: - Window
 
+    func testSceneCodeRejectsInvalidAndEmptyTextAndUndoesValidEdit() async throws {
+        let source = "element Screen {\n    auto-layout row\n    item Box { title Original }\n}\n"
+        let document = try document(source)
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        let canvas = try XCTUnwrap(vc.editorViewController?.sceneCanvas?.canvas)
+        let box = try XCTUnwrap(path(in: canvas) { $0.src?.name == "Box" })
+        canvas.select(box)
+        let editor = try XCTUnwrap(vc.textView)
+        XCTAssertTrue(editor.isEditable)
+        for panel in ["", "item Box {"] {
+            editor.string = panel
+            vc.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+            try await Task.sleep(nanoseconds: 500_000_000)
+            XCTAssertEqual(document.sceneText, source)
+        }
+        editor.string = "item Box { title Updated }"
+        vc.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(document.sceneText, source.replacingOccurrences(of: "Original", with: "Updated"))
+        try XCTUnwrap(document.undoManager).undo()
+        XCTAssertEqual(document.sceneText, source)
+    }
+
     /// The double click, on the canvas of a real window, reaches the document the canvas was given.
     func testADoubleClickOpensTheTitleField() throws {
         let root = try workspace()

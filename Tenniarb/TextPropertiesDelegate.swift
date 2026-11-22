@@ -27,6 +27,10 @@ class TennTextView: NSTextView {
     var lineNumberAttributes: [NSAttributedString.Key: Any] = [:]
 
     override func insertNewline(_ sender: Any?) {
+        guard delegate is TextPropertiesDelegate else {
+            super.insertNewline(sender)
+            return
+        }
         let loc = self.selectedRange().location
         let insertPart = "\n"
 
@@ -41,6 +45,10 @@ class TennTextView: NSTextView {
         }
     }
     override func insertTab(_ sender: Any?) {
+        guard delegate is TextPropertiesDelegate else {
+            super.insertTab(sender)
+            return
+        }
         let str = NSAttributedString(
             string: "    ",
             attributes: [NSAttributedString.Key.font: NSFont.systemFont(ofSize: defaultFontSize)])
@@ -199,6 +207,7 @@ class TextPropertiesDelegate: NSObject, NSTextViewDelegate, NSTextDelegate, IEle
     }
 
     func notifyChanges(_ event: ModelEvent) {
+        guard view.delegate === self else { return }
         // We need to handle our element changes in case it is not called by us
         if self.ourUpdate {
             self.ourUpdate = false
@@ -384,7 +393,7 @@ class TextPropertiesDelegate: NSObject, NSTextViewDelegate, NSTextDelegate, IEle
         let curChanges = self.changes
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 300_000_000)
-            if curChanges == self.changes {
+            if curChanges == self.changes && self.view.delegate === self {
                 let parser = TennParser()
                 let node = self.generateTextContent(parser)
 
