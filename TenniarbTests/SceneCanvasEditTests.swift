@@ -180,6 +180,58 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
 
     // MARK: - Inline title
 
+    func testDeleteAndEscapeOnTheCanvas() throws {
+        let document = try document("element Screen { item A { title Hello }; item B { title World } }")
+        let before = try XCTUnwrap(document.sceneText)
+        let canvas = try canvas(document)
+        let path = try XCTUnwrap(path(in: canvas) { $0.src?.key == "A" })
+        func key(_ code: UInt16) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: code))
+        }
+
+        canvas.keyDown(with: try key(51))
+        XCTAssertEqual(document.sceneText, before)
+        canvas.select(path)
+        canvas.keyDown(with: try key(53))
+        XCTAssertNil(canvas.selection)
+        XCTAssertEqual(document.sceneText, before)
+        canvas.select(path)
+        canvas.keyDown(with: try key(51))
+        XCTAssertFalse(try XCTUnwrap(document.sceneText).contains("item A"))
+        XCTAssertNil(canvas.selection)
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
+    }
+
+    func testDeleteRejectsPartAndMountedNode() throws {
+        let document = try document(copiesDoc)
+        let before = try XCTUnwrap(document.sceneText)
+        let canvas = try canvas(document)
+        let part = try XCTUnwrap(path(in: canvas) { $0.src?.key == "Title" && inside($0, "two") })
+        canvas.select(part)
+        canvas.delete(nil)
+        XCTAssertEqual(document.sceneText, before)
+        XCTAssertFalse(document.isDocumentEdited)
+        XCTAssertEqual(canvas.selection, part)
+
+        let root = try workspace()
+        let library = try copy("web/fixtures/scene/design-kit.tenn", to: root)
+        let libraryBefore = try Data(contentsOf: library)
+        let mounted = try openTestDocument(copy("web/fixtures/scene/library-screen.tenn", to: root))
+        let mountedBefore = try XCTUnwrap(mounted.sceneText)
+        let mountedCanvas = try self.canvas(mounted)
+        mountedCanvas.select(try XCTUnwrap(path(in: mountedCanvas) {
+            $0.src?.key == "t" && $0.src?.pos.file == "design-kit.tenn"
+        }))
+        mountedCanvas.delete(nil)
+        XCTAssertEqual(mounted.sceneText, mountedBefore)
+        XCTAssertEqual(try Data(contentsOf: library), libraryBefore)
+        XCTAssertEqual(mountedCanvas.message, "design-kit.tenn is a mounted file: open it to edit it")
+    }
+
     func testACommitWritesTheTitleAndUndoBringsItBack() throws {
         let root = try workspace()
         let url = try copy("web/fixtures/scene/scene-text.tenn", to: root)

@@ -58,6 +58,7 @@
 
 - Вход: щелчок на холсте сцены. Попадание ищет нарисованный узел и затем доступную рамку. Первый щелчок выбирает внешний экземпляр, двойной позволяет перейти внутрь.
 - Результат: выбор указывает узел или адресуемую часть `use`. Неоднозначная часть не может быть адресована для override. Выбор не меняет текст документа.
+- Escape на холсте снимает выбор без изменения текста; при правке заголовка Escape отменяет только эту правку.
 - Источники: Go [sceneview_hit.go](../../go/app/sceneview_hit.go), Swift [SceneCanvasView.swift](../../Tenniarb/SceneCanvasView.swift). Проверки: [SceneCanvasEditTests.swift](../../TenniarbTests/SceneCanvasEditTests.swift). Визуальное соответствие не проверено.
 
 ### SCN-02 Добавление узла и компонента
@@ -76,6 +77,7 @@
 
 - Вход Go: контекстное меню сцены `Duplicate`, `Delete`, `Move > Up`, `Move > Down`, `Move > Into Previous`, `Move > Into Next` при подходящем выборе.
 - Результат: операции создают текстовую правку `.tenn`, повторно проверяют дерево и не применяют новые ошибки. Изменение составляет один undo-шаг. Прямую правку чужого смонтированного узла нужно направлять владельцу файла.
+- Delete и Backspace удаляют выбранный записанный узел одним undo-шагом. Без выбора и для части `use` текст не меняется; Swift отклоняет удаление узла чужого файла.
 - Источники: Go `DeleteEdit`, `DuplicateEdit`, `MoveNodeEdit` в [sceneedit.go](../../go/app/sceneedit.go), [menus.go](../../go/app/menus.go). Swift `Document.applySceneEdit` в [Document.swift](../../Tenniarb/document/Document.swift), [SceneEdit.swift](../../Tenniarb/scene/SceneEdit.swift). Проверки: [scenedoc_test.go](../../go/app/scenedoc_test.go), [SceneEditTests.swift](../../TenniarbTests/SceneEditTests.swift). Swift отклоняет прямую правку смонтированного файла. См. LIB-01.
 
 ### SCN-05 Группировка

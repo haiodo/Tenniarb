@@ -671,6 +671,13 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
         onSelectionChange?()
     }
 
+    @objc func delete(_ sender: NSObject?) {
+        guard editField == nil, let path = selection, let node = selectedNode, let tree else { return }
+        guard part(at: path) == nil, let source = tree.source(node.pos.file) else { return }
+        select(nil)
+        apply(deleteEdit(source, node), in: node.pos.file)
+    }
+
     /// The item a press selects: the deepest item there that draws something, else the deepest box that
     /// holds it, as go/app/sceneview_hit.go hitScene. The element of the screen is not selectable.
     func hitItem(_ p: Scene.Point) -> [Int]? {
@@ -1139,6 +1146,14 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     override func keyDown(with event: NSEvent) {
         if commentMode, event.keyCode == 53 {
             setCommentMode(false)
+            return
+        }
+        if editField == nil, event.keyCode == 53 {
+            select(nil)
+            return
+        }
+        if editField == nil, event.keyCode == 51 || event.keyCode == 117 {
+            delete(nil)
             return
         }
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
