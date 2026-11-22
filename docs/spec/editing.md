@@ -1,0 +1,122 @@
+# Редактирование диаграмм и сцен
+
+Общие требования к документу и undo заданы в [продуктовом контракте](product.md#2-документ-и-редактирование). Здесь перечислены конкретные входы, условия и проверки. Визуальный результат и паритет не подтверждаются одним наличием кода.
+
+## CLS Классическая диаграмма
+
+### CLS-01 Элементы дерева
+
+- Go: `Element > New Element`, `New Top-Level Element`, `Duplicate Element`, `Delete Element`, `Rename`, `Move Up/Down`. Новый элемент выбирается после создания. Вложенное добавление у корня создаёт верхний элемент.
+- Изменения идут через сессию документа и участвуют в undo. Swift предлагает добавление и удаление через панель outline. Web `EditorSession` поддерживает операции дерева и отдельный undo.
+- Источники: Go [menus.go](../../go/app/menus.go), `addElement` в [outline.go](../../go/app/outline.go). Swift [OutlineSidebarController.swift](../../Tenniarb/controllers/OutlineSidebarController.swift). Web [session.ts](../../web/packages/editor/src/session.ts), [outline.ts](../../web/packages/editor/src/outline.ts). Проверки: [outline.test.ts](../../web/packages/editor/test/outline.test.ts). Паритет всех пунктов меню не проверен.
+
+### CLS-02 Добавление item и связи
+
+- Go: `Edit > Add > New Item`, `New Linked Item`, `Linked Styled Item`, а также Tab и Option+Tab на холсте. Без выбранного item добавляется свободный item. При выборе item связанный вариант создаёт исходящую связь, styled-вариант копирует свойства.
+- Перетаскивание с Ctrl на macOS или Ctrl+Alt при PC-раскладке от выбранного item к другому item создаёт связь при отпускании. Связь на себя не создаётся. Источник документа владеет новыми item и связью, операция доступна для undo.
+- Источники: Go [items.go](../../go/editor/items.go), [input.go](../../go/editor/input.go). Swift `addTopItem`, `addNewItem` в [SceneDrawView.swift](../../Tenniarb/SceneDrawView.swift). Web [session.ts](../../web/packages/editor/src/session.ts). Проверки: [scenario_test.go](../../go/editor/scenario_test.go), [SceneDrawViewCommandTests.swift](../../TenniarbTests/SceneDrawViewCommandTests.swift), [session.test.ts](../../web/packages/editor/test/session.test.ts).
+
+### CLS-03 Выбор и попадание
+
+- Вход: щелчок по item или связи, модификатор выбора, рамка выделения и контекстное меню холста. Пустой щелчок снимает выбор. Правый щелчок выбирает объект под курсором, если он ещё не выбран.
+- Результат: последующие команды действуют на выбранные объекты. Выбор сам по себе не меняет файл и не требует undo. Порядок попадания зависит от геометрии и порядка рисования.
+- Источники: Go `Session` в [input.go](../../go/editor/input.go), [menu.go](../../go/editor/menu.go). Swift [SceneDrawView.swift](../../Tenniarb/SceneDrawView.swift), web [selection.ts](../../web/packages/editor/src/selection.ts). Проверки: [session_test.go](../../go/editor/session_test.go), [session.test.ts](../../web/packages/editor/test/session.test.ts). Визуальный порядок попадания отдельно не проверен.
+
+### CLS-04 Перемещение, размер и порядок
+
+- Вход: перетаскивание и стрелки на холсте, Shift+стрелка или Command+стрелка для изменения размера. Go `Edit > Arrange` меняет порядок и слой.
+- Результат: позиция или размер записываются в документ. Перемещение жестом объединяется в undo. Порядок рисования и свойство слоя являются разными операциями.
+- Источники: Go [input.go](../../go/editor/input.go), [orders.go](../../go/editor/orders.go). Swift [SceneDrawView.swift](../../Tenniarb/SceneDrawView.swift), web [session.ts](../../web/packages/editor/src/session.ts). Проверки: [orders_test.go](../../go/editor/orders_test.go), [session.test.ts](../../web/packages/editor/test/session.test.ts). Web ограничивает изменение порядка одним выбранным item.
+
+### CLS-05 Удаление, дублирование и буфер
+
+- Вход: `Edit > Delete`, `Duplicate`, `Cut`, `Copy`, `Paste`, а также соответствующие контекстные команды. Операция применяется к текущему выбору.
+- Результат: удаление учитывает связанные линии. Копирование набора включает связи между выбранными item, вставка переназначает концы. Изменение модели является undo-шагом, сохранение пишет результат в документ.
+- Источники: Go `DeleteSelection`, `Duplicate` в [items.go](../../go/editor/items.go). Swift [SceneDrawView.swift](../../Tenniarb/SceneDrawView.swift), web [session.ts](../../web/packages/editor/src/session.ts). Проверки: [session_test.go](../../go/editor/session_test.go), [OperationsTests.swift](../../TenniarbTests/OperationsTests.swift), [session.test.ts](../../web/packages/editor/test/session.test.ts).
+
+### CLS-06 Заголовок, тело, значение и свойства
+
+- Вход: `Edit > Edit Title`, `Edit Body`, `Edit Value`, inline-редактор или инспектор. Enter, Shift+Enter и Option+Enter вызывают соответствующие редакторы в Swift.
+- Результат: имя, `body` или выбранное поле значения записываются операцией модели. Для вложенного `body` без `text` редактор тела оставляет блок без изменения. Свойства редактируются в контексте текущего выбора.
+- Источники: Go [edit.go](../../go/editor/edit.go), Swift [SceneDrawView.swift](../../Tenniarb/SceneDrawView.swift), [InspectorController.swift](../../Tenniarb/controllers/InspectorController.swift), web [session.ts](../../web/packages/editor/src/session.ts). Проверки: [session_test.go](../../go/editor/session_test.go), [InspectorTests.swift](../../TenniarbTests/InspectorTests.swift), [session.test.ts](../../web/packages/editor/test/session.test.ts).
+
+### CLS-07 Выравнивание и массовые операции
+
+- Вход: команды выравнивания и `Edit > Show Edit Box` при выбранных объектах. Операция применяется к соответствующему набору выбора.
+- Результат: изменённые свойства принадлежат выбранным объектам документа и доступны для undo. Условия отдельных вариантов меню следует сверять с текущим выбором.
+- Источники: Go [items.go](../../go/editor/items.go), [menus.go](../../go/app/menus.go). Web [session.ts](../../web/packages/editor/src/session.ts). Проверки: [session.test.ts](../../web/packages/editor/test/session.test.ts). Полное соответствие Swift и визуальная доступность не проверены.
+
+### CLS-08 Layout, стили и изображение
+
+- Вход Go: контекстное меню пустого места > `Test layout`. При выборе item доступны подменю `Style` и `Quick Style`. Для одного выбранного item доступно `Attach image`.
+- Результат: Test layout пересчитывает позиции. Style применяет именованный стиль или создаёт новый, Quick Style меняет свойство. Attach image читает PNG, JPEG или GIF и сохраняет данные изображения в документе. Изменения модели поддерживают undo.
+- Источники: `CanvasEntries`, `StyleEntries` в [menu.go](../../go/editor/menu.go), `testLayout` в [quick.go](../../go/app/quick.go), `attachImage` в [itemhtml.go](../../go/app/itemhtml.go), `PNGBase64` в [image.go](../../go/app/image.go). Проверки: [styles_test.go](../../go/editor/styles_test.go), [image_test.go](../../go/app/image_test.go). См. ENG-06.
+
+## SCN Сцена и её редактор
+
+### SCN-01 Выбор узла и части экземпляра
+
+- Вход: щелчок на холсте сцены. Попадание ищет нарисованный узел и затем доступную рамку. Первый щелчок выбирает внешний экземпляр, двойной позволяет перейти внутрь.
+- Результат: выбор указывает узел или адресуемую часть `use`. Неоднозначная часть не может быть адресована для override. Выбор не меняет текст документа.
+- Источники: Go [sceneview_hit.go](../../go/app/sceneview_hit.go), Swift [SceneCanvasView.swift](../../Tenniarb/SceneCanvasView.swift). Проверки: [SceneCanvasEditTests.swift](../../TenniarbTests/SceneCanvasEditTests.swift). Визуальное соответствие не проверено.
+
+### SCN-02 Добавление узла и компонента
+
+- Вход Go: `Edit > Add` с видом узла или `Insert Component...` на холсте. При вставке компонента выбираются доступный слот или холст. Вставка в пустой элемент допустима, элемент с классическими связями не преобразуется этой операцией.
+- Результат: источник получает новый `item` или `use` с уникальным именем и необходимыми свойствами. Вставленный узел выбирается, изменение составляет undo-шаг. Выбор и preview компонента описаны в LIB-04.
+- Источники: Go [sceneview_edit.go](../../go/app/sceneview_edit.go), [outline_scene.go](../../go/app/outline_scene.go). Swift [ComponentPickerController.swift](../../Tenniarb/controllers/ComponentPickerController.swift), [ViewController.swift](../../Tenniarb/ViewController.swift). Проверки: [sceneedit_test.go](../../go/app/sceneedit_test.go), [SceneEditTests.swift](../../TenniarbTests/SceneEditTests.swift). Полный паритет меню не проверен.
+
+### SCN-03 Перемещение и изменение заголовка
+
+- Вход: drag выбранного узла и двойной щелчок заголовка. Перетаскивание узла потока перемещает ближайшего свободно позиционированного предка.
+- Результат: во время drag показывается предварительная геометрия, связи следуют за концами. При отпускании записывается `pos` или override `at`. Заголовок записывается в источник либо override адресуемой части экземпляра. Отказ правки не должен оставлять промежуточную геометрию.
+- Источники: Go [sceneedit.go](../../go/app/sceneedit.go), [sceneview_edit.go](../../go/app/sceneview_edit.go). Swift [SceneCanvasView.swift](../../Tenniarb/SceneCanvasView.swift). Проверки: [SceneCanvasEditTests.swift](../../TenniarbTests/SceneCanvasEditTests.swift), [sceneedit_test.go](../../go/app/sceneedit_test.go).
+
+### SCN-04 Структурные правки и владелец
+
+- Вход Go: контекстное меню сцены `Duplicate`, `Delete`, `Move > Up`, `Move > Down`, `Move > Into Previous`, `Move > Into Next` при подходящем выборе.
+- Результат: операции создают текстовую правку `.tenn`, повторно проверяют дерево и не применяют новые ошибки. Изменение составляет один undo-шаг. Прямую правку чужого смонтированного узла нужно направлять владельцу файла.
+- Источники: Go `DeleteEdit`, `DuplicateEdit`, `MoveNodeEdit` в [sceneedit.go](../../go/app/sceneedit.go), [menus.go](../../go/app/menus.go). Swift `Document.applySceneEdit` в [Document.swift](../../Tenniarb/document/Document.swift), [SceneEdit.swift](../../Tenniarb/scene/SceneEdit.swift). Проверки: [scenedoc_test.go](../../go/app/scenedoc_test.go), [SceneEditTests.swift](../../TenniarbTests/SceneEditTests.swift). Swift отклоняет прямую правку смонтированного файла. См. LIB-01.
+
+### SCN-05 Группировка
+
+- Вход Go: `Edit > Group` или Cmd+G для двух или более свободно позиционированных соседних узлов. `Edit > Ungroup` или Cmd+Shift+G действует на записанный item с детьми.
+- Результат: структура исходного документа меняется одной отменяемой операцией. Части экземпляра и неподходящие виды узлов отклоняются.
+- Источники: Go [group.go](../../go/app/group.go), [menus.go](../../go/app/menus.go). Проверки: [group_test.go](../../go/app/group_test.go). По собранным данным аналог Swift и web не найден. Полный аудит отсутствия не выполнен.
+
+### SCN-06 Инспектор и override
+
+- Вход: выбор узла или адресуемой части экземпляра, затем изменение свойства, параметра или варианта стиля в инспекторе. Набор строк зависит от выбранного типа и режима.
+- Результат: изменение оформляется как команда свойства или override `at` в исходном тексте. Документ повторно загружается, undo возвращает прежний текст. Swift Inspector содержит секции Layout, Fill, Text, Border, Shape, Effects, Animation, Parameters и Styles.
+- Источники: Go [sceneedit.go](../../go/app/sceneedit.go), Swift [InspectorController.swift](../../Tenniarb/controllers/InspectorController.swift), [SceneEdit.swift](../../Tenniarb/scene/SceneEdit.swift). Проверки: [params_test.go](../../go/app/params_test.go), [InspectorTests.swift](../../TenniarbTests/InspectorTests.swift), [SceneEditTests.swift](../../TenniarbTests/SceneEditTests.swift). Доступность и вид контролов в окне не проверены.
+
+### SCN-07 Текст сцены и web
+
+- Вход Go: панель кода сцены и текстовая правка документа. Проверка отклоняет правку, которая добавляет ошибки. Swift записывает допустимые текстовые изменения через `Document.applySceneEdit`.
+- Результат: исходный текст остаётся владельцем данных, обновление перестраивает сцену и создаёт undo. Swift-панель кода сцены отмечена как непортированная в карте. Web editor показывает сцену и сохраняет документ, но проверка отображения не подтверждает структурное редактирование узлов сцены.
+- Источники: Go [sceneview_edit.go](../../go/app/sceneview_edit.go), Swift [Document.swift](../../Tenniarb/document/Document.swift), web [session.ts](../../web/packages/editor/src/session.ts). Проверки: [scenedoc_test.go](../../go/app/scenedoc_test.go), [SceneEditTests.swift](../../TenniarbTests/SceneEditTests.swift), [scene.test.ts](../../web/packages/editor/test/scene.test.ts).
+
+### SCN-08 New Screen
+
+- Вход Go: `Element > New Screen`. Пресеты: Desktop 1440 x 900, Laptop 1280 x 800, Tablet 834 x 1194, Phone 390 x 844.
+- Результат: `newScreen` добавляет и выбирает item с позицией, размерами, `auto-layout column` и белой заливкой. При наличии классических связей преобразование отклоняется. Правка доступна для undo.
+- Источники: `ScreenSizes`, `newScreen`, `ensureSceneElement` в [sceneview_edit.go](../../go/app/sceneview_edit.go), меню в [menus.go](../../go/app/menus.go). Проверка: [scene_gui_test.go](../../go/app/scene_gui_test.go).
+
+### SCN-09 Code и диагностика
+
+- Вход Go: `View > Toggle Code`, Cmd+Shift+Y. Панель показывает собственный текст выбранного узла. Код части экземпляра доступен только для чтения, её свойства меняют через инспектор.
+- Результат: корректный текст применяется к владельцу через `sceneEdit`. Синтаксически неверный текст не применяется. Пустая панель не удаляет скрытое поддерево. Правка доступна для undo.
+- Для исправимой диагностики баннер показывает кнопку `Fix`. Она заключает нужные заголовки в кавычки одной правкой. Кнопка `Fix All` в исходниках не найдена.
+- Источники: [menus.go](../../go/app/menus.go), `applySceneCode` в [inspector_scene_code.go](../../go/app/inspector_scene_code.go), `fixDiagnostics` в [diagnosticfix.go](../../go/app/diagnosticfix.go). Проверки: [props_gui_test.go](../../go/app/props_gui_test.go), [bannerfix_gui_test.go](../../go/app/bannerfix_gui_test.go). См. ENG-04 и SCN-06.
+
+### SCN-10 Предложения по улучшению
+
+- Вход Go: `Element > Suggest Improvements...`, Cmd+Alt+U, для открытой сцены. `Preview` показывает изменение, `Apply` применяет предложение. Для результата только с отчётом кнопок применения нет.
+- Результат: применение создаёт один undo-шаг в файле владельца. Устаревшая версия и новые ошибки отклоняются. После применения список обновляется.
+- Источники: `showSuggest`, `suggestionEdits`, `applySuggestion` в [suggest.go](../../go/app/suggest.go). Проверка: [suggest_gui_test.go](../../go/app/suggest_gui_test.go).
+
+### SCN-11 Воспроизведение анимации
+
+- Вход Go: `View > Play Animations` или переключатель `Play` в секции Animation инспектора выбранного анимированного item. Ползунок показывает кадр от 0 до 100.
+- Результат: переключатель запускает или останавливает воспроизведение. Перемещение ползунка останавливает его и показывает выбранную долю длительности. Эти действия не меняют исходный документ.
+- Источники: `toggleAnimations`, `animScrub` в [sceneanim.go](../../go/app/sceneanim.go), `sceneAnimation` в [inspector_scene.go](../../go/app/inspector_scene.go). Проверки: [sceneanim_test.go](../../go/app/sceneanim_test.go), [sceneanim_panel_gui_test.go](../../go/app/sceneanim_panel_gui_test.go). См. ENG-07.
