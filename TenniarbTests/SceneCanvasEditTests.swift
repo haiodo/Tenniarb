@@ -180,6 +180,116 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
 
     // MARK: - Inline title
 
+    func testLinkGestureWritesSelectsAndUndoes() throws {
+        let document = try document("""
+            element Screen {
+              item A { pos 0 0; width 100; height 50; auto-layout abs; title A }
+              item B { pos 200 0; width 100; height 50; title B }
+            }
+            """)
+        let before = try XCTUnwrap(document.sceneText)
+        let canvas = try canvas(document)
+        let a = try XCTUnwrap(canvas.placed(at: path(in: canvas) { $0.src?.key == "A" }))
+        let b = try XCTUnwrap(canvas.placed(at: path(in: canvas) { $0.src?.key == "B" }))
+        let from = Scene.Point(x: a.x + a.w / 2, y: a.y + a.h / 2)
+        let to = Scene.Point(x: b.x + b.w / 2, y: b.y + b.h / 2)
+        XCTAssertTrue(canvas.beginLink(from))
+        canvas.moveLink(from)
+        canvas.endLink()
+        XCTAssertEqual(document.sceneText, before)
+        XCTAssertTrue(canvas.beginLink(from))
+        canvas.moveLink(to)
+        canvas.endLink()
+        XCTAssertTrue(try XCTUnwrap(document.sceneText).contains("link A B"))
+        XCTAssertEqual(canvas.selectedNode?.kind, .link)
+        XCTAssertEqual(canvas.selectedNode?.from, "A")
+        let withLink = try XCTUnwrap(document.sceneText)
+        canvas.delete(nil)
+        XCTAssertEqual(document.sceneText, before)
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, withLink)
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
+    }
+
+    func testLinkGestureWritesIndexesForDuplicateNames() throws {
+        let document = try document("""
+            element Screen {
+              item Node { pos 0 0; width 100; height 50; auto-layout abs; title First }
+              item Node { pos 200 0; width 100; height 50; title Second }
+            }
+            """)
+        let canvas = try canvas(document)
+        let first = try XCTUnwrap(canvas.placed?.kids.first)
+        let second = try XCTUnwrap(canvas.placed?.kids.last)
+        XCTAssertTrue(canvas.beginLink(Scene.Point(x: first.x + 10, y: first.y + 10)))
+        canvas.moveLink(Scene.Point(x: second.x + 10, y: second.y + 10))
+        canvas.endLink()
+        let text = try XCTUnwrap(document.sceneText)
+        XCTAssertTrue(text.contains("source-index 0"))
+        XCTAssertTrue(text.contains("target-index 1"))
+    }
+
+    func testControlLeftClickDoesNotOpenTheContextMenu() throws {
+        let canvas = try canvas(text: "element Screen { item A { width 100; height 50 } }")
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: .zero, modifierFlags: .control, timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        XCTAssertNil(canvas.menu(for: event))
+    }
+
+    func testNestedLinkSelectionExpandsItemsAndClears() throws {
+        let document = try document("""
+            element Screen {
+              item Container {
+                auto-layout abs
+                item A { pos 0 0; width 100; height 50; title A }
+                item B { pos 200 0; width 100; height 50; title B }
+              }
+            }
+            """)
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        let canvas = try XCTUnwrap(vc.editorViewController?.shownCanvas)
+        let outline = try XCTUnwrap(vc.outlineSidebarController?.itemsOutlineView)
+        let a = try XCTUnwrap(canvas.placed(at: path(in: canvas) { $0.src?.key == "A" }))
+        let b = try XCTUnwrap(canvas.placed(at: path(in: canvas) { $0.src?.key == "B" }))
+        XCTAssertTrue(canvas.beginLink(Scene.Point(x: a.x + 10, y: a.y + 10)))
+        canvas.moveLink(Scene.Point(x: b.x + 10, y: b.y + 10))
+        canvas.endLink()
+        let row = try XCTUnwrap(outline.item(atRow: outline.selectedRow) as? SceneItemsDelegate.Row)
+        let link = try XCTUnwrap(row.link)
+        XCTAssertEqual(link.kind, .link)
+        canvas.select(nil)
+        XCTAssertEqual(outline.selectedRow, -1)
+        canvas.selectLink(in: "another.tenn", at: link.range.start)
+        XCTAssertNil(canvas.selectedNode)
+        canvas.selectLink(in: link.pos.file, at: link.range.start)
+        XCTAssertTrue(canvas.selectedNode === link)
+    }
+
+    func testItemsDoNotExposeLinksFromInstanceParts() throws {
+        let source = copiesDoc.replacingOccurrences(
+            of: "item Row { item Cell }",
+            with: "item Row { auto-layout abs; item Cell { width 20; height 20 }; "
+                + "item Other { pos 40 0; width 20; height 20 }; link Cell Other }")
+        let document = try document(source)
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        let canvas = try XCTUnwrap(vc.editorViewController?.shownCanvas)
+        let part = try XCTUnwrap(path(in: canvas) { $0.src?.key == "Row" && inside($0, "one") })
+        XCTAssertNotNil(canvas.part(at: part))
+        func links(_ rows: [SceneItemsDelegate.Row]) -> [Scene.Node] {
+            rows.flatMap { ($0.link.map { [$0] } ?? []) + links($0.kids) }
+        }
+        XCTAssertTrue(links(try XCTUnwrap(vc.outlineSidebarController).itemsRows).isEmpty)
+        canvas.select(part)
+        canvas.delete(nil)
+        XCTAssertEqual(document.sceneText, source)
+    }
+
     func testDeleteAndEscapeOnTheCanvas() throws {
         let document = try document("element Screen { item A { title Hello }; item B { auto-layout column; title World } }")
         let before = try XCTUnwrap(document.sceneText)

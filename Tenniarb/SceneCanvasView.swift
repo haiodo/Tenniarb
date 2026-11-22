@@ -68,6 +68,9 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
 
     /// The indexes from the root of the drawn tree to the selected item; nil when nothing is selected.
     private(set) var selection: [Int]?
+    private var selectedLink: Scene.Node?
+    var onLinkSelectionChange: (() -> Void)?
+    var onLinkSelectionCleared: (() -> Void)?
 
     /// Called after the selection or the tree behind it changed, so the inspector reads the new one.
     var onSelectionChange: (() -> Void)?
@@ -174,6 +177,10 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     /// Shows the first element of tree, as the Go window opens a document; nil clears the canvas.
     func show(_ tree: Scene.Tree?) {
         endTitleEdit(commit: false)
+        selectedLink = nil
+        lineFrom = nil
+        lineTarget = nil
+        linePoint = nil
         setCommentMode(false)  // another screen starts without the mode
         guard let tree else {
             screen = nil
@@ -365,7 +372,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     var screenNode: Scene.Node? { element }
 
     /// The written node of the selected item, or the use of a selected instance.
-    var selectedNode: Scene.Node? { placed(at: selection)?.src }
+    var selectedNode: Scene.Node? { selectedLink ?? placed(at: selection)?.src }
 
     /// The tree the canvas draws; nil when it shows nothing.
     var shownTree: Scene.Tree? { tree }
@@ -406,6 +413,26 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
         }
         walk(root, [])
         select(found)
+    }
+
+    private func findLink(_ node: Scene.Node, _ file: String, _ offset: Int) -> Scene.Node? {
+        for child in node.content {
+            if child.kind == .link && child.pos.file == file && child.range.start == offset { return child }
+            if let found = findLink(child, file, offset) { return found }
+        }
+        return nil
+    }
+
+    func selectLink(_ node: Scene.Node) {
+        selection = nil
+        selectedLink = node
+        needsDisplay = true
+        onSelectionChange?()
+    }
+
+    func selectLink(in file: String, at offset: Int) {
+        guard let element, let link = findLink(element, file, offset) else { return }
+        selectLink(link)
     }
 
     /// The element at the path the outline chose; nil when it is gone, and the first element is shown.
@@ -561,7 +588,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     }
 
     /// Whether pl is an item written in the element, not a part of a component: its path has no "/".
-    private func written(_ pl: Scene.Placed?) -> Bool {
+    func written(_ pl: Scene.Placed?) -> Bool {
         guard let pl, selectable.contains(ObjectIdentifier(pl)) else { return false }
         return partOf[ObjectIdentifier(pl)] == nil
     }
@@ -665,15 +692,18 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     /// Selects the drawn item at path; nil clears the selection.
     func select(_ path: [Int]?) {
         let next = placed(at: path) == nil ? nil : path
-        guard next != selection else { return }
+        guard next != selection || selectedLink != nil else { return }
+        let hadLink = selectedLink != nil
+        selectedLink = nil
         selection = next
         needsDisplay = true
         onSelectionChange?()
+        if hadLink { onLinkSelectionCleared?() }
     }
 
     @objc func delete(_ sender: NSObject?) {
-        guard editField == nil, let path = selection, let node = selectedNode, let tree else { return }
-        guard part(at: path) == nil, let source = tree.source(node.pos.file) else { return }
+        guard editField == nil, let node = selectedNode, let tree else { return }
+        guard part(at: selection) == nil, let source = tree.source(node.pos.file) else { return }
         select(nil)
         apply(deleteEdit(source, node), in: node.pos.file)
     }
@@ -864,6 +894,61 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private var drag: Drag?
+    private var lineFrom: Scene.Placed?
+    private var lineTarget: Scene.Placed?
+    private var linePoint: Scene.Point?
+
+    private func linkable(_ pl: Scene.Placed?) -> Bool {
+        guard let pl, pl.w > 0, pl.h > 0, written(pl), pl.src?.kind == .item else { return false }
+        return true
+    }
+
+    func beginLink(_ p: Scene.Point) -> Bool {
+        endTitleEdit(commit: true)
+        guard let hit = hitItem(p), let pl = placed(at: pick(hit, clicks: 1)), linkable(pl) else { return false }
+        lineFrom = pl
+        linePoint = p
+        needsDisplay = true
+        return true
+    }
+
+    func moveLink(_ p: Scene.Point) {
+        guard let from = lineFrom else { return }
+        linePoint = p
+        let target = hitItem(p).flatMap { placed(at: $0) }
+        lineTarget = linkable(target) && target !== from && target?.parent === from.parent ? target : nil
+        needsDisplay = true
+    }
+
+    func endLink() {
+        guard let from = lineFrom else { return }
+        let target = lineTarget
+        lineFrom = nil
+        lineTarget = nil
+        linePoint = nil
+        needsDisplay = true
+        guard let a = from.src, let b = target?.src, let owner = a.parent, owner === b.parent,
+            let tree, let source = tree.source(owner.pos.file)
+        else { return }
+        let siblings = owner.content.filter { $0.kind == .item }
+        let sources = siblings.filter { $0.key == a.key }
+        let targets = siblings.filter { $0.key == b.key }
+        var command = commandText("link", a.name, b.name)
+        if sources.count > 1 || targets.count > 1,
+            let i = sources.firstIndex(where: { $0 === a }), let j = targets.firstIndex(where: { $0 === b })
+        {
+            command += " { " + commandText("source-index", String(i)) + "; "
+                + commandText("target-index", String(j)) + " }"
+        }
+        let edit = insertEdit(source, owner, command)
+        guard let range = edit.new.range(of: command) else { return }
+        let offset = edit.start + edit.new[..<range.lowerBound].utf8.count
+        let file = owner.pos.file
+        if apply(edit, in: file), let element, let link = findLink(element, file, offset) {
+            selectLink(link)
+            onLinkSelectionChange?()
+        }
+    }
 
     /// The item a drag of pl moves: pl when its place comes from pos, else the nearest ancestor that has
     /// one. A click on a node inside an auto-layout moves the container it sits in, as go/app movable.
@@ -1021,6 +1106,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     /// The canvas menu: the export of the text of the selected item, as go/app gives a classic diagram,
     /// a comment at the place clicked and the link to the selection.
     override func menu(for event: NSEvent) -> NSMenu? {
+        if event.buttonNumber == 0 && event.modifierFlags.contains(.control) { return nil }
         commentPoint = scenePoint(convert(event.locationInWindow, from: nil))
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -1130,15 +1216,24 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
             askComment(at: p)  // no selection and no drag: the click only places a comment
             return
         }
+        if event.modifierFlags.contains(.control), beginLink(p) { return }
         if event.clickCount < 2, beginDrag(p) { return }
         click(p, clicks: event.clickCount)
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if lineFrom != nil {
+            moveLink(scenePoint(convert(event.locationInWindow, from: nil)))
+            return
+        }
         moveDrag(scenePoint(convert(event.locationInWindow, from: nil)))
     }
 
     override func mouseUp(with event: NSEvent) {
+        if lineFrom != nil {
+            endLink()
+            return
+        }
         endDrag()
     }
 
@@ -1371,6 +1466,14 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
         if let pl = placed(at: selection) {
             NSColor.systemBlue.setStroke()
             let path = NSBezierPath(roundedRect: viewRect(pl, grow: 2), xRadius: 3, yRadius: 3)
+            path.lineWidth = 1.5
+            path.stroke()
+        }
+        if let from = lineFrom, let point = linePoint {
+            NSColor.systemBlue.setStroke()
+            let path = NSBezierPath()
+            path.move(to: viewPoint(Scene.Point(x: from.x + from.w / 2, y: from.y + from.h / 2)))
+            path.line(to: viewPoint(point))
             path.lineWidth = 1.5
             path.stroke()
         }

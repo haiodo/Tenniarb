@@ -320,6 +320,7 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
         let path: [Int]
         /// The use path of a component row: what a double click inserts and a drag carries.
         let usePath: String
+        var link: Scene.Node?
         var kids: [Row] = []
 
         var component: Bool { kind == .component }
@@ -373,7 +374,24 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
         rows = builtRows()
         outline?.reloadData()
         outline?.expandItem(nil, expandChildren: false)
-        guard components, let outline else { return }
+        guard let outline else { return }
+        if !components {
+            func find(_ rows: [Row], _ node: Scene.Node) -> [Row]? {
+                for row in rows {
+                    if row.link === node { return [row] }
+                    if let found = find(row.kids, node) { return [row] + found }
+                }
+                return nil
+            }
+            if let selected = canvas?.selectedNode, selected.kind == .link,
+                let chain = find(rows, selected), let row = chain.last
+            {
+                for parent in chain.dropLast() { outline.expandItem(parent) }
+                let index = outline.row(forItem: row)
+                if index >= 0 { outline.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false) }
+            }
+            return
+        }
         let picked =
             rows.firstIndex { $0.component && $0.usePath == keep }
             ?? rows.firstIndex { $0.component }
@@ -398,11 +416,19 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
     }
 
     private static func itemRows(_ canvas: SceneCanvasView?, _ path: [Int]?) -> [Row] {
-        (canvas?.itemRows(path) ?? []).map { row in
+        var rows = (canvas?.itemRows(path) ?? []).map { row in
             let node = Row(label: row.label, kind: .item, path: row.path)
-            if row.kids { node.kids = itemRows(canvas, row.path) }
+            node.kids = itemRows(canvas, row.path)
             return node
         }
+        let pl = canvas?.placed(at: path)
+        let owner = path == nil ? canvas?.screenNode : (canvas?.written(pl) == true ? pl?.src : nil)
+        for link in owner?.content ?? [] where link.kind == .link {
+            let row = Row(label: "\(link.from) - \(link.to)", kind: .item)
+            row.link = link
+            rows.append(row)
+        }
+        return rows
     }
 
     /// The components of the mounted libraries and of the document, under a heading when they are defined
@@ -540,6 +566,10 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
         }
         guard row.component else {
             sidebar?.showPreview(nil)
+            if let link = row.link {
+                canvas?.selectLink(link)
+                return
+            }
             if !row.path.isEmpty {
                 viewController?.selectSceneItem(row.path)
             }

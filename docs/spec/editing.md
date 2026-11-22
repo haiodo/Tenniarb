@@ -73,6 +73,15 @@
 - Результат: во время drag показывается предварительная геометрия, связи следуют за концами. При отпускании записывается `pos` или override `at`. Заголовок записывается в источник либо override адресуемой части экземпляра. Отказ правки не должен оставлять промежуточную геометрию.
 - Источники: Go [sceneedit.go](../../go/app/sceneedit.go), [sceneview_edit.go](../../go/app/sceneview_edit.go). Swift [SceneCanvasView.swift](../../Tenniarb/SceneCanvasView.swift). Проверки: [SceneCanvasEditTests.swift](../../TenniarbTests/SceneCanvasEditTests.swift), [sceneedit_test.go](../../go/app/sceneedit_test.go).
 
+### SCN-03a Создание связи
+
+- Ctrl-drag между разными записанными item с общей родительской рамкой и общим родителем в исходнике добавляет `link` в этот родитель. Части экземпляров, пустая цель и связь узла с собой не создают правку.
+- При повторяющихся именах связь содержит `source-index` и `target-index`. Запись составляет один undo-шаг; Go выбирает новую связь в модели и показывает её в Items. Выбор линии щелчком по холсту в Go не подтверждён.
+- Items раскрывает родительские строки выбранной вложенной связи. Escape и выбор другого узла снимают выделение строки связи.
+- Items показывает связи только у записанных владельцев. Связи определения компонента не становятся доступными для удаления через часть экземпляра.
+- При восстановлении уже разрешённой связи учитывается её файл, включая совпадение смещений в разных файлах.
+- Источники: Go [sceneview_pointer.go](../../go/app/sceneview_pointer.go), Swift [SceneCanvasView.swift](../../Tenniarb/SceneCanvasView.swift). Проверки: [scene_link_test.go](../../go/app/scene_link_test.go), [SceneCanvasEditTests.swift](../../TenniarbTests/SceneCanvasEditTests.swift).
+
 ### SCN-04 Структурные правки и владелец
 
 - Вход Go: контекстное меню сцены `Duplicate`, `Delete`, `Move > Up`, `Move > Down`, `Move > Into Previous`, `Move > Into Next` при подходящем выборе.

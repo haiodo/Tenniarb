@@ -1052,7 +1052,13 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         editorViewController?.showSceneElement(path)
         reloadSceneItems()
         if let current = node.new {
-            editorViewController?.sceneCanvas?.canvas.selectSource(at: current.range.start)
+            let canvas = editorViewController?.sceneCanvas?.canvas
+            if current.kind == .link {
+                canvas?.selectLink(in: current.pos.file, at: current.range.start)
+                reloadSceneItems()
+            } else {
+                canvas?.selectSource(at: current.range.start)
+            }
         }
     }
 
@@ -1784,7 +1790,11 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             if place.nodes.isEmpty {
                 canvas?.select(nil)
             } else if let node = place.nodes.first {
-                canvas?.selectSource(at: node.range.start)
+                if node.kind == .link {
+                    canvas?.selectLink(node)
+                } else {
+                    canvas?.selectSource(at: node.range.start)
+                }
             }
             if let element = document?.sceneElement(at: place.path) {
                 outlineSidebarController?.setSelectedElement(element)
@@ -1804,6 +1814,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             guard let canvas = editorViewController?.sceneCanvas?.canvas, let shown = canvas.screenNode,
                 shown.kind == .element
             else { return nil }
+            guard canvas.selectedNode?.kind != .link else { return nil }
             var entry = NavigationEntry(element: CommentPaths.elementPath(of: shown))
             guard !entry.element.isEmpty else { return nil }
             if let node = canvas.selectedNode {
@@ -1842,6 +1853,13 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         canvas.onSelectionChange = { [weak self] in
             inspector?()
             self?.navigationSync()
+        }
+        canvas.onLinkSelectionChange = { [weak self] in self?.reloadSceneItems() }
+        canvas.onLinkSelectionCleared = { [weak self] in
+            guard let outline = self?.outlineSidebarController?.itemsOutlineView, outline.selectedRow >= 0,
+                let row = outline.item(atRow: outline.selectedRow) as? SceneItemsDelegate.Row, row.link != nil
+            else { return }
+            outline.deselectAll(nil)
         }
         navigationSync()
     }
