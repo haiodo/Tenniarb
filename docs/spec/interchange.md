@@ -25,7 +25,8 @@
 - **Go.** `File > Export > Selection as PNG...` (`Cmd+Shift+E`) и `Selection as PNG at Scale > 1x... / 2x... / 3x...` сохраняют изображение. `Edit > Copy as PNG` (`Cmd+Shift+C`) кладёт его в буфер. В сцене пустой выбор означает весь экран, у классической диаграммы путь выделения требует выбора. Границы берутся из выбранных узлов или экрана.
 - **Go.** `Element > Export Pages > PNG... / PDF...` обходит элементы, пишет отдельные PNG или один многостраничный PDF. Прогресс виден в окне. Ошибки отдельных страниц выводятся в отчёте о пропуске.
 - **Swift.** `File > Selection as PNG…`, `Selection as PNG at Scale`, `Export Pages as PNG…`, `Export Pages as PDF…` используют `SceneExport`. `File > Page Setup… / Print…` ведёт в AppKit. Размеры, прозрачность и полнота набора элементов требуют отдельных проверок.
-- **Код и проверка.** [Go PNG](../../go/app/export_png.go#L130), [Go страницы](../../go/app/export_pages.go), [тест PNG](../../go/app/export_png_test.go), [тест страниц](../../go/app/export_pages_test.go), [Swift File menu](../../Tenniarb/Application.swift#L187), [Swift обработчики](../../Tenniarb/views/SceneExport.swift), [Swift `DocumentExportTests`](../../TenniarbTests/DocumentExportTests.swift).
+- **Код и проверка.** [Go PNG](../../go/app/export_png.go#L130), [Go страницы](../../go/app/export_pages.go), [тест PNG](../../go/app/export_png_test.go), [тест страниц](../../go/app/export_pages_test.go), [Swift File menu](../../Tenniarb/Application.swift#L187), [Swift обработчики](../../Tenniarb/views/SceneExport.swift), [Swift `SceneExportTests`](../../TenniarbTests/SceneExportTests.swift).
+- **Состав страниц.** PNG и PDF обходят текущий элемент и его потомков в порядке дерева, включая корень документа при его выборе. Номер PNG соответствует позиции в этом списке, даже если другая страница пропущена; ширина номера не меньше двух цифр.
 
 ### IO-03 Представления в буфере обмена
 

@@ -163,7 +163,13 @@ final class SceneExportTests: SceneDocumentTestCase {
                         color #00ff00
                     }
                 }
+                element "C" {
+                    item frame { auto-layout column; width 10; height 10; color #0000ff }
+                }
             }
+        }
+        element "Other" {
+            item frame { auto-layout column; width 15; height 15; color #ff0000 }
         }
         """
 
@@ -172,6 +178,9 @@ final class SceneExportTests: SceneDocumentTestCase {
             item alpha {
                 pos 10 20
                 color red
+            }
+            element "Child" {
+                item nested { pos 20 30 }
             }
         }
         element "B" {
@@ -194,17 +203,19 @@ final class SceneExportTests: SceneDocumentTestCase {
 
         let out = root.appendingPathComponent("png", isDirectory: true)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        let result = SceneExport(document: document, canvas: nil).exportPagesPNG(to: out)
+        let current = try XCTUnwrap(document.store?.model.elements.first?.elements.first)
+        let result = SceneExport(document: document, canvas: nil, currentElement: current).exportPagesPNG(to: out)
 
         XCTAssertEqual(result.total, 2)
         XCTAssertEqual(result.written, 2)
         XCTAssertTrue(result.skipped.isEmpty, "skipped: \(result.skipped)")
-        for name in ["01-A.png", "02-B.png"] {
+        for name in ["01-B.png", "02-C.png"] {
             let rep = try bitmap(out.appendingPathComponent(name))
             XCTAssertGreaterThan(rep.pixelsWide, 0, name)
             XCTAssertGreaterThan(rep.pixelsHigh, 0, name)
             XCTAssertTrue(hasVisiblePixels(rep), name)
         }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: out.path).sorted(), ["01-B.png", "02-C.png"])
     }
 
     func testPagesPDFHasOnePagePerSceneElement() throws {
@@ -212,19 +223,20 @@ final class SceneExportTests: SceneDocumentTestCase {
         let document = try document(nestedScene, in: root)
         let url = root.appendingPathComponent("pages.pdf")
 
-        let result = SceneExport(document: document, canvas: nil).exportPagesPDF(to: url)
+        let current = try XCTUnwrap(document.store?.model.elements.first?.elements.first)
+        let result = SceneExport(document: document, canvas: nil, currentElement: current).exportPagesPDF(to: url)
         XCTAssertEqual(result.written, 2)
         XCTAssertTrue(result.skipped.isEmpty, "skipped: \(result.skipped)")
 
         let pdf = try XCTUnwrap(CGPDFDocument(url as CFURL))
         XCTAssertEqual(pdf.numberOfPages, 2)
-        // Each page is the content of its element with the canvas padding: A is 40x30, B is 20x20.
+        // Each page is the content of its element with the canvas padding: B is 20x20, C is 10x10.
         let first = try XCTUnwrap(pdf.page(at: 1)).getBoxRect(.mediaBox)
-        XCTAssertEqual(first.width, 70)
-        XCTAssertEqual(first.height, 60)
+        XCTAssertEqual(first.width, 50)
+        XCTAssertEqual(first.height, 50)
         let second = try XCTUnwrap(pdf.page(at: 2)).getBoxRect(.mediaBox)
-        XCTAssertEqual(second.width, 50)
-        XCTAssertEqual(second.height, 50)
+        XCTAssertEqual(second.width, 40)
+        XCTAssertEqual(second.height, 40)
     }
 
     func testClassicPagesAreWrittenOnePerElement() throws {
@@ -234,16 +246,47 @@ final class SceneExportTests: SceneDocumentTestCase {
 
         let out = root.appendingPathComponent("png", isDirectory: true)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        let result = SceneExport(document: document, canvas: nil).exportPagesPNG(to: out)
+        let current = try XCTUnwrap(document.store?.model.elements.first)
+        let result = SceneExport(document: document, canvas: nil, currentElement: current).exportPagesPNG(to: out)
 
         XCTAssertEqual(result.total, 2)
         XCTAssertEqual(result.written, 2)
         XCTAssertTrue(result.skipped.isEmpty, "skipped: \(result.skipped)")
-        for name in ["01-A.png", "02-B.png"] {
+        for name in ["01-A.png", "02-Child.png"] {
             let rep = try bitmap(out.appendingPathComponent(name))
             XCTAssertGreaterThan(rep.pixelsWide, 0, name)
             XCTAssertGreaterThan(rep.pixelsHigh, 0, name)
             XCTAssertTrue(hasVisiblePixels(rep), name)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: out.path).sorted(), ["01-A.png", "02-Child.png"])
+        let pdfURL = root.appendingPathComponent("classic.pdf")
+        let pdfResult = SceneExport(document: document, canvas: nil, currentElement: current).exportPagesPDF(to: pdfURL)
+        XCTAssertEqual(pdfResult.total, result.total)
+        XCTAssertEqual(pdfResult.written, result.written)
+        XCTAssertEqual(try XCTUnwrap(CGPDFDocument(pdfURL as CFURL)).numberOfPages, 2)
+    }
+
+    func testPagesRootAndClassicPDFUseTheSameSelection() throws {
+        for fixture in [nestedScene, classicTwoElements] {
+            let root = try workspace()
+            let document = try document(fixture, in: root)
+            let model = try XCTUnwrap(document.store?.model)
+            let source = try Data(contentsOf: XCTUnwrap(document.fileURL))
+            let undo = document.undoManager?.canUndo
+            let out = root.appendingPathComponent("png", isDirectory: true)
+            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+            let exporter = SceneExport(document: document, canvas: nil, currentElement: model)
+            let png = exporter.exportPagesPNG(to: out)
+            let pdf = exporter.exportPagesPDF(to: root.appendingPathComponent("pages.pdf"))
+            XCTAssertEqual(png.total, fixture == nestedScene ? 5 : 4)
+            XCTAssertEqual(png.total, pdf.total)
+            XCTAssertEqual(png.skipped, pdf.skipped)
+            XCTAssertEqual(png.written, pdf.written)
+            XCTAssertEqual(png.skipped.first, "Root")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: out.appendingPathComponent("02-A.png").path))
+            XCTAssertEqual(try Data(contentsOf: XCTUnwrap(document.fileURL)), source)
+            XCTAssertEqual(document.undoManager?.canUndo, undo)
+            XCTAssertFalse(document.isDocumentEdited)
         }
     }
 

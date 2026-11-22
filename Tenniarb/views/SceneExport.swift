@@ -35,10 +35,12 @@ final class SceneExport {
     let document: Document
     /// The canvas of the window; nil when the document has no window or holds a classic diagram.
     let canvas: SceneCanvasView?
+    let currentElement: Element?
 
-    init(document: Document, canvas: SceneCanvasView?) {
+    init(document: Document, canvas: SceneCanvasView?, currentElement: Element? = nil) {
         self.document = document
         self.canvas = canvas
+        self.currentElement = currentElement
     }
 
     // MARK: - Selection
@@ -145,21 +147,21 @@ final class SceneExport {
     func exportPagesPNG(to dir: URL) -> Pages {
         var result = Pages()
         if let tree = document.sceneTree {
-            let pages = Self.scenePages(tree)
+            let pages = scenePages(tree)
             result.total = pages.count
             for (i, node) in pages.enumerated() {
                 guard let screen = tree.buildElement(node, measurer: Scene.TextMeasurer(), eval: sceneEvalVars),
-                    let data = Self.pagePNG(screen)
+                    (node.kind != .file || !screen.placed().kids.isEmpty), let data = Self.pagePNG(screen)
                 else {
-                    result.skipped.append(node.name)
+                    result.skipped.append(node.kind == .file ? "Root" : node.name)
                     continue
                 }
-                let url = dir.appendingPathComponent(Self.pageFileName(i + 1, pages.count, node.name, ".png"))
+                let url = dir.appendingPathComponent(Self.pageFileName(i + 1, pages.count, node.kind == .file ? "Root" : node.name, ".png"))
                 do {
                     try data.write(to: url, options: .atomic)
                     result.written += 1
                 } catch {
-                    result.skipped.append(node.name)
+                    result.skipped.append(node.kind == .file ? "Root" : node.name)
                 }
             }
             return result
@@ -193,11 +195,13 @@ final class SceneExport {
             return result
         }
         if let tree = document.sceneTree {
-            let pages = Self.scenePages(tree)
+            let pages = scenePages(tree)
             result.total = pages.count
             for node in pages {
-                guard let screen = tree.buildElement(node, measurer: Scene.TextMeasurer(), eval: sceneEvalVars) else {
-                    result.skipped.append(node.name)
+                guard let screen = tree.buildElement(node, measurer: Scene.TextMeasurer(), eval: sceneEvalVars),
+                    (node.kind != .file || !screen.placed().kids.isEmpty)
+                else {
+                    result.skipped.append(node.kind == .file ? "Root" : node.name)
                     continue
                 }
                 let size = Self.pageSize(SceneCanvasView.contentSize(screen))
@@ -238,16 +242,24 @@ final class SceneExport {
         return result
     }
 
-    /// The elements of the scene file in file order, nested ones after their parent: one page each.
-    private static func scenePages(_ tree: Scene.Tree) -> [Scene.Node] {
-        var out: [Scene.Node] = []
-        func walk(_ nodes: [Scene.Node]) {
-            for n in nodes where n.kind == .element {
-                out.append(n)
-                walk(n.elems)
+    /// The current element and its descendants in tree order, as go/app's pagesOf.
+    private func scenePages(_ tree: Scene.Tree) -> [Scene.Node] {
+        guard let currentElement else { return [] }
+        var node = tree.main
+        if currentElement.kind != .Root {
+            guard let path = document.sceneElementPath(of: currentElement) else { return [] }
+            for index in path {
+                guard let nodes = node?.elems, nodes.indices.contains(index) else { return [] }
+                node = nodes[index]
             }
         }
-        walk(tree.main?.elems ?? [])
+        guard let node else { return [] }
+        var out: [Scene.Node] = []
+        func walk(_ node: Scene.Node) {
+            out.append(node)
+            for child in (node.mount?.elems ?? node.elems) where child.kind == .element { walk(child) }
+        }
+        walk(node)
         return out
     }
 
@@ -260,9 +272,7 @@ final class SceneExport {
                 walk(child)
             }
         }
-        for element in document.store?.model.elements ?? [] {
-            walk(element)
-        }
+        if let currentElement { walk(currentElement) }
         return out
     }
 
@@ -374,7 +384,7 @@ extension ViewController {
     /// The export of this window: its document and the canvas that shows its scene.
     private var sceneExporter: SceneExport? {
         guard let document else { return nil }
-        return SceneExport(document: document, canvas: editorViewController?.sceneCanvas?.canvas)
+        return SceneExport(document: document, canvas: editorViewController?.sceneCanvas?.canvas, currentElement: selectedElement)
     }
 
     var canExportSelection: Bool {
@@ -468,7 +478,7 @@ extension ViewController {
         panel.allowedContentTypes = [.pdf]
         panel.allowsOtherFileTypes = false
         panel.isExtensionHidden = true
-        panel.nameFieldStringValue = (document?.sceneTree?.main?.name ?? selectedElement?.name ?? "pages") + ".pdf"
+        panel.nameFieldStringValue = (selectedElement?.name ?? "pages") + ".pdf"
         panel.title = "Export pages as PDF"
         if let dir = document?.fileURL?.deletingLastPathComponent() {
             panel.directoryURL = dir

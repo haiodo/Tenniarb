@@ -562,7 +562,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                 return sceneTree != nil
             }
             if action == #selector(exportPagesPNG(_:)) || action == #selector(exportPagesPDF(_:)) {
-                return document != nil
+                return document != nil && selectedElement != nil
             }
             if action == #selector(selectAllItems(_:)) {
                 if self.view.window?.firstResponder == self.scene {
