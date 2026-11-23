@@ -38,6 +38,7 @@
 
 - Вход: `Edit > Edit Title`, `Edit Body`, `Edit Value`, inline-редактор или инспектор. Enter, Shift+Enter и Option+Enter вызывают соответствующие редакторы в Swift.
 - Результат: имя, `body` или выбранное поле значения записываются операцией модели. Для вложенного `body` без `text` редактор тела оставляет блок без изменения. Свойства редактируются в контексте текущего выбора.
+- Go: Shift+Enter на выбранной карточке открывает многострочный редактор тела без падения приложения, включая macOS. Проверка: GUI-сценарий с открытием редактора, вводом и отменой на macOS.
 - Источники: Go [edit.go](../../go/editor/edit.go), Swift [SceneDrawView.swift](../../Tenniarb/SceneDrawView.swift), [InspectorController.swift](../../Tenniarb/controllers/InspectorController.swift), web [session.ts](../../web/packages/editor/src/session.ts). Проверки: [session_test.go](../../go/editor/session_test.go), [InspectorTests.swift](../../TenniarbTests/InspectorTests.swift), [session.test.ts](../../web/packages/editor/test/session.test.ts).
 
 ### CLS-07 Выравнивание и массовые операции
