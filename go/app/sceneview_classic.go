@@ -327,7 +327,7 @@ func selectorStroke(r *gfx.Recorder, path *gfx.Path, color gfx.Color) {
 // pan or a zoom moves them with the content instead of leaving them a frame behind. green is the path of
 // the item being edited, if any. The classic preview - the rubber band, the line of a link being drawn -
 // comes after them, in the same coordinates.
-func (sv *sceneView) selectionPicture(sel []string, green string) *gfx.Picture {
+func (sv *sceneView) selectionPicture(sel []string, green string, links ...*gfx.Path) *gfx.Picture {
 	r := gfx.NewRecorder()
 	for _, p := range sel {
 		pl := sv.byPath[p]
@@ -341,6 +341,9 @@ func (sv *sceneView) selectionPicture(sel []string, green string) *gfx.Picture {
 		box := gfx.R(pl.X+sv.off.X-selectorGrow, pl.Y+sv.off.Y-selectorGrow,
 			pl.W+2*selectorGrow, pl.H+2*selectorGrow)
 		selectorStroke(r, selectorPath(box, selectorRound), c)
+	}
+	for _, path := range links {
+		selectorStroke(r, path, selectorBlue)
 	}
 	if sv.band != nil {
 		selectorStroke(r, selectorPath(*sv.band, 0), selectorBlue)

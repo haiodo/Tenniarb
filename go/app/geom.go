@@ -116,7 +116,7 @@ func (g canvasGeom) Find(p geometry.Point, over bool) []*model.DiagramItem {
 	var boxes, lines []*model.DiagramItem
 	for _, it := range g.Items() {
 		if it.IsLink() {
-			if g.HitLine(it, p) {
+			if !over && g.HitLine(it, p) {
 				lines = append(lines, it)
 			}
 			continue
@@ -131,17 +131,17 @@ func (g canvasGeom) Find(p geometry.Point, over bool) []*model.DiagramItem {
 	return lines
 }
 
-// HitLine reports whether p is on the line of a link: the segment between the middles of its two ends.
+// HitLine reports whether p is on the drawn path of a link.
 func (g canvasGeom) HitLine(it *model.DiagramItem, p geometry.Point) bool {
-	if it == nil || it.Source == nil || it.Target == nil {
+	path := g.v.classicLinkPath(it)
+	if path == nil {
 		return false
 	}
-	a, ok1 := g.centre(it.Source)
-	b, ok2 := g.centre(it.Target)
-	if !ok1 || !ok2 {
-		return false
-	}
-	return distanceToSegment(p, a, b) <= 7
+	at := g.v.smap.ToGfx(p)
+	at.X -= g.v.sv.off.X
+	at.Y -= g.v.sv.off.Y
+	hit, ok := path.Nearest(at)
+	return ok && hit.Dist <= 7
 }
 
 // centre is the middle of the drawn box of an item, in the coordinates of the editor scene.

@@ -18,19 +18,20 @@ import (
 
 // sceneView is a scene element on the canvas, drawn by go/scene.
 type sceneView struct {
-	el      *model.Element
-	classic bool // a classic diagram drawn by the scene: the session keeps the input and the selection
-	node    *scene.Node
-	screen  *scene.Screen // nil when the element has errors
-	placed  *scene.Placed
-	byNode  map[*scene.Node]*scene.Placed // the items written in the element that one can select, by what is written for them
-	byPath  map[string]*scene.Placed      // every item one can select, by selection path
-	pathOf  map[*scene.Placed]string
-	inst    map[*scene.Placed]instRef // the items drawn from a component, which the use around overrides
-	root    *gfx.Node                 // moved so that the content starts at the padding
-	off     gfx.Point                 // gfx scene = content + off
-	w, h    float64
-	drag    sceneDrag
+	el           *model.Element
+	classic      bool // a classic diagram drawn by the scene: the session keeps the input and the selection
+	classicLinks map[*model.DiagramItem]*scene.Node
+	node         *scene.Node
+	screen       *scene.Screen // nil when the element has errors
+	placed       *scene.Placed
+	byNode       map[*scene.Node]*scene.Placed // the items written in the element that one can select, by what is written for them
+	byPath       map[string]*scene.Placed      // every item one can select, by selection path
+	pathOf       map[*scene.Placed]string
+	inst         map[*scene.Placed]instRef // the items drawn from a component, which the use around overrides
+	root         *gfx.Node                 // moved so that the content starts at the padding
+	off          gfx.Point                 // gfx scene = content + off
+	w, h         float64
+	drag         sceneDrag
 
 	// The classic preview, in gfx scene coordinates: the rubber band, the line of a link being drawn and
 	// where the dragged boxes were when the press started.

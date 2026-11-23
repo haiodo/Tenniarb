@@ -5,7 +5,7 @@ go 1.27
 require (
 	github.com/dop251/goja v0.0.0-20261024144015-2a9269b6b6de
 	github.com/ebitengine/purego v0.11.1
-	github.com/haiodo/gowt v0.16.1
+	github.com/haiodo/gowt v0.16.2
 	github.com/haiodo/tenn v1.0.1
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	golang.org/x/image v0.46.0

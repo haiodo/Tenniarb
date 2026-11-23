@@ -28,6 +28,16 @@ func (v *Viewer) syncMap(sv *sceneView) bool {
 		return false
 	}
 	v.smap = sv.mapOf()
+	sv.classicLinks = make(map[*model.DiagramItem]*scene.Node)
+	if sv.node != nil && v.state.Current != nil {
+		for _, n := range sv.node.Content {
+			if n.Kind == scene.KLink {
+				if it := classic.LinkAt(v.state.Current, n); it != nil {
+					sv.classicLinks[it] = n
+				}
+			}
+		}
+	}
 	v.selNodes = nil // the paths of the selected scene nodes name nothing here
 	return true
 }
@@ -61,11 +71,21 @@ func (v *Viewer) drawnLinkRect(it *model.DiagramItem) (gfx.Rect, bool) {
 	return gfx.Rect{}, false
 }
 
+func (v *Viewer) classicLinkPath(it *model.DiagramItem) *gfx.Path {
+	if v.sv == nil || v.sv.screen == nil || v.state.Current == nil || it == nil || !it.IsLink() {
+		return nil
+	}
+	return v.sv.screen.LinkPath(v.sv.classicLinks[it])
+}
+
 // drawnCovers is editor.Options.Covers of a classic diagram: the boxes of the session and the picture of
 // the canvas come from the same scene, and a press where nothing is drawn still must not grab the item.
 func (v *Viewer) drawnCovers(r geometry.Rect, it *model.DiagramItem) bool {
 	if v.sv == nil || !v.sv.classic {
 		return true
+	}
+	if it.IsLink() && r.Width == 0 && r.Height == 0 {
+		return (canvasGeom{v}).HitLine(it, geometry.Point{X: r.X, Y: r.Y})
 	}
 	b, ok := v.drawnRect(it)
 	if !ok {

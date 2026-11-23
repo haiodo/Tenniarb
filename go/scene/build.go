@@ -32,6 +32,7 @@ type Screen struct {
 	// two ends together. A link has no Placed of its own, and this is the box the canvas needs to select
 	// one, to aim a popover at it or to scroll it into view.
 	linkBoxes map[*Node]gfx.Rect
+	linkPaths map[*Node]*gfx.Path
 
 	tree *RNode
 	p    *prep
@@ -181,9 +182,9 @@ func (t *Tree) build(tx *gfx.Tx, parent *gfx.Node, o Options, expand func() *RNo
 	lay.Layout()
 	p.warnOutside(rn)
 	p.warnBodyFit(rn)
-	sc := &Screen{Name: rn.Name, W: lay.RW, H: lay.RH, tree: rn, p: p, linkBoxes: p.linkBoxes()}
+	sc := &Screen{Name: rn.Name, W: lay.RW, H: lay.RH, tree: rn, p: p, linkBoxes: p.linkBoxes(), linkPaths: make(map[*Node]*gfx.Path)}
 	sc.collectBodies()
-	b := &builder{p: p, tx: tx, next: p.opts.FirstID, made: map[*RNode]*gfx.Node{}}
+	b := &builder{p: p, tx: tx, next: p.opts.FirstID, made: map[*RNode]*gfx.Node{}, linkPaths: sc.linkPaths}
 	sc.Root = b.emit(rn, parent, true)
 	sc.gfx, sc.NextID = b.made, b.next
 	if len(p.anim) > 0 {
@@ -272,10 +273,11 @@ func (t *Tree) validate() {
 }
 
 type builder struct {
-	p    *prep
-	tx   *gfx.Tx
-	next int
-	made map[*RNode]*gfx.Node
+	p         *prep
+	tx        *gfx.Tx
+	next      int
+	made      map[*RNode]*gfx.Node
+	linkPaths map[*Node]*gfx.Path
 }
 
 func (b *builder) node() *gfx.Node {
@@ -601,7 +603,7 @@ func (s *Screen) MoveItem(tx *gfx.Tx, pl *Placed, x, y float64) bool {
 	} else {
 		tx.Move(pl.Gfx, fr.RX, fr.RY)
 	}
-	b := &builder{p: s.p, tx: tx}
+	b := &builder{p: s.p, tx: tx, linkPaths: s.linkPaths}
 	for _, k := range pl.Parent.r.Kids {
 		if k.Kind != RLink {
 			continue
@@ -610,8 +612,11 @@ func (s *Screen) MoveItem(tx *gfx.Tx, pl *Placed, x, y float64) bool {
 			continue
 		}
 		if ln := s.gfx[k]; ln != nil {
-			if pic, ok := b.linkPicture(pl.Parent.r, k); ok {
+			if pic, path, ok := b.linkPicture(pl.Parent.r, k); ok {
 				tx.SetPicture(ln, pic)
+				if k.Src != nil {
+					b.linkPaths[k.Src] = path
+				}
 			}
 		}
 	}
@@ -622,7 +627,7 @@ func (s *Screen) MoveItem(tx *gfx.Tx, pl *Placed, x, y float64) bool {
 // the elbow the link asks for, or through the control point its pos gives.
 func (b *builder) link(parent, lk *RNode, node *gfx.Node) {
 	b.p.checkRoute(lk)
-	pic, ok := b.linkPicture(parent, lk)
+	pic, path, ok := b.linkPicture(parent, lk)
 	if !ok {
 		return
 	}
@@ -630,20 +635,23 @@ func (b *builder) link(parent, lk *RNode, node *gfx.Node) {
 	b.made[lk] = ln
 	b.tx.Add(node, ln)
 	b.tx.SetPicture(ln, pic)
+	if lk.Src != nil {
+		b.linkPaths[lk.Src] = path
+	}
 }
 
 // linkPicture is the stroke and the arrow of lk where the boxes of its ends are now, so a link is redrawn
 // without being built again when a dragged item moves.
-func (b *builder) linkPicture(parent, lk *RNode) (*gfx.Picture, bool) {
+func (b *builder) linkPicture(parent, lk *RNode) (*gfx.Picture, *gfx.Path, bool) {
 	ends, ok := b.p.ends[lk]
 	if !ok {
-		return nil, false
+		return nil, nil, false
 	}
 	a, c := b.p.frames[ends[0]], b.p.frames[ends[1]]
 	pa := gfx.Point{X: a.RX + a.RW/2, Y: a.RY + a.RH/2}
 	pc := gfx.Point{X: c.RX + c.RW/2, Y: c.RY + c.RH/2}
 	if pa == pc {
-		return nil, false
+		return nil, nil, false
 	}
 	var (
 		path *gfx.Path
@@ -655,7 +663,7 @@ func (b *builder) linkPicture(parent, lk *RNode) (*gfx.Picture, bool) {
 	case b.p.isElbow(lk):
 		points := b.elbow(parent, lk)
 		if len(points) < 2 {
-			return nil, false
+			return nil, nil, false
 		}
 		radius := float64(elbowRadius)
 		if pr := b.p.prop(lk, "corner-radius"); pr != nil {
@@ -695,8 +703,11 @@ func (b *builder) linkPicture(parent, lk *RNode) (*gfx.Picture, bool) {
 	if ti := b.p.linkLabel(lk); ti != nil {
 		b.drawLinkLabel(r, ti, from, to, b.p.color(lk, "border-color", black))
 	}
-	return r.Finish(), true
+	return r.Finish(), path, true
 }
+
+// LinkPath is the path drawn for n in its parent's coordinates.
+func (s *Screen) LinkPath(n *Node) *gfx.Path { return s.linkPaths[n] }
 
 // drawLinkLabel draws the markdown label of a link at the midpoint of its ends: left by half its width
 // when horizontal, up by half its height when vertical, and 5 points along x, as go/render placed it.

@@ -18,8 +18,8 @@ github.com/google/jsonschema-go v0.4.3 h1:/DBOLZTfDow7pe2GmaJNhltueGTtDKICi8V8p+
 github.com/google/jsonschema-go v0.4.3/go.mod h1:r5quNTdLOYEz95Ru18zA0ydNbBuYoo9tgaYcxEYhJVE=
 github.com/google/pprof v0.0.0-20230207041349-798e818bf904 h1:4/hN5RUoecvl+RmJRE2YxKWtnnQls6rQjjW5oV7qg2U=
 github.com/google/pprof v0.0.0-20230207041349-798e818bf904/go.mod h1:uglQLonpP8qtYCYyzA+8c/9qtqgA3qsXGYqCPKARAFg=
-github.com/haiodo/gowt v0.16.1 h1:VRWWhg8W3JV5YezZVOpYCVQg5jTz4HZbqzYBcHNQ+VY=
-github.com/haiodo/gowt v0.16.1/go.mod h1:f/9g4XJny7T8ZIeCPDp5/yBKKhf+fWbGTcZpyL4+3Ek=
+github.com/haiodo/gowt v0.16.2 h1:pcnjxEA9SwBfWiEpKpduDgH5SYcjYE1jUmcAzBtBU6g=
+github.com/haiodo/gowt v0.16.2/go.mod h1:f/9g4XJny7T8ZIeCPDp5/yBKKhf+fWbGTcZpyL4+3Ek=
 github.com/haiodo/tenn v1.0.1 h1:fSgqaKYSVuYD9taBBvJo/7UPGhxGTJ/OmqsLSg2R+ko=
 github.com/haiodo/tenn v1.0.1/go.mod h1:ACI51jWUE6aWo5KucZiWNBPuBHAxmOq4BwZlBNKPvzk=
 github.com/modelcontextprotocol/go-sdk v1.8.0 h1:KIvahhYqwtbeniWVPs3TcXEA7b8jEtwfBpOTAI+Urx4=

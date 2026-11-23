@@ -49,7 +49,7 @@ func (v *Viewer) drawSceneOverlay() {
 	v.syncMarks() // the marks sit on the nodes, so they move with the camera
 	pic := gfx.NewRecorder().Finish()
 	if v.sceneDrawn() {
-		pic = v.sv.selectionPicture(v.canvasSelection(), v.greenPath())
+		pic = v.selectionPicture()
 	}
 	if v.selHUD != nil || pic.Len() > 0 {
 		v.scene.Update(func(tx *gfx.Tx) {
@@ -63,6 +63,18 @@ func (v *Viewer) drawSceneOverlay() {
 		})
 	}
 	v.syncCompareHUD()
+}
+
+func (v *Viewer) selectionPicture() *gfx.Picture {
+	var links []*gfx.Path
+	if !v.sceneMode() {
+		for _, it := range v.sessionItems() {
+			if path := v.classicLinkPath(it); path != nil {
+				links = append(links, path.Transform(gfx.TranslateBy(v.sv.off.X, v.sv.off.Y)))
+			}
+		}
+	}
+	return v.sv.selectionPicture(v.canvasSelection(), v.greenPath(), links...)
 }
 
 // selectScene makes paths the selection of the scene element on the canvas.
