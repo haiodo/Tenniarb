@@ -246,6 +246,7 @@ func addEntries(m *g.Menu, entries []editor.Entry) {
 // contextMenus attaches the menus that open on a right click: the canvas, outline, Items and code.
 func (v *Viewer) contextMenus() {
 	canvas := g.PopupMenu(v.view.Canvas())
+	preventCtrlClickMenu(v.view.Canvas().Unwrap())
 	canvas.OnShow(func() {
 		entries := v.canvasEntries()
 		if v.menuOverride == nil { // the quick style menu is not about the item

@@ -14,6 +14,7 @@
 
 - Go: `Edit > Add > New Item`, `New Linked Item`, `Linked Styled Item`, а также Tab и Option+Tab на холсте. Без выбранного item добавляется свободный item. При выборе item связанный вариант создаёт исходящую связь, styled-вариант копирует свойства.
 - Перетаскивание с Ctrl на macOS или Ctrl+Alt при PC-раскладке от выбранного item к другому item создаёт связь при отпускании. Связь на себя не создаётся. Источник документа владеет новыми item и связью, операция доступна для undo.
+- На macOS Ctrl с левой кнопкой начинает рисование связи без открытия контекстного меню. Правая кнопка и вызов меню с клавиатуры сохраняют контекстное меню. Проверка требует нативного события мыши.
 - Источники: Go [items.go](../../go/editor/items.go), [input.go](../../go/editor/input.go). Swift `addTopItem`, `addNewItem` в [SceneDrawView.swift](../../Tenniarb/SceneDrawView.swift). Web [session.ts](../../web/packages/editor/src/session.ts). Проверки: [scenario_test.go](../../go/editor/scenario_test.go), [SceneDrawViewCommandTests.swift](../../TenniarbTests/SceneDrawViewCommandTests.swift), [session.test.ts](../../web/packages/editor/test/session.test.ts).
 
 ### CLS-03 Выбор и попадание
