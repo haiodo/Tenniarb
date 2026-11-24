@@ -751,9 +751,10 @@ final class InspectorTests: SceneDocumentTestCase {
         oneUndo(document) { inspector.addShadow() }
         let added = text.replacingOccurrences(
             of: "shadow 0 -8 16 #00000008\n",
-            with: "shadow 0 -8 16 #00000008\n        shadow 0 -2 4 #00000020\n")
+            with: "shadow 0 -8 16 #00000008\n        shadow 0 -5 5\n")
         XCTAssertEqual(try XCTUnwrap(document.sceneText), added, "the added layer comes last")
-        XCTAssertEqual(inspector.row("Shadow 3 Color")?.text, "#00000020")
+        XCTAssertEqual(inspector.row("Shadow 3 Blur")?.text, "5", "the default blur")
+        XCTAssertEqual(inspector.row("Shadow 3 Color")?.text, "", "the default colour")
 
         document.undoManager?.undoNestedGroup()
         canvas.show(document.sceneTree)
@@ -1286,8 +1287,9 @@ final class InspectorTests: SceneDocumentTestCase {
         XCTAssertEqual(modelText(document), before, "one undo for the whole list")
 
         oneUndo(document) { inspector.addShadow() }
-        XCTAssertTrue(modelText(document).contains("shadow 0 -2 4 #00000020"), modelText(document))
-        XCTAssertEqual(inspector.row("Shadow 3 Color")?.text, "#00000020", "the added layer comes last")
+        XCTAssertTrue(modelText(document).contains("shadow 0 -5 5"), modelText(document))
+        XCTAssertEqual(inspector.row("Shadow 3 Blur")?.text, "5", "the added layer comes last")
+        XCTAssertEqual(inspector.row("Shadow 3 Color")?.text, "", "the default colour")
 
         document.undoManager?.undoNestedGroup()
         inspector.refresh()
@@ -1508,12 +1510,13 @@ final class InspectorTests: SceneDocumentTestCase {
 
         oneUndo(document) { inspector.addShadow() }
         XCTAssertTrue(
-            flat(modelText(document)).contains("styles { item { shadow 0 -2 4 #00000020 } }"),
+            flat(modelText(document)).contains("styles { item { shadow 0 -5 5 } }"),
             modelText(document))
-        XCTAssertEqual(defaultText("Item defaults", "Shadow 1 Blur", inspector), "4")
+        XCTAssertEqual(defaultText("Item defaults", "Shadow 1 Blur", inspector), "5")
+        XCTAssertEqual(defaultText("Item defaults", "Shadow 1 Color", inspector), "")
 
         oneUndo(document) { inspector.setText("20", for: "Shadow 1 Blur") }
-        XCTAssertTrue(flat(modelText(document)).contains("shadow 0 -2 20 #00000020"), modelText(document))
+        XCTAssertTrue(flat(modelText(document)).contains("shadow 0 -5 20"), modelText(document))
         XCTAssertEqual(defaultText("Item defaults", "Shadow 1 Blur", inspector), "20")
 
         oneUndo(document) { inspector.removeShadow(at: 0) }

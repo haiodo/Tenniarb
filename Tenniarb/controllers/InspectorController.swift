@@ -835,17 +835,17 @@ final class InspectorController: NSObject, NSTextFieldDelegate, NSTextViewDelega
         if isClassic {
             if let item = classicItem {
                 guard !(item is LinkItem) else { return }
-                let layers = InspectorController.classicShadows(item) + [["0", "-2", "4", "#00000020"]]
+                let layers = InspectorController.classicShadows(item) + [["0", "-5", "5"]]
                 writeClassicShadows(layers, item)
             } else if let element = classicShownElement() {
-                let layers = InspectorController.classicStyleShadows(element) + [["0", "-2", "4", "#00000020"]]
+                let layers = InspectorController.classicStyleShadows(element) + [["0", "-5", "5"]]
                 writeStyleShadows(layers, element)
             }
             refresh()
             return
         }
         guard let sel = selection(), sel.part == nil, let node = sel.node else { return }
-        let layers = shadowsOf(node).map(InspectorController.shadowTexts) + [["0", "-2", "4", "#00000020"]]
+        let layers = shadowsOf(node).map(InspectorController.shadowTexts) + [["0", "-5", "5"]]
         writeShadowLayers(layers)
         refresh()
     }

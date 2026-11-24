@@ -103,6 +103,7 @@
 
 - Вход: выбор узла или адресуемой части экземпляра, затем изменение свойства, параметра или варианта стиля в инспекторе. Набор строк зависит от выбранного типа и режима.
 - Результат: изменение оформляется как команда свойства или override `at` в исходном тексте. Документ повторно загружается, undo возвращает прежний текст. Swift Inspector содержит секции Layout, Fill, Text, Border, Shape, Effects, Animation, Parameters и Styles.
+- `+ Shadow` дописывает слой `shadow 0 -5 5`: blur 5 и чёрный цвет с альфой 1/3 - умолчания рендера, как в Go.
 - Источники: Go [sceneedit.go](../../go/app/sceneedit.go), Swift [InspectorController.swift](../../Tenniarb/controllers/InspectorController.swift), [SceneEdit.swift](../../Tenniarb/scene/SceneEdit.swift). Проверки: [params_test.go](../../go/app/params_test.go), [InspectorTests.swift](../../TenniarbTests/InspectorTests.swift), [SceneEditTests.swift](../../TenniarbTests/SceneEditTests.swift). Доступность и вид контролов в окне не проверены.
 
 ### SCN-07 Текст сцены и web
