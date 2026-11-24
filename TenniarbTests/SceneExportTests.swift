@@ -290,6 +290,81 @@ final class SceneExportTests: SceneDocumentTestCase {
         }
     }
 
+    // MARK: - Report
+
+    /// The four rules of go/app's reportPages: no page, a skip, every page, a failed write.
+    func testPagesReportFollowsTheGoRules() {
+        var pages = SceneExport.Pages()
+        pages.total = 3
+        XCTAssertEqual(
+            pages.report(title: "Export pages as PNG", dest: "/tmp/pages"),
+            .failure(title: "Export pages as PNG", text: "No pages written to /tmp/pages"))
+
+        pages.written = 2
+        pages.skipped = ["B", "C"]
+        XCTAssertEqual(
+            pages.report(title: "Export pages as PNG", dest: "/tmp/pages"),
+            .note("2 of 3 pages written to /tmp/pages, skipped: B, C"))
+
+        pages.written = 3
+        pages.skipped = []
+        XCTAssertNil(pages.report(title: "Export pages as PNG", dest: "/tmp/pages"))
+
+        // The write error comes before the empty count: this case is the one a swap would break.
+        pages.written = 0
+        pages.skipped = []
+        pages.error = "cannot write pages.pdf: no such file"
+        XCTAssertEqual(
+            pages.report(title: "Export pages as PNG", dest: "/tmp/pages"),
+            .failure(title: "Export failed", text: "cannot write pages.pdf: no such file"))
+    }
+
+    func testPagesWithNothingWrittenWriteNoPDF() throws {
+        let root = try workspace()
+        let document = try document(nestedScene, in: root)
+        let url = root.appendingPathComponent("pages.pdf")
+        let result = SceneExport(document: document, canvas: nil, currentElement: nil).exportPagesPDF(to: url)
+
+        XCTAssertEqual(result.written, 0)
+        XCTAssertNil(result.error)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "an empty PDF is not an export")
+        XCTAssertEqual(
+            result.report(title: "Export pages as PDF", dest: url.path),
+            .failure(title: "Export pages as PDF", text: "No pages written to \(url.path)"))
+    }
+
+    func testPagesPDFWriteErrorIsAFailureAndWritesNoFile() throws {
+        let root = try workspace()
+        let document = try document(nestedScene, in: root)
+        let current = try XCTUnwrap(document.store?.model.elements.first?.elements.first)
+        let url = root.appendingPathComponent("missing/pages.pdf")
+        let result = SceneExport(document: document, canvas: nil, currentElement: current).exportPagesPDF(to: url)
+
+        let error = try XCTUnwrap(result.error, "a missing folder must fail the write")
+        XCTAssertEqual(result.written, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertEqual(
+            result.report(title: "Export pages as PDF", dest: url.path),
+            .failure(title: "Export failed", text: error))
+    }
+
+    func testPagesPNGWriteErrorIsSkippedNotAnError() throws {
+        let root = try workspace()
+        let document = try document(nestedScene, in: root)
+        let out = root.appendingPathComponent("png", isDirectory: true)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        // A folder where the second page's file goes: that write fails, the page is skipped.
+        try FileManager.default.createDirectory(
+            at: out.appendingPathComponent("02-C.png"), withIntermediateDirectories: true)
+        let current = try XCTUnwrap(document.store?.model.elements.first?.elements.first)
+        let result = SceneExport(document: document, canvas: nil, currentElement: current).exportPagesPNG(to: out)
+
+        XCTAssertEqual(result.written, 1)
+        XCTAssertEqual(result.skipped, ["C"])
+        XCTAssertNil(result.error)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: out.appendingPathComponent("01-B.png").path))
+    }
+
     // MARK: - Names
 
     func testPageNamesFollowTheGoRules() {

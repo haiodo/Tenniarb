@@ -369,6 +369,28 @@ final class SceneExport {
     }
 }
 
+/// What a finished pages export shows, as go/app's reportPages and its write error: one line over the
+/// canvas when pages were skipped, a box when nothing was written or the file failed, else silence.
+enum PagesReport: Equatable {
+    case note(String)
+    case failure(title: String, text: String)
+}
+
+extension SceneExport.Pages {
+    /// The report of a finished export; nil is the silence go/app keeps after every page is written.
+    func report(title: String, dest: String) -> PagesReport? {
+        if let error {
+            return .failure(title: "Export failed", text: error)
+        }
+        if written == 0 {
+            return .failure(title: title, text: "No pages written to " + dest)
+        }
+        guard !skipped.isEmpty else { return nil }
+        return .note(
+            "\(written) of \(total) pages written to \(dest), skipped: \(skipped.joined(separator: ", "))")
+    }
+}
+
 /// A failed export whose message is the line the window reports.
 private struct SceneExportError: LocalizedError {
     var errorDescription: String?
@@ -492,16 +514,27 @@ extension ViewController {
         }
     }
 
-    /// The one line of go/app's reportPages; a page with no file leaves its name in the line.
+    /// The report of a finished pages export: one line over the canvas for a skip, a box when nothing
+    /// was written, and silence when every page is written, as go/app's reportPages.
     private func reportPages(_ title: String, _ dest: String, _ result: SceneExport.Pages) {
-        var text = "\(title): \(result.written) of \(result.total) pages written to \(dest)"
-        if !result.skipped.isEmpty {
-            text += ", skipped: \(result.skipped.joined(separator: ", "))"
+        switch result.report(title: title, dest: dest) {
+        case nil:
+            // Go's note goes away by itself; a stale skip line here would outlive its export.
+            editorViewController?.sceneCanvas?.canvas.setMessage(nil)
+        case .note(let text):
+            reportExport(text)
+        case .failure(let title, let text):
+            reportFailure(title, text)
         }
-        if let error = result.error {
-            text = "\(title): \(error)"
-        }
-        reportExport(text)
+    }
+
+    /// The box of a failed export: the title go/app writes in the MessageBox and the text under it.
+    private func reportFailure(_ title: String, _ text: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = title
+        alert.informativeText = text
+        alert.runModal()
     }
 
     /// A page report goes over the canvas; a classic window has only a box.
