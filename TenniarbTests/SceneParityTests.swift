@@ -60,11 +60,14 @@ final class SceneParityTests: XCTestCase {
         let element = golden["element"] as? String ?? ""
 
         let tree = try SceneLoader(root: fixtures).load(name + ".tenn")
-        // Options.Classic of go/cmd/tennlayout: the values of the element model, nil for a scene.
-        let classic = Scene.classicHook(tree, file: name + ".tenn", path: element, context: Scene.classicContext)
+        // Options.Classic of go/cmd/tennlayout: the values of the element model, nil for a scene. The
+        // classic context measures with the measurer of the build, as the Go stand does.
+        let measurer = Scene.TextMeasurer(estimated: true)
+        let classic = Scene.classicHook(
+            tree, file: name + ".tenn", path: element,
+            context: Scene.classicContext(tree, element, measurer: measurer))
         guard
-            let screen = tree.build(
-                element, measurer: Scene.TextMeasurer(estimated: true), eval: sceneEvalVars, classic: classic)
+            let screen = tree.build(element, measurer: measurer, eval: sceneEvalVars, classic: classic)
         else {
             return XCTFail("\(name): the scene does not build: \(tree.diagnostics)")
         }

@@ -69,9 +69,9 @@
 ### ENG-04 Выражения и диагностика
 
 - Вход: выражения `$()` и `${...}` в свойствах, параметры экземпляра и контекст сцены. Вычислитель предоставляется вызывающей стороной.
-- Результат: построение использует вычисленные значения, сохраняя исходные выражения. Ошибки синтаксиса и недопустимые результаты попадают в диагностику. Классические значения передаются через отдельный контекст модели.
+- Результат: построение использует вычисленные значения, сохраняя исходные выражения. Ошибки синтаксиса и недопустимые результаты попадают в диагностику. Классические значения передаются через отдельный контекст модели. В классическом профиле `width`, `height` и `utils.textSize` выражения отвечают коробка сцены и меритель вызывающей стороны.
 - Диагностика: одинаковые позиция, severity и текст хранятся один раз, строки сравниваются по байтам UTF-8. Список загрузки стабильно сортируется по файлу, строке и колонке. Предупреждения остаются в списке и не входят в `fatalCount`. Каждое построение отдельно учитывает все свои ошибки, включая уже записанные; повторный экспорт сообщает ту же ошибку.
-- Источники: Go [params.go](../../go/scene/params.go), [exprcheck.go](../../go/scene/exprcheck.go), [context.go](../../go/scene/context.go). Swift [SceneEval.swift](../../Tenniarb/scene/SceneEval.swift), web `evalCode` в [scene-tenn.ts](../../web/packages/render/src/scene-tenn.ts). Проверки: [exprcheck_test.go](../../go/scene/exprcheck_test.go), [context_test.go](../../go/scene/context_test.go), [SceneParityTests.swift](../../TenniarbTests/SceneParityTests.swift).
+- Источники: Go [params.go](../../go/scene/params.go), [exprcheck.go](../../go/scene/exprcheck.go), [context.go](../../go/scene/context.go). Swift [SceneEval.swift](../../Tenniarb/scene/SceneEval.swift), web `evalCode` в [scene-tenn.ts](../../web/packages/render/src/scene-tenn.ts). Проверки: [exprcheck_test.go](../../go/scene/exprcheck_test.go), [context_test.go](../../go/scene/context_test.go), [SceneParityTests.swift](../../TenniarbTests/SceneParityTests.swift), [SceneClassicTests.swift](../../TenniarbTests/SceneClassicTests.swift).
 
 ### ENG-05 Раскладка, стиль и изображение
 

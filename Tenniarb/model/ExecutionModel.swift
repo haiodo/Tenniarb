@@ -211,6 +211,14 @@ fileprivate func calculateValue(
 }
 
 @objc public class UtilsContext: NSObject, UtilsProtocol {
+    /// exec.Options.MeasureText: the raw frame of a text at a size, padded by 6 and 4 as textSize does.
+    /// nil keeps the frame this class estimates itself.
+    let measure: ((String, Double) -> CGSize)?
+
+    init(measure: ((String, Double) -> CGSize)? = nil) {
+        self.measure = measure
+    }
+
     func now() -> Double {
         return NSDate().timeIntervalSince1970
     }
@@ -218,9 +226,6 @@ fileprivate func calculateValue(
         return textSize(text, fontSize)[0]
     }
     func textSize(_ text: String, _ fontSize: Any?) -> [Double] {
-        let textStyle = NSMutableParagraphStyle.default.mutableCopy() as! NSMutableParagraphStyle
-        textStyle.alignment = NSTextAlignment.center
-
         var fontSizeValue: CGFloat = 18
 
         if let size = fontSize as? Double {
@@ -229,6 +234,13 @@ fileprivate func calculateValue(
         if let size = fontSize as? Int {
             fontSizeValue = CGFloat(size)
         }
+        if let measure {
+            let size = measure(text, Double(fontSizeValue))
+            return [Double(size.width + 6), Double(size.height + 4)]
+        }
+
+        let textStyle = NSMutableParagraphStyle.default.mutableCopy() as! NSMutableParagraphStyle
+        textStyle.alignment = NSTextAlignment.center
 
         let textFontAttributes = [
             NSAttributedString.Key.paragraphStyle: textStyle,
@@ -284,18 +296,18 @@ fileprivate func calculateValue(
 }
 
 @objc public class VisualItem: NSObject, VisualProtocol {
-    var drawable: Drawable
-    init(_ item: Drawable) {
-        self.drawable = item
+    var size: CGSize
+    init(_ size: CGSize) {
+        self.size = size
     }
     var width: Double {
         get {
-            return round(Double(self.drawable.getSelectorBounds().width))
+            return round(Double(self.size.width))
         }
     }
     var height: Double {
         get {
-            return round(Double(self.drawable.getSelectorBounds().height))
+            return round(Double(self.size.height))
         }
     }
 }
@@ -339,9 +351,15 @@ fileprivate func calculateValue(
         var newItems: [String: Any] = [:]
         var newEvaluated: [TennToken: JSValue] = [:]
 
-        let container = DrawableContainer()
-        scene.buildItemDrawable(self.item, container)
-        self.hasExpressions = updateGetContext(nil, newItems: &newItems, newEvaluated: &newEvaluated, scene.drawables[self.item])
+        var size: CGSize?
+        if let itemSize = self.parentCtx.context.itemSize {
+            size = itemSize(self.item, self.parentCtx.roundView)
+        } else {
+            let container = DrawableContainer()
+            scene.buildItemDrawable(self.item, container)
+            size = scene.drawables[self.item].map { $0.getSelectorBounds().size }
+        }
+        self.hasExpressions = updateGetContext(nil, newItems: &newItems, newEvaluated: &newEvaluated, size)
 
         // Check if we had value changes
         let result = checkChanges(self.itemObject, newItems)
@@ -513,7 +531,7 @@ fileprivate func calculateValue(
     }
 
     fileprivate func updateGetContext(
-        _ node: TennNode?, newItems: inout [String: Any], newEvaluated: inout [TennToken: JSValue], _ drawable: Drawable?
+        _ node: TennNode?, newItems: inout [String: Any], newEvaluated: inout [TennToken: JSValue], _ size: CGSize?
     ) -> Bool {
         cleanContext()
 
@@ -530,8 +548,8 @@ fileprivate func calculateValue(
         let posObj = PositionItem(self.item.x, self.item.y)
         self.parentCtx.jsContext.setObject(posObj, forKeyedSubscript: "pos" as NSString)
 
-        if let dr = drawable {
-            let visualObj = VisualItem(dr)
+        if let size {
+            let visualObj = VisualItem(size)
             self.parentCtx.jsContext.setObject(visualObj, forKeyedSubscript: "defaults" as NSString)
             self.parentCtx.jsContext.setObject(visualObj.width, forKeyedSubscript: "width" as NSString)
             self.parentCtx.jsContext.setObject(visualObj.height, forKeyedSubscript: "height" as NSString)
@@ -560,6 +578,24 @@ fileprivate func calculateValue(
     }
 }
 
+/// The element context as ItemSize reads the round before: exec's roundView. No lock and no JS: an
+/// evaluated map is replaced as a whole, and the context building is the one asking.
+private final class RoundView: ExecutionContextEvaluator {
+    unowned let ctx: ElementContext
+
+    init(_ ctx: ElementContext) {
+        self.ctx = ctx
+    }
+
+    func getEvaluated(_ element: Element) -> [TennToken: JSValue] {
+        return ctx.element == element ? ctx.evaluated : [:]
+    }
+
+    func getEvaluated(_ item: DiagramItem) -> [TennToken: JSValue] {
+        return ctx.itemsMap[item]?.evaluated ?? [:]
+    }
+}
+
 public class ElementContext: NSObject, @unchecked Sendable {
     var element: Element
     var elementObject: [String: Any] = [:]
@@ -571,7 +607,11 @@ public class ElementContext: NSObject, @unchecked Sendable {
 
     var namedItems: [String: ItemContext] = [:]
 
-    var utils = UtilsContext()
+    // classic.Sizes asks for the values of the round before, as exec's roundView: the element's own
+    // evaluated maps, without the queue and without running JS.
+    fileprivate lazy var roundView = RoundView(self)
+
+    var utils: UtilsContext
 
     fileprivate func reCalculate(_ withExprs: [ItemContext], _ scene: DrawableScene) -> [DiagramItem] {
         var iterations = 100
@@ -600,6 +640,7 @@ public class ElementContext: NSObject, @unchecked Sendable {
     init(_ context: ExecutionContext, _ element: Element) {
         self.element = element
         self.context = context
+        self.utils = UtilsContext(measure: context.measureText)
         super.init()
 
         self.updateContext()
@@ -720,9 +761,21 @@ public class ExecutionContext: @unchecked Sendable, ExecutionContextEvaluator {
     let evalContext: ExecutionContextEval = ExecutionContextEval()
     var scaleFactor: CGFloat = 1
 
+    /// Exec's Options.ItemSize: the box the drawable has, without it `width`, `height` and `defaults`
+    /// fall back to the app renderer. It runs while the element is built (setElement, no queue) and again
+    /// under syncQueue (updateAll), so it reads only the view of the round before it is given.
+    let itemSize: ((DiagramItem, ExecutionContextEvaluator) -> CGSize?)?
+    /// Exec's Options.MeasureText: the frame the `utils.textSize` value is measured from.
+    let measureText: ((String, Double) -> CGSize)?
+
     var refreshOp: ((_ evt: ModelEvent) -> Void)!
 
-    init() {
+    init(
+        itemSize: ((DiagramItem, ExecutionContextEvaluator) -> CGSize?)? = nil,
+        measureText: ((String, Double) -> CGSize)? = nil
+    ) {
+        self.itemSize = itemSize
+        self.measureText = measureText
         self.evalContext.context = self
     }
 
@@ -800,7 +853,8 @@ public class ExecutionContext: @unchecked Sendable, ExecutionContextEvaluator {
         syncQueue.sync {
             if let root = self.rootCtx, let ic = root.itemsMap[item] {
                 var newItems: [String: Any] = [:]
-                _ = ic.updateGetContext(node, newItems: &newItems, newEvaluated: &value, drawable)
+                _ = ic.updateGetContext(
+                    node, newItems: &newItems, newEvaluated: &value, drawable.map { $0.getSelectorBounds().size })
             }
         }
         return value

@@ -311,4 +311,108 @@ class ExecutionContextTests: XCTestCase {
         let result = sema.wait(timeout: .now() + 5)
         XCTAssertEqual(result, .success, "updateAll notifier should be called within 5s")
     }
+
+    // MARK: 8. ItemSize and MeasureText options of exec.Options
+
+    /// The ItemSize hook answers `width` and `defaults.height` with the rounded box of the drawable, as
+    /// go/exec's TestItemSizeHookDefinesWidthHeightAndDefaults.
+    func testItemSizeHookDefinesWidthHeightAndDefaults() {
+        let token = makeExprToken("width + defaults.height")
+        let node = TennNode.newNode(kind: .Expression, token)
+        let item = DiagramItem(kind: .Item, name: "A")
+        item.properties.append(TennNode.newCommand("r", node))
+        let element = Element(name: "Diag")
+        element.add(item)
+
+        let ctx = ExecutionContext(itemSize: { _, _ in CGSize(width: 10.5, height: 4.4) })
+        ctx.setElement(element)
+
+        // 10.5 and 4.4 are rounded before the expression sees them: 11 + 4.
+        XCTAssertEqual(ctx.getEvaluated(item)[token]?.toDouble(), 15.0)
+    }
+
+    /// ItemSize runs under the queue; it must read the previous round through the view it is given, not
+    /// through the context, which would deadlock. As go/exec's TestItemSizeReadsPreviousRoundThroughView.
+    func testItemSizeReadsThePreviousRoundThroughTheView() {
+        let token = makeExprToken("pos.x + 1")
+        let node = TennNode.newNode(kind: .Expression, token)
+        let item = DiagramItem(kind: .Item, name: "A")
+        item.properties.append(TennNode.newCommand("v", node))
+        let element = Element(name: "Diag")
+        element.add(item)
+
+        let seen = SeenRounds()
+        let ctx = ExecutionContext(itemSize: { item, prev in
+            seen.values.append(prev.getEvaluated(item)[token]?.toDouble())
+            return nil
+        })
+        let sema = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            ctx.setElement(element)
+            sema.signal()
+        }
+        XCTAssertEqual(
+            sema.wait(timeout: .now() + 5), .success, "ItemSize must read the round before without a deadlock")
+        // Round 1 sees nothing; the following rounds see the value of the round before.
+        XCTAssertGreaterThanOrEqual(seen.values.count, 2, "\(seen.values)")
+        XCTAssertNil(seen.values.first ?? nil)
+        XCTAssertEqual(seen.values[1], 1.0)
+    }
+
+    /// MeasureText is the raw frame of utils.textSize and utils.textWidth; both add 6 to the width and
+    /// 4 to the height, as exec's utilsObject does.
+    func testMeasureTextOptionAnswersUtilsTextSizeAndTextWidth() {
+        let tokens = [
+            makeExprToken("utils.textSize(\"abc\", 18)[0]"),
+            makeExprToken("utils.textSize(\"abc\", 18)[1]"),
+            makeExprToken("utils.textWidth(\"abc\", 18)"),
+        ]
+        let item = DiagramItem(kind: .Item, name: "A")
+        for (name, token) in zip(["w", "h", "tw"], tokens) {
+            item.properties.append(TennNode.newCommand(name, TennNode.newNode(kind: .Expression, token)))
+        }
+        let element = Element(name: "Diag")
+        element.add(item)
+
+        let ctx = ExecutionContext(measureText: { text, size in
+            XCTAssertEqual(text, "abc")
+            XCTAssertEqual(size, 18)
+            return CGSize(width: 50, height: 20)
+        })
+        ctx.setElement(element)
+
+        let evaluated = ctx.getEvaluated(item)
+        XCTAssertEqual(evaluated[tokens[0]]?.toDouble(), 56, "the frame width plus 6")
+        XCTAssertEqual(evaluated[tokens[1]]?.toDouble(), 24, "the frame height plus 4")
+        XCTAssertEqual(evaluated[tokens[2]]?.toDouble(), 56, "textWidth is the width of textSize")
+    }
+
+    /// The recalculation of updateAll runs ItemSize under syncQueue; reading the round view there must
+    /// not take the queue again.
+    func testItemSizeRunsUnderUpdateAllWithoutADeadlock() {
+        let token = makeExprToken("pos.x + 1")
+        let node = TennNode.newNode(kind: .Expression, token)
+        let item = DiagramItem(kind: .Item, name: "A")
+        item.properties.append(TennNode.newCommand("v", node))
+        let element = Element(name: "Diag")
+        element.add(item)
+
+        let seen = SeenRounds()
+        let ctx = ExecutionContext(itemSize: { item, prev in
+            seen.values.append(prev.getEvaluated(item)[token]?.toDouble())
+            return nil
+        })
+        ctx.setElement(element)
+        let sema = DispatchSemaphore(value: 0)
+        ctx.updateAll {
+            sema.signal()
+        }
+        XCTAssertEqual(sema.wait(timeout: .now() + 5), .success, "updateAll completes with ItemSize set")
+        XCTAssertEqual(seen.values.last ?? nil, 1.0, "ItemSize read the round before while under the queue")
+    }
+}
+
+/// What ItemSize saw on the queue of the test; XCTest reads it after the wait.
+private final class SeenRounds: @unchecked Sendable {
+    var values: [Double?] = []
 }

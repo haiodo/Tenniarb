@@ -26,7 +26,7 @@ extension Scene {
     /// classic.Values: the values of classic diagram el for Options.Classic, the text of every argument of
     /// prop on the node at, evaluated by ctx. An argument without a value is its literal text; a node or a
     /// property the model does not hold gives nothing.
-    static func classicValues(_ el: Element, _ ctx: ExecutionContext?) -> ClassicFunc {
+    static func classicValues(_ el: Element, _ ctx: ExecutionContextEvaluator?) -> ClassicFunc {
         var targets: [ClassicRef: ClassicTarget] = [ClassicRef(kind: .item, name: el.name, root: true): .element(el)]
         var items: [String: Int] = [:]
         for it in el.items where it.kind == .Item {
@@ -83,15 +83,122 @@ extension Scene {
         }
     }
 
-    /// classic.SceneContext: the evaluator of el as the element model runs it.
-    ///
-    /// shortcut: the item sizes of classic/sizes.go are not wired, so width, height and utils.textSize of an
-    /// expression come from the app renderer of the item, not from the box the scene draws; port Sizes and
-    /// ItemAt when a file reads them.
-    static func classicContext(_ el: Element) -> ExecutionContext {
-        let ctx = ExecutionContext()
-        ctx.setElement(el)
-        return ctx
+    /// classic.SceneContext: the evaluator of el with the sizes of the scene: `width` and `height` come
+    /// from the box the scene draws, `utils.textSize` from the measurer the caller builds it with.
+    static func classicContext(_ tree: Tree, _ path: String, measurer: TextMeasurer) -> ClassicContext {
+        { el in
+            let ctx = ExecutionContext(
+                itemSize: itemSizes(tree, path, el, measurer: measurer),
+                measureText: { text, fontSize in
+                    let (w, h) = measureText(measurer, text, fontSize)
+                    return CGSize(width: w, height: h)
+                })
+            ctx.setElement(el)
+            return ctx
+        }
+    }
+
+    /// classic.Sizes: how big an item is, read from the box the scene draws it in. The evaluator asks at
+    /// every round with the view of the round before, so one build answers every item of that view.
+    static func itemSizes(
+        _ tree: Tree, _ path: String, _ el: Element, measurer: TextMeasurer
+    ) -> (DiagramItem, ExecutionContextEvaluator) -> CGSize? {
+        var built: ExecutionContextEvaluator?
+        var sizes: [DiagramItem: CGSize] = [:]
+        var failed = false
+        return { item, prev in
+            if built == nil || (built as AnyObject?) !== (prev as AnyObject) {
+                sizes = [:]
+                failed = false
+                built = prev
+                if let screen = tree.build(path, measurer: measurer, classic: classicValues(el, prev)) {
+                    collectSizes(el, screen, &sizes)
+                } else {
+                    failed = true
+                }
+            }
+            return failed ? nil : sizes[item]
+        }
+    }
+
+    /// classic.ItemAt: the item of el a written node stands for, by its place among the items of its
+    /// parent in file order. A part of a component is written in its library, so its place can name an
+    /// item of el; collectSizes then overwrites that item's box, as Go does.
+    static func itemAt(_ el: Element, _ src: Node?) -> DiagramItem? {
+        guard let src, let parent = src.parent else { return nil }
+        var k = 0
+        for c in parent.content {
+            if c === src {
+                break
+            }
+            if c.kind == .item {
+                k += 1
+            }
+        }
+        for it in el.items where it.kind == .Item {
+            if k == 0 {
+                return it
+            }
+            k -= 1
+        }
+        return nil
+    }
+
+    /// classic.LinkAt: the link of el a drawn node is written for. A link is matched by its ends and by
+    /// its place among the links with the same ends.
+    static func linkAt(_ el: Element, _ root: RNode, _ node: RNode) -> DiagramItem? {
+        guard node.kind == .link else { return nil }
+        var nth = 0
+        if let parent = parent(of: node, in: root) {
+            for c in parent.kids {
+                if c === node {
+                    break
+                }
+                if c.kind == .link && c.from == node.from && c.to == node.to {
+                    nth += 1
+                }
+            }
+        }
+        var seen = 0
+        for it in el.items where it.kind == .Link {
+            let (from, to) = endNames(it)
+            if from.precomposedStringWithCanonicalMapping != node.from.precomposedStringWithCanonicalMapping
+                || to.precomposedStringWithCanonicalMapping != node.to.precomposedStringWithCanonicalMapping
+            {
+                continue
+            }
+            if seen == nth {
+                return it
+            }
+            seen += 1
+        }
+        return nil
+    }
+
+    /// The parent of a drawn node; the nodes keep no parent of their own.
+    private static func parent(of node: RNode, in root: RNode) -> RNode? {
+        for k in root.kids {
+            if k === node {
+                return root
+            }
+            if let found = parent(of: node, in: k) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    /// collectSizes walks what the scene placed and writes the box of every item of el.
+    private static func collectSizes(_ el: Element, _ screen: Screen, _ out: inout [DiagramItem: CGSize]) {
+        func walk(_ p: Placed) {
+            for k in p.kids {
+                if k.src?.kind == .item, let it = itemAt(el, k.src) {
+                    out[it] = CGSize(width: k.w, height: k.h)
+                }
+                walk(k)
+            }
+        }
+        walk(screen.placed())
     }
 }
 
