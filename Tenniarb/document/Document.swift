@@ -720,6 +720,11 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         sceneText ?? store?.model.toTennStr()
     }
 
+    /// Whether the document is a classic diagram: it has neither scene text nor a scene tree. A scene
+    /// whose tree failed to load keeps its text, so it is not classic.
+    @MainActor
+    var isClassicDiagram: Bool { sceneText == nil && sceneTree == nil }
+
     /// Puts a kept text back as an unsaved draft, one undo step back to what the document held.
     /// Nothing changes when the text does not load.
     @MainActor
@@ -765,6 +770,34 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         undoManager?.setActionName("Restore unsaved changes")
         updateChangeCount(.changeDone)
         vc?.updateWindowTitle()
+    }
+
+    /// Applies one edit of a classic document, as compare mode reverts a node: the printed text is read
+    /// back as a model and its content swapped in place as one undo step; a broken text changes nothing.
+    @MainActor
+    func applyClassicTextEdit(_ edit: Scene.TextEdit) throws {
+        guard isClassicDiagram, let store else {
+            throw SceneEditError(message: "the document is not a classic diagram")
+        }
+        let text = store.model.toTennStr()
+        var bytes = Array(text.utf8)
+        guard edit.start >= 0, edit.start <= edit.end, edit.end <= bytes.count else {
+            throw SceneEditError(message: "range \(edit.start)..\(edit.end) is outside the text of \(bytes.count) bytes")
+        }
+        bytes.replaceSubrange(edit.start..<edit.end, with: edit.new.utf8)
+        let after = String(decoding: bytes, as: UTF8.self)
+        guard let model = classicModel(after) else {
+            throw SceneEditError(message: "not applied: the text does not parse")
+        }
+        let view = vc?.captureClassicView()
+        store.replaceContent(
+            with: model, undoManager: undoManager,
+            refresh: { [weak self] in
+                guard let self, let view else { return }
+                self.undoManager?.setActionName("Edit text")
+                self.vc?.restoreClassicView(view)
+            })
+        undoManager?.setActionName("Edit text")
     }
 
     /// Parses a classic document's text; nil when it does not parse.
@@ -845,8 +878,8 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
                 setSavedText(es.model.toTennStr())
             }
             setCanvasNotes(converted.notes)
-            finish(url.lastPathComponent)
             self.fileURL = url
+            finish(url.lastPathComponent)
             return
         }
         do {
@@ -857,8 +890,8 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
                 setDiskStamp(fileStamp(of: url))
                 refreshSceneStamps()
                 markSaved(text)
-                finish(url.lastPathComponent)
                 self.fileURL = url
+                finish(url.lastPathComponent)
                 return
             }
             if let es = readStore() {
@@ -870,8 +903,8 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
                 setSavedText(value)
 
                 es.model.modelName = url.lastPathComponent
-                finish(url.lastPathComponent)
                 self.fileURL = url
+                finish(url.lastPathComponent)
             }
         } catch {
             Swift.print("Some error happen")

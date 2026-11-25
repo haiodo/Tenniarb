@@ -480,6 +480,17 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
         needsDisplay = true
     }
 
+    /// Shows the element of the live model after the model was replaced in place: the same object is
+    /// rebuilt, another one switches as setActiveElement does.
+    func showActiveElement(_ elementModel: Element) {
+        if self.element === elementModel {
+            buildScene()
+            needsDisplay = true
+            return
+        }
+        setActiveElement(elementModel)
+    }
+
     func centerItem(_ item: DiagramItem, _ offset: CGFloat) {
 
         if let dr = self.scene?.drawables[item] {

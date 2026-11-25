@@ -24,7 +24,7 @@ struct LinkTarget {
     /// The element of a classic document, whose selection is by object.
     var element: Element?
     /// The item of a classic document the link names.
-    var item: String?
+    var item: DiagramItem?
     /// The byte offset of the node in the scene file; nil when the link names no node or the node is gone.
     var nodeOffset: Int?
 }
@@ -103,32 +103,8 @@ enum LinkOpen {
     }
 
     private static func classicTarget(in model: ElementModel, element: [String], node: String) -> LinkTarget? {
-        var current: Element = model
-        for seg in element {
-            guard let hit = classicChild(current.elements, seg) else { return nil }
-            current = hit
-        }
+        guard let current = classicElement(model, element) else { return nil }
         if node.isEmpty { return LinkTarget(element: current) }
         return LinkTarget(element: current, item: classicItem(current, node))
-    }
-
-    /// The element a path segment names among siblings, by written name or as go/scene normalises it.
-    private static func classicChild(_ elements: [Element], _ seg: String) -> Element? {
-        let (name, index) = CommentPaths.splitIndex(seg)
-        let key = normalizeName(name)
-        var left = index
-        for e in elements where e.name == name || normalizeName(e.name) == key {
-            if left == 0 { return e }
-            left -= 1
-        }
-        return nil
-    }
-
-    /// The name of the item a node names, exactly or as a scene path writes it, as go/app's linkItem.
-    private static func classicItem(_ element: Element, _ node: String) -> String? {
-        let items = element.items.filter { !($0 is LinkItem) }
-        if let item = items.first(where: { $0.name == node }) { return item.name }
-        let key = normalizeName(node)
-        return items.first { normalizeName($0.name) == key }?.name
     }
 }

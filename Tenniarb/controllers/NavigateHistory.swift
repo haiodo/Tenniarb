@@ -107,6 +107,57 @@ func classicElementPath(_ element: Element) -> [String] {
     return segments.reversed()
 }
 
+/// The element of a classic document a path of names picks, as go/app's linkElement: the names as
+/// PathOf writes them first, then the keys a scene path uses; nil for a name that does not resolve. An
+/// empty path is the model root. A history entry is read with byKey false: it names what was on screen.
+func classicElement(_ model: ElementModel, _ path: [String], byKey: Bool = true) -> Element? {
+    var current: Element = model
+    for seg in path {
+        guard let hit = classicChild(current.elements, seg, byKey: byKey) else { return nil }
+        current = hit
+    }
+    return current
+}
+
+/// A child a path segment names: the exact name first, so an element called "Card#1" wins over the
+/// repeat of "Card", then the child the "#n" of that name counts, then the key.
+private func classicChild(_ elements: [Element], _ seg: String, byKey: Bool) -> Element? {
+    if let exact = elements.first(where: { $0.name == seg }) { return exact }
+    let (name, index) = CommentPaths.splitIndex(seg)
+    let byName = elements.filter { $0.name == name }
+    if index < byName.count { return byName[index] }
+    guard byKey else { return nil }
+    let key = normalizeName(name)
+    let byKeyName = elements.filter { normalizeName($0.name) == key }
+    return index < byKeyName.count ? byKeyName[index] : nil
+}
+
+/// The name of an item as an entry writes it, as classicElementPath does for elements: "#n" for a name
+/// an earlier item of the element holds too.
+func classicItemName(_ item: DiagramItem, in element: Element) -> String {
+    var repeatIndex = 0
+    for sibling in element.items where !(sibling is LinkItem) {
+        if sibling === item { break }
+        if sibling.name == item.name { repeatIndex += 1 }
+    }
+    return repeatIndex > 0 ? "\(item.name)#\(repeatIndex)" : item.name
+}
+
+/// The item of a classic element a name or a node path segment picks: the exact name first, as
+/// go/app's linkItem, then the item the "#n" of that name counts, then the key; nil when there is
+/// none. A history entry is read with byKey false: it names what was on screen.
+func classicItem(_ element: Element, _ node: String, byKey: Bool = true) -> DiagramItem? {
+    let items = element.items.filter { !($0 is LinkItem) }
+    if let exact = items.first(where: { $0.name == node }) { return exact }
+    let (name, index) = CommentPaths.splitIndex(node)
+    let byName = items.filter { $0.name == name }
+    if index < byName.count { return byName[index] }
+    guard byKey else { return nil }
+    let key = normalizeName(name)
+    let byKeyName = items.filter { normalizeName($0.name) == key }
+    return index < byKeyName.count ? byKeyName[index] : nil
+}
+
 /// The place an entry names in the document, or nil when one of its names no longer resolves.
 @MainActor
 enum NavigateResolve {
@@ -150,32 +201,24 @@ enum NavigateResolve {
         var items: [DiagramItem]
     }
 
-    /// The element of a classic document and the items of the entry in it; a link has no name to find it
-    /// by, as go/app's navSelection skips it.
+    /// The element of a classic document and the items of the entry in it; names are taken as they were
+    /// written, without the keys a link may use, or Back would show a place the history never had.
     static func classic(_ entry: NavigationEntry, in model: ElementModel) -> ClassicPlace? {
-        guard !entry.element.isEmpty else { return nil }
-        var element: Element = model
-        for seg in entry.element {
-            let (name, index) = CommentPaths.splitIndex(seg)
-            var repeatIndex = index
-            var found: Element?
-            for c in element.elements where c.name == name {
-                if repeatIndex == 0 {
-                    found = c
-                    break
-                }
-                repeatIndex -= 1
-            }
-            guard let hit = found else { return nil }
-            element = hit
+        guard !entry.element.isEmpty, let element = classicElement(model, entry.element, byKey: false) else {
+            return nil
         }
         var items: [DiagramItem] = []
         for name in entry.items {
-            guard let item = element.items.first(where: { !($0 is LinkItem) && $0.name == name }) else {
-                return nil
-            }
+            guard let item = classicItem(element, name, byKey: false) else { return nil }
             items.append(item)
         }
         return ClassicPlace(element: element, items: items)
+    }
+
+    /// The place to show after the model was replaced in place: the element found by its names or their
+    /// keys, and the items that are still there; an item the new model lost is skipped.
+    static func classicShowing(_ entry: NavigationEntry, in model: ElementModel) -> ClassicPlace? {
+        guard let element = classicElement(model, entry.element) else { return nil }
+        return ClassicPlace(element: element, items: entry.items.compactMap { classicItem(element, $0) })
     }
 }

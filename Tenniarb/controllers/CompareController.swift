@@ -15,8 +15,9 @@
 
 import Cocoa
 
-/// Compare mode of a scene window, as go/app/compare.go: the file at HEAD against the text of the
-/// document. It holds the report and the rows the outline shows; a window drives the canvas from it.
+/// Compare mode of a window, as go/app/compare.go: the file at HEAD against the text of the document, a
+/// scene or a classic diagram. It holds the report and the rows the outline shows; a window drives the
+/// canvas from it.
 @MainActor
 final class CompareController {
     /// One row of the outline: a node of the report, one of its changed properties, or the note of a
@@ -44,7 +45,7 @@ final class CompareController {
     private(set) var repo = ""
     private(set) var rev = Diff.revHead
     private var oldText = ""
-    private var rel = ""  // the file as the scene tree names it, for the loader
+    private var rel = ""  // the file as the loader names it: the scene tree path, or the repository path
     private var root: URL?
     private var comparedFile: URL?
 
@@ -60,9 +61,7 @@ final class CompareController {
     @discardableResult
     func start() -> Bool {
         close()
-        guard let document, let tree = document.sceneTree, let text = document.sceneText,
-            let rel = tree.main?.pos.file, let url = document.fileURL
-        else {
+        guard let document, let url = document.fileURL else {
             message = "Save the document first: a comparison needs a file in a repository"
             return false
         }
@@ -80,13 +79,35 @@ final class CompareController {
             message = "\(path) has no version at \(rev) in \(repo): commit the file first"
             return false
         }
+        // A scene is compared as it stands, a classic diagram as the model prints it: a classic edit
+        // rewrites the model, so the printed text is the only text the report can name ranges in.
+        let root: URL
+        let rel: String
+        let text: String
+        if document.isClassicDiagram {
+            guard let model = document.snapshotText() else {
+                message = "The document has no text to compare"
+                return false
+            }
+            root = repoRoot
+            rel = path
+            text = model
+        } else {
+            guard let tree = document.sceneTree, let main = tree.main?.pos.file, let scene = document.sceneText else {
+                message = "The scene did not load: there is nothing to compare"
+                return false
+            }
+            root = tree.root
+            rel = main
+            text = scene
+        }
         do {
-            let report = try Diff.compare(root: tree.root, rel: rel, old: old, new: text)
+            let report = try Diff.compare(root: root, rel: rel, old: old, new: text)
             self.report = report
             self.repo = repo
             self.oldText = old
             self.rel = rel
-            self.root = tree.root
+            self.root = root
             self.comparedFile = file
             self.message = nil
             return true
@@ -99,13 +120,16 @@ final class CompareController {
     /// Compares the text again after an edit; a document that now names another file leaves the mode.
     func refresh() {
         guard report != nil else { return }
-        guard let document, document.sceneTree != nil, let text = document.sceneText,
+        guard let document, let text = document.snapshotText(),
             let url = document.fileURL?.resolvingSymlinksInPath().standardizedFileURL,
             url == comparedFile, let root
         else {
             close()
             return
         }
+        // A revert installs the printed model and then asks for the report: if the text is the one the
+        // report holds, comparing it again only parses it a second time.
+        if report?.new == text { return }
         do {
             report = try Diff.compare(root: root, rel: rel, old: oldText, new: text)
             message = nil
@@ -136,7 +160,18 @@ final class CompareController {
         }
         guard let document else { return nil }
         do {
-            try document.applySceneEdit(edit, in: file)
+            if document.isClassicDiagram {
+                // The ranges are in the text that was compared; a classic edit rewrites the model, so
+                // a text that moved since the report leaves the edit to the next comparison.
+                guard document.snapshotText() == report.new else {
+                    refresh()
+                    return "The document changed: the comparison is read again"
+                }
+                try document.applyClassicTextEdit(edit)
+            } else {
+                guard document.sceneTree != nil else { return "Not applied: the scene did not load" }
+                try document.applySceneEdit(edit, in: file)
+            }
         } catch {
             return error.localizedDescription
         }

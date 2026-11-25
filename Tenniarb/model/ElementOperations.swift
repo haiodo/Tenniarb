@@ -25,6 +25,8 @@ nonisolated(unsafe) var DEBUG_OPERATION_TRACKING = false
 public enum ModelEventKind {
     case Structure
     case Layout
+    /// Every element of the model was replaced in place: the rows and the shown element are new objects.
+    case Replace
 }
 
 public enum ModelEventOperation {
@@ -382,6 +384,15 @@ public class ElementModelStore: @unchecked Sendable {
     func createProperties(_ element: Element, _ item: DiagramItem, _ node: TennNode) -> ElementOperation {
         return ComplexUpdateItem(self, element, item, old: item.toTennAsProps(), new: node)
     }
+
+    /// Swaps the content of the model for snapshot as one undo step: the two trees never share an
+    /// object, so an operation the history keeps for either one still edits the tree it was made on.
+    /// The snapshot is not used after the call.
+    @MainActor public func replaceContent(
+        with snapshot: ElementModel, undoManager: UndoManager?, refresh: @escaping @MainActor () -> Void
+    ) {
+        execute(ReplaceContent(self, snapshot.elements, snapshot.properties), undoManager, refresh)
+    }
 }
 
 class AbstractUpdateValue<ValueType>: ElementOperation, @unchecked Sendable {
@@ -612,4 +623,56 @@ class RemoveItem: ElementOperation, @unchecked Sendable {
             items[child] = .Append
         }
     }
+}
+
+class ReplaceContent: ElementOperation, @unchecked Sendable {
+    // shortcut: every revert keeps two full trees until its undo is cleared; drop the captured tree
+    // when a document holds many edits.
+    private let before: [Element]
+    private let beforeProperties: ModelProperties
+    private let after: [Element]
+    private let afterProperties: ModelProperties
+
+    init(_ store: ElementModelStore, _ elements: [Element], _ properties: ModelProperties) {
+        self.before = store.model.elements
+        self.beforeProperties = store.model.properties
+        self.after = elements
+        self.afterProperties = properties
+        super.init(store)
+    }
+
+    override var name: String { get { return "ReplaceContent" } }
+    override func apply() {
+        install(after, afterProperties)
+    }
+    override func undo() {
+        install(before, beforeProperties)
+    }
+
+    /// Puts a tree of the two in the model: its elements become the top rows, and everything under them
+    /// takes the live model root, which itself stays the same object.
+    private func install(_ elements: [Element], _ properties: ModelProperties) {
+        let model = store.model
+        for e in elements {
+            e.parent = model
+            adopt(e, model)
+        }
+        model.elements = elements
+        model.properties = properties
+    }
+
+    /// Puts an element and what it holds in the live model: the scope of the element and its children,
+    /// and the parent of every item, as go/model's put.
+    private func adopt(_ element: Element, _ model: ElementModel) {
+        element.model = model
+        for item in element.items {
+            item.parent = element
+        }
+        for child in element.elements {
+            child.parent = element
+            adopt(child, model)
+        }
+    }
+
+    override func getEventKind() -> ModelEventKind { .Replace }
 }

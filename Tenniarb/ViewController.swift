@@ -70,6 +70,8 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
     var updateScheduled: Int = 0
     var updateKindScheduled: ModelEventKind = .Layout
+    /// Bumped when the model is replaced: an update scheduled for the tree before it is dropped.
+    private var modelGeneration = 0
 
     var updateElements: [Element] = []
 
@@ -605,7 +607,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             }
             if action == #selector(self.toggleCompare(_:)) {
                 menuItem.state = compareController?.isOn == true ? .on : .off
-                return sceneTree != nil
+                return document != nil
             }
             if action == #selector(self.revertCompareNode(_:)) {
                 guard compareController?.isOn == true, let node = compareMenuRow()?.node else { return false }
@@ -877,7 +879,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         onElementSelected(selected)
         outlineSidebarController?.setSelectedElement(selected)
         guard !node.isEmpty else { return }
-        if let name = target.item, let item = selected.items.first(where: { !($0 is LinkItem) && $0.name == name }) {
+        if let item = target.item {
             scene?.setActiveItem(item)
         } else {
             linkMessage("No node \(node) in the element \(element.joined(separator: ".")).")
@@ -1043,11 +1045,11 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             closeCompare()
             return
         }
-        guard let document, sceneTree != nil else { return }
+        guard let document else { return }
         let compare = CompareController(document: document)
         if !compare.start() {
             closeCompare()
-            editorViewController?.sceneCanvas?.canvas.setMessage(compare.message)
+            setCompareMessage(compare.message)
             return
         }
         compareController = compare
@@ -1056,7 +1058,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
     /// Swaps the element outline for the rows of the report and frames the changed nodes.
     private func showCompare() {
-        guard let compare = compareController, let canvas = editorViewController?.sceneCanvas?.canvas else { return }
+        guard let compare = compareController else { return }
         worldTree.menu = compareMenu()  // the element actions do not act on report rows
         let source = CompareOutlineSource(compare: compare)
         source.onSelect = { [weak self] row in self?.selectCompare(row) }
@@ -1067,7 +1069,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         for row in source.topRows {
             worldTree.expandItem(row, expandChildren: true)
         }
-        canvas.setMessage(nil)
+        setCompareMessage(nil)
         paintCompare()
     }
 
@@ -1102,7 +1104,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     @objc private func revertCompareNode(_ sender: Any?) {
         guard let compare = compareController, let node = compareMenuRow()?.node else { return }
         if let message = compare.revert(path: node.path) {
-            editorViewController?.sceneCanvas?.canvas.setMessage(message)
+            setCompareMessage(message)
         }
     }
 
@@ -1135,11 +1137,25 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     }
 
     /// Puts the summary and the frames of the report on the canvas, or the reason it could not be read.
+    /// A classic window has no report layer: the summary goes in its banner, and an error replaces it.
     private func paintCompare() {
-        guard let compare = compareController, let canvas = editorViewController?.sceneCanvas?.canvas else { return }
-        canvas.setCompareFrames(compare.frames())
-        canvas.setCompareNote(compare.summary())
-        canvas.setMessage(compare.message)
+        guard let compare = compareController else { return }
+        if let canvas = editorViewController?.shownCanvas {
+            canvas.setCompareFrames(compare.frames())
+            canvas.setCompareNote(compare.summary())
+            canvas.setMessage(compare.message)
+            return
+        }
+        setCompareMessage(compare.message ?? compare.summary())
+    }
+
+    /// A line over the canvas the window shows: the scene banner, or the classic one.
+    private func setCompareMessage(_ text: String?) {
+        if let canvas = editorViewController?.shownCanvas {
+            canvas.setMessage(text)
+            return
+        }
+        editorViewController?.sceneView?.setMessage(text)
     }
 
     /// Leaves compare mode and puts the element outline and the canvas back as they were.
@@ -1155,14 +1171,19 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             worldTree.reloadData()
             editorViewController?.sceneCanvas?.canvas.setCompareFrames([])
             editorViewController?.sceneCanvas?.canvas.setCompareNote(nil)
-            editorViewController?.sceneCanvas?.canvas.setMessage(nil)
+            setCompareMessage(nil)
         }
     }
 
     /// Shows the element and the node a report row names in the version on the canvas; a node the new
     /// version no longer has leaves its element shown.
     private func selectCompare(_ row: CompareController.Row) {
-        guard let node = row.node, !node.element.isEmpty, let path = elementIndexPath(node.element) else { return }
+        guard let node = row.node, !node.element.isEmpty else { return }
+        guard sceneTree != nil else {
+            selectCompareClassic(node)
+            return
+        }
+        guard let path = elementIndexPath(node.element) else { return }
         editorViewController?.showSceneElement(path)
         reloadSceneItems()
         if let current = node.new {
@@ -1174,6 +1195,26 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                 canvas?.selectSource(at: current.range.start)
             }
         }
+    }
+
+    /// Shows the element and the item or link a report row names in a classic diagram, through the path
+    /// Link > Open Link uses; a node the working version no longer has leaves its element selected.
+    private func selectCompareClassic(_ node: Diff.Node) {
+        guard let document,
+            let target = LinkOpen.target(in: document, element: node.element.components(separatedBy: "/"), node: node.sel),
+            let element = target.element
+        else { return }
+        onElementSelected(element)
+        outlineSidebarController?.setSelectedElement(element)
+        if let item = target.item {
+            scene?.setActiveItem(item)
+            return
+        }
+        guard let current = node.new, current.kind == .link else { return }
+        let link = element.items.compactMap { $0 as? LinkItem }.first {
+            $0.source?.name == current.from && $0.target?.name == current.to
+        }
+        if let link { scene?.setActiveItem(link) }
     }
 
     /// The outline path of an element the comparison names by its names from the file root; #n picks
@@ -1788,9 +1829,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             onElementSelected(selected)
             outlineSidebarController?.setSelectedElement(selected)
             if !target.node.isEmpty {
-                if let name = place.item,
-                    let item = selected.items.first(where: { !($0 is LinkItem) && $0.name == name })
-                {
+                if let item = place.item {
                     scene.setActiveItem(item)
                 } else {
                     linkMessage("No node \(target.node) in the element \(target.element.joined(separator: ".")).")
@@ -1939,7 +1978,56 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         }
         guard let element = selectedElement, element.parent != nil else { return nil }
         return NavigationEntry(
-            element: classicElementPath(element), items: activeItems.filter { !($0 is LinkItem) }.map(\.name))
+            element: classicElementPath(element),
+            items: activeItems.filter { !($0 is LinkItem) }.map { classicItemName($0, in: element) })
+    }
+
+    /// What a classic window shows, kept across a model replacement: the selection by names, and the
+    /// camera of the shown element, which lives on the element object.
+    struct ClassicViewState {
+        var entry: NavigationEntry?
+        var ox: Double
+        var oy: Double
+        var zoom: CGFloat
+    }
+
+    func captureClassicView() -> ClassicViewState {
+        let shown = scene?.element
+        return ClassicViewState(
+            entry: currentNavigationEntry(), ox: shown?.ox ?? 0, oy: shown?.oy ?? 0, zoom: scene?.zoomLevel ?? 1)
+    }
+
+    /// Puts the window back on the same place after the model was replaced in place: the element is
+    /// found by its names, and the camera, zoom and shown items stay where they were.
+    func restoreClassicView(_ state: ClassicViewState) {
+        guard let model = elementStore?.model else { return }
+        let place = state.entry.flatMap { NavigateResolve.classicShowing($0, in: model) }
+        let element = place?.element ?? model
+        selectedElement = element
+        activeItems = []
+        scene?.showActiveElement(element)
+        if let items = place?.items, !items.isEmpty {
+            scene?.setActiveItems(items)
+        } else {
+            scene?.setActiveItems([])
+        }
+        activeItems = place?.items ?? []
+        if place != nil {
+            element.ox = state.ox
+            element.oy = state.oy
+            scene?.zoomLevel = state.zoom
+        }
+        scene?.needsDisplay = true
+        inspectorController?.showClassic(items: activeItems, element: element)
+        updateTextProperties()
+        refreshCommentPins()
+        outlineSidebarController?.setSelectedElement(element)
+        let row = worldTree.row(forItem: element)
+        if row >= 0 {
+            worldTree.selectRowIndexes(IndexSet([row]), byExtendingSelection: false)
+        }
+        navigationSync()
+        updateWindowTitle()
     }
 
     /// Whether an entry still resolves in the document; one that fails is skipped, not removed.
@@ -2018,6 +2106,10 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         if let es = self.elementStore, es.model == elementStore.model {
             return
         }
+        // Another tree comes in: an update queued for the old one names rows that are gone.
+        modelGeneration += 1
+        updateScheduled = 0
+        updateElements.removeAll()
         // Unregister from previous store listeners if needed
         if let old = self.elementStore {
             old.onUpdate.removeAll(where: { ($0 as AnyObject) === (self as AnyObject) })
@@ -2076,9 +2168,25 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     func notifyChanges(_ evt: ModelEvent) {
         if document?.sceneTree == nil {
             inspectorController?.refresh()
+            // A scene rewrites its text through setSceneTree; a classic edit refreshes the report here,
+            // or the next revert works from a report that has moved on.
+            if compareController?.isOn == true {
+                refreshCompare()
+            }
         }
         if self.updatingProperties {
             self.updateWindowTitle()
+            return
+        }
+        if evt.kind == .Replace {
+            // Every row is a new object: the rows are read again here, and the selection by names comes
+            // back from the refresh that runs after the listeners. An update queued for the tree before
+            // this one names rows that are gone.
+            modelGeneration += 1
+            updateScheduled = 0
+            updateElements.removeAll()
+            worldTree.reloadData()
+            updateWindowTitle()
             return
         }
         //TODO: Add optimizations based on particular element
@@ -2087,11 +2195,13 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         if self.updateScheduled == 0 || (self.updateKindScheduled == .Layout && evt.kind == .Structure) {
             self.updateKindScheduled = evt.kind
             self.updateScheduled = 1
+            let generation = modelGeneration
 
             DispatchQueue.main.asyncAfter(
                 deadline: .now() + 0.2,
                 execute: {
 
+                    guard generation == self.modelGeneration else { return }
                     self.worldTree.beginUpdates()
 
                     // Check if operation added some items and in this case select it.

@@ -1228,6 +1228,33 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         XCTAssertEqual(vc.scene.activeItems.map(\.name), ["A"])
     }
 
+    /// Two items of one name: the entry writes the "#n" of the one on screen, and Back picks it again.
+    func testClassicHistoryWritesTheRepeatOfAnItemName() throws {
+        let root = try workspace([
+            "classic.tenn": """
+            element Card {
+                item Row { pos 0 0; width 10; height 10 }
+                item Row { pos 20 0; width 10; height 10 }
+            }
+            """
+        ])
+        let document = try openTestDocument(root.appendingPathComponent("classic.tenn"))
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        let card = try XCTUnwrap(document.store?.model.elements.first)
+        vc.onElementSelected(card)
+        let first = try XCTUnwrap(card.items.first)
+        let second = try XCTUnwrap(card.items.last)
+        vc.scene.setActiveItem(second)
+        XCTAssertEqual(vc.navigation.entries.last?.items, ["Row#1"])
+
+        vc.scene.setActiveItem(first)
+        vc.navigateBack(nil)
+
+        XCTAssertTrue(vc.activeItems.first === second, "Back picks the second Row, not the first")
+    }
+
     /// A rename rewrites the entry that named the node, so Back and Forward still resolve it by its new
     /// name.
     func testRenameRewritesTheHistoryNodePath() throws {

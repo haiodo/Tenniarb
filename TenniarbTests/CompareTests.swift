@@ -17,8 +17,9 @@ import XCTest
 
 @testable import Tenniarb
 
-/// Compare mode of a scene document: the last commit against the text the window holds. The reports are
-/// built without windows; a document is closed unedited by the shared support.
+/// Compare mode of a document, a scene or a classic diagram: the last commit against the text the window
+/// holds. The reports are built without windows; a document is closed unedited by the shared support. The
+/// `applyClassicTextEdit` -> `notifyChanges` refresh runs only in a window.
 @MainActor
 final class CompareTests: SceneDocumentTestCase {
     private let screen = """
@@ -34,6 +35,31 @@ final class CompareTests: SceneDocumentTestCase {
           item Window { auto-layout column }
         }
 
+        """
+
+    /// The printed form of a classic model: a classic document edits the model, so the window's text is
+    /// what toTennStr writes, not the bytes on disk.
+    private let classic = """
+        element "Card" {
+            width 240
+            item "Header" {
+                title "Header"
+            }
+            item "Body" {
+                title "Body"
+            }
+        }
+        """
+    private let editedClassic = """
+        element "Card" {
+            width 200
+            item "Header" {
+                title "Title"
+            }
+            item "Footer" {
+                title "Footer"
+            }
+        }
         """
 
     func testStartBuildsTheReportOfTheLastCommit() throws {
@@ -147,6 +173,169 @@ final class CompareTests: SceneDocumentTestCase {
 
         document.undoManager?.undo()
         XCTAssertEqual(document.sceneText, editedScreen, "one undo step takes the revert back")
+    }
+
+    // MARK: - Classic diagrams
+
+    func testAClassicDiagramIsComparedWithTheLastCommit() throws {
+        let root = try workspace(["Card.tenn": classic])
+        try commit(root, "Card.tenn")
+        try editedClassic.write(to: root.appendingPathComponent("Card.tenn"), atomically: true, encoding: .utf8)
+        let document = try openTestDocument(root.appendingPathComponent("Card.tenn"))
+        XCTAssertNil(document.sceneTree, "the fixture is a classic diagram")
+
+        let compare = CompareController(document: document)
+        XCTAssertTrue(compare.start())
+        let report = try XCTUnwrap(compare.report)
+        XCTAssertEqual(report.count(.changed), 2)
+        XCTAssertEqual(report.count(.added), 1)
+        XCTAssertEqual(report.count(.removed), 1)
+        XCTAssertEqual(compare.changedPaths(), ["Card", "Card.Header", "Card.Footer", "Card.Body"])
+        XCTAssertEqual(compare.summary(), "Against HEAD: 2 changed, 1 added, 1 removed")
+        let labels = labels(compare.rows())
+        XCTAssertTrue(labels.contains("Card  changed  4"), "\(labels)")
+        XCTAssertTrue(labels.contains("Header  changed"), "\(labels)")
+        XCTAssertTrue(labels.contains("Footer  added"), "\(labels)")
+        XCTAssertTrue(labels.contains("Body  removed"), "\(labels)")
+        XCTAssertTrue(labels.contains("width  240 -> 200"), "\(labels)")
+    }
+
+    func testRevertOfAClassicItemIsOneUndoStep() throws {
+        let root = try workspace(["Card.tenn": classic])
+        try commit(root, "Card.tenn")
+        let url = root.appendingPathComponent("Card.tenn")
+        try editedClassic.write(to: url, atomically: true, encoding: .utf8)
+        let document = try openTestDocument(url)
+        let working = try XCTUnwrap(document.snapshotText())
+        let store = try XCTUnwrap(document.store)
+        let model = store.model
+
+        let compare = CompareController(document: document)
+        XCTAssertTrue(compare.start())
+        XCTAssertNil(compare.revert(path: "Card.Header"), "the revert of a changed item goes in")
+        XCTAssertTrue(document.store === store, "the revert keeps the store")
+        XCTAssertTrue(document.store?.model === model, "the revert keeps the model root")
+        let reverted = try replace(working, #"title "Title""#, #"title "Header""#)
+        XCTAssertEqual(document.snapshotText(), reverted)
+        XCTAssertEqual(compare.changedPaths(), ["Card", "Card.Footer", "Card.Body"], "the item is the same as HEAD now")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.snapshotText(), working, "one undo step takes the revert back")
+        XCTAssertTrue(document.store === store)
+        document.undoManager?.redo()
+        XCTAssertEqual(document.snapshotText(), reverted, "the redo writes the revert again")
+        XCTAssertTrue(document.store?.model === model)
+    }
+
+    func testRevertKeepsTheHistoryOfEarlierEdits() throws {
+        let root = try workspace(["Card.tenn": classic])
+        try commit(root, "Card.tenn")
+        let url = root.appendingPathComponent("Card.tenn")
+        try editedClassic.write(to: url, atomically: true, encoding: .utf8)
+        let document = try openTestDocument(url)
+        let store = try XCTUnwrap(document.store)
+        let undo = try XCTUnwrap(document.undoManager)
+        undo.groupsByEvent = false  // the window would close a group per edit; a test needs it explicit
+        let footer = try XCTUnwrap(store.model.elements.first?.items.first { $0.name == "Footer" })
+        undo.beginUndoGrouping()
+        store.updateName(item: footer, "Footer 2", undoManager: undo, refresh: {})
+        undo.endUndoGrouping()
+        XCTAssertTrue(try XCTUnwrap(document.snapshotText()).contains(#"item "Footer 2""#))
+
+        let compare = CompareController(document: document)
+        XCTAssertTrue(compare.start())
+        undo.beginUndoGrouping()
+        XCTAssertNil(compare.revert(path: "Card.Header"))
+        undo.endUndoGrouping()
+
+        undo.undo()
+        let working = try XCTUnwrap(document.snapshotText())
+        XCTAssertTrue(working.contains(#"item "Footer 2""#), "only the revert is undone")
+        XCTAssertTrue(working.contains(#"title "Title""#))
+        undo.undo()
+        XCTAssertEqual(document.snapshotText(), editedClassic, "the edit before the revert is undone too")
+        XCTAssertTrue(document.store === store, "the history runs on the same store")
+    }
+
+    func testTwoRevertsUndoAndRedoOneByOne() throws {
+        let root = try workspace(["Card.tenn": classic])
+        try commit(root, "Card.tenn")
+        let url = root.appendingPathComponent("Card.tenn")
+        try editedClassic.write(to: url, atomically: true, encoding: .utf8)
+        let document = try openTestDocument(url)
+        let undo = try XCTUnwrap(document.undoManager)
+        undo.groupsByEvent = false
+        let working = try XCTUnwrap(document.snapshotText())
+        let headerReverted = try replace(working, #"title "Title""#, #"title "Header""#)
+        let footer = try XCTUnwrap(headerReverted.range(of: "    item \"Footer\" {\n        title \"Footer\"\n    }\n"))
+        let bothReverted = headerReverted.replacingCharacters(in: footer, with: "")
+
+        let compare = CompareController(document: document)
+        XCTAssertTrue(compare.start())
+        undo.beginUndoGrouping()
+        XCTAssertNil(compare.revert(path: "Card.Header"))
+        undo.endUndoGrouping()
+        XCTAssertEqual(document.snapshotText(), headerReverted)
+        undo.beginUndoGrouping()
+        XCTAssertNil(compare.revert(path: "Card.Footer"))
+        undo.endUndoGrouping()
+        XCTAssertEqual(document.snapshotText(), bothReverted)
+
+        undo.undo()
+        XCTAssertEqual(document.snapshotText(), headerReverted, "the second revert is undone")
+        undo.undo()
+        XCTAssertEqual(document.snapshotText(), working, "the first revert is undone")
+        undo.redo()
+        XCTAssertEqual(document.snapshotText(), headerReverted)
+        undo.redo()
+        XCTAssertEqual(document.snapshotText(), bothReverted)
+    }
+
+    /// The window loads a view but is not shown: enough for the selection and the camera of the classic
+    /// canvas. A revert that drops the selected item keeps its element.
+    func testARevertThatDropsTheSelectedItemKeepsTheElementAndCamera() throws {
+        let root = try workspace(["Card.tenn": classic])
+        try commit(root, "Card.tenn")
+        let url = root.appendingPathComponent("Card.tenn")
+        try editedClassic.write(to: url, atomically: true, encoding: .utf8)
+        let document = try openTestDocument(url)
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        let card = try XCTUnwrap(document.store?.model.elements.first)
+        vc.onElementSelected(card)
+        vc.scene.setActiveItem(try XCTUnwrap(card.items.first { $0.name == "Footer" }))
+        vc.scene.ox = 12
+        vc.scene.oy = -4
+        vc.scene.zoomLevel = 1.7
+        let view = vc.captureClassicView()
+
+        let compare = CompareController(document: document)
+        XCTAssertTrue(compare.start())
+        XCTAssertNil(compare.revert(path: "Card.Footer"))
+        vc.restoreClassicView(view)
+
+        let shown = try XCTUnwrap(document.store?.model.elements.first)
+        XCTAssertTrue(vc.selectedElement === shown, "the element is found by its name, not the file root")
+        XCTAssertTrue(vc.scene.element === shown)
+        XCTAssertEqual(shown.name, "Card")
+        XCTAssertEqual(vc.scene.zoomLevel, 1.7)
+        XCTAssertEqual(shown.ox, 12)
+        XCTAssertEqual(shown.oy, -4)
+        XCTAssertTrue(vc.activeItems.isEmpty, "the selected item is gone")
+    }
+
+    func testAClassicDocumentOutsideARepositoryHasNoComparison() throws {
+        let root = try workspace(["Card.tenn": classic])
+        guard Diff.repo(root) == nil else {
+            throw XCTSkip("the scratch folder is inside a repository")
+        }
+        let document = try openTestDocument(root.appendingPathComponent("Card.tenn"))
+
+        let compare = CompareController(document: document)
+        XCTAssertFalse(compare.start())
+        XCTAssertFalse(compare.isOn)
+        XCTAssertEqual(compare.message, "The file is not in a git repository: there is no version to compare with")
     }
 
     // MARK: - Helpers
