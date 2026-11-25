@@ -296,6 +296,41 @@ class SceneDrawViewInteractionTests: XCTestCase {
         XCTAssertEqual(view.ox, -drawable.getBounds().midX, accuracy: 0.001)
     }
 
+    /// A history jump to an item that is off the view centres it, the zoom kept, as go/app's revealItem;
+    /// an item already on the view keeps the camera.
+    func testRevealActiveItemCentresAnItemOffTheView() throws {
+        let (view, _, diagram) = makeView(
+            source: """
+                element Root {
+                    item Near { pos 900 450 }
+                    item Far { pos 0 0 }
+                }
+                """)
+        let far = try XCTUnwrap(items(diagram).first { $0.name == "Far" })
+        let farBox = try XCTUnwrap(view.scene?.drawables[far]?.getBounds())
+        let before = view.viewPoint(CGPoint(x: farBox.midX, y: farBox.midY))
+        XCTAssertFalse(view.bounds.contains(before), "the item is off the view to start with")
+        let zoom = view.zoomLevel
+
+        view.setActiveItems([far])
+        view.revealActiveItem()
+
+        let shown = view.viewPoint(CGPoint(x: farBox.midX, y: farBox.midY))
+        XCTAssertEqual(shown.x, view.bounds.midX, accuracy: 0.5)
+        XCTAssertEqual(shown.y, view.bounds.midY, accuracy: 0.5)
+        XCTAssertEqual(view.zoomLevel, zoom)
+
+        let near = try XCTUnwrap(items(diagram).first { $0.name == "Near" })
+        view.centerItem(near, 0)
+        view.setActiveItems([near], force: true)
+        let kept = (view.ox, view.oy)
+
+        view.revealActiveItem()
+
+        XCTAssertEqual(view.ox, kept.0, accuracy: 0.001, "an item on the view does not move it")
+        XCTAssertEqual(view.oy, kept.1, accuracy: 0.001)
+    }
+
     func testDrawRunsAgainstAnOffscreenContext() {
         let (view, _, _) = makeView()
         _ = offscreenContext()

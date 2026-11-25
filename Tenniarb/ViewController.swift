@@ -1199,6 +1199,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             } else {
                 canvas?.selectSource(at: current.range.start)
             }
+            canvas?.revealSelection()
         }
     }
 
@@ -1940,7 +1941,8 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         navigationSync()
     }
 
-    /// Puts the place an entry names on the canvas: the element and the node, or the classic items.
+    /// Puts the place an entry names on the canvas: the element and the node, or the classic items. The
+    /// history also brings the place into view, as go/app's revealScene/revealItem; a click does not.
     private func showNavigationEntry(_ entry: NavigationEntry) {
         if let tree = sceneTree, let place = NavigateResolve.scene(entry, in: tree) {
             editorViewController?.showSceneElement(place.path)
@@ -1954,16 +1956,18 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                     canvas?.selectSource(at: node.range.start)
                 }
             }
+            canvas?.revealSelection()
             if let element = document?.sceneElement(at: place.path) {
-                outlineSidebarController?.setSelectedElement(element)
+                outlineSidebarController?.setSelectedElement(element, reveal: true)
             }
             reloadSceneItems()
             return
         }
         guard let model = elementStore?.model, let place = NavigateResolve.classic(entry, in: model) else { return }
         onElementSelected(place.element)
-        outlineSidebarController?.setSelectedElement(place.element)
+        outlineSidebarController?.setSelectedElement(place.element, reveal: true)
         scene?.setActiveItems(place.items)
+        scene?.revealActiveItem()
     }
 
     /// What is selected now in the form the history keeps; nil for a document that shows no element.

@@ -1177,6 +1177,129 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         }
     }
 
+    /// The history brings the place into view: a camera panned away from the node of the entry moves to
+    /// it, the zoom kept; a plain selection of another element does not reveal.
+    func testBackCentresAnOffScreenNode() throws {
+        let (vc, document) = try navigationDocument()
+        let canvas = try XCTUnwrap(vc.editorViewController?.sceneCanvas?.canvas)
+        let rows = try XCTUnwrap(document.store?.model.elements)
+        canvas.select([0])
+        vc.onElementSelected(rows[1])
+        XCTAssertEqual(canvas.screenNode?.name, "B")
+
+        canvas.pan = NSPoint(x: 4000, y: 4000)  // the user panned the camera away
+        let zoom = canvas.zoom
+
+        vc.navigateBack(nil)
+
+        XCTAssertEqual(canvas.screenNode?.name, "A")
+        XCTAssertEqual(canvas.selectedNode?.name, "Box", "Back keeps the node of the entry")
+        let box = try XCTUnwrap(canvas.placed(at: [0]))
+        let centre = canvas.viewPoint(Scene.Point(x: box.x + box.w / 2, y: box.y + box.h / 2))
+        XCTAssertEqual(centre.x, canvas.bounds.midX, accuracy: 0.5)
+        XCTAssertEqual(centre.y, canvas.bounds.midY, accuracy: 0.5)
+        XCTAssertEqual(canvas.zoom, zoom, "the reveal keeps the zoom")
+
+        canvas.pan = NSPoint(x: 4000, y: 4000)
+        vc.onElementSelected(rows[0])
+        XCTAssertEqual(canvas.screenNode?.name, "A", "the plain selection still shows its element")
+        XCTAssertEqual(canvas.pan, NSPoint(x: 4000, y: 4000), "a plain selection does not reveal")
+    }
+
+    /// A node already on the view keeps the camera on a history jump, as revealScene centres only an
+    /// off-view node.
+    func testBackKeepsTheCameraOnAVisibleNode() throws {
+        let (vc, document) = try navigationDocument()
+        let canvas = try XCTUnwrap(vc.editorViewController?.sceneCanvas?.canvas)
+        let rows = try XCTUnwrap(document.store?.model.elements)
+        canvas.select([0])
+        canvas.select([1])
+        XCTAssertEqual(canvas.selectedNode?.name, "Two")
+        let pan = canvas.pan
+        let box = try XCTUnwrap(canvas.placed(at: [0]))
+        let centre = canvas.viewPoint(Scene.Point(x: box.x + box.w / 2, y: box.y + box.h / 2))
+        XCTAssertTrue(canvas.bounds.contains(centre), "Box is on the view")
+
+        vc.navigateBack(nil)
+
+        XCTAssertEqual(canvas.screenNode?.name, "A")
+        XCTAssertEqual(canvas.selectedNode?.name, "Box")
+        XCTAssertEqual(canvas.pan, pan, "a node on the view does not move the camera")
+    }
+
+    /// Back scrolls the row of the element the entry names into view; the plain selection leaves the
+    /// scroll where the user put it.
+    func testBackScrollsTheElementRowIntoView() throws {
+        let source = (0..<80).map { "element E\($0) {\n    item I\($0) { pos 0 0 }\n}" }.joined(separator: "\n")
+        let url = try workspace(["many.tenn": source]).appendingPathComponent("many.tenn")
+        let document = try openTestDocument(url)
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        vc.view.window?.contentView?.layoutSubtreeIfNeeded()
+        let outline = try XCTUnwrap(vc.worldTree)
+        outline.layoutSubtreeIfNeeded()
+        let rows = try XCTUnwrap(document.store?.model.elements)
+        let last = rows[rows.count - 1]
+        vc.onElementSelected(last)
+        vc.onElementSelected(rows[0])
+        vc.outlineSidebarController.setSelectedElement(rows[0])
+        outline.scrollRowToVisible(0)
+        let top = outline.visibleRect.origin
+        XCTAssertEqual(outline.selectedRow, 0)
+
+        vc.navigateBack(nil)
+
+        let row = outline.row(forItem: last)
+        XCTAssertEqual(row, outline.selectedRow)
+        XCTAssertTrue(outline.visibleRect.intersects(outline.rect(ofRow: row)), "the row is scrolled into view")
+        XCTAssertNotEqual(outline.visibleRect.origin, top)
+
+        let scrolled = outline.visibleRect.origin
+        vc.outlineSidebarController.setSelectedElement(rows[0])
+        XCTAssertEqual(outline.selectedRow, 0)
+        XCTAssertEqual(outline.visibleRect.origin, scrolled, "a plain selection does not scroll")
+    }
+
+    /// Back opens a collapsed parent of the target's row before selecting and scrolling it.
+    func testBackOpensACollapsedParentOfTheRow() throws {
+        let url = try workspace([
+            "nested.tenn": """
+            element A {
+                item Box { pos 0 0 }
+            }
+            element C {
+                element D {
+                    item Row { pos 0 0 }
+                }
+            }
+            """
+        ]).appendingPathComponent("nested.tenn")
+        let document = try openTestDocument(url)
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        vc.view.window?.contentView?.layoutSubtreeIfNeeded()
+        let outline = try XCTUnwrap(vc.worldTree)
+        outline.layoutSubtreeIfNeeded()
+        let rows = try XCTUnwrap(document.store?.model.elements)
+        let a = try XCTUnwrap(rows.first { $0.name == "A" })
+        let c = try XCTUnwrap(rows.first { $0.name == "C" })
+        let d = try XCTUnwrap(c.elements.first { $0.name == "D" })
+
+        vc.onElementSelected(d)
+        vc.onElementSelected(a)
+        outline.collapseItem(c)
+        XCTAssertLessThan(outline.row(forItem: d), 0, "the row of D is hidden under C")
+
+        vc.navigateBack(nil)
+
+        XCTAssertTrue(outline.isItemExpanded(c), "Back opens the parent")
+        let row = outline.row(forItem: d)
+        XCTAssertEqual(row, outline.selectedRow)
+        XCTAssertTrue(outline.visibleRect.intersects(outline.rect(ofRow: row)), "the row is in view")
+    }
+
     /// An entry whose node the file lost is skipped for the older one, and it stays in the list.
     func testAnEntryWhoseNodeIsGoneIsSkipped() throws {
         let (vc, document) = try navigationDocument()

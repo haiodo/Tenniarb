@@ -152,6 +152,41 @@ final class CompareTests: SceneDocumentTestCase {
         XCTAssertNotNil(node.new, "the node of the current version is where a row selects it")
     }
 
+    /// Show on Canvas brings the node of a report row onto the view: a camera panned away moves onto it,
+    /// as go/app's selectCompare -> showSelection(..., true).
+    func testShowOnCanvasCentresANodeOffTheView() throws {
+        let root = try workspace(["Screen.tenn": screen])
+        try commit(root, "Screen.tenn")
+        let edited = try replace(screen, "item Window { auto-layout column }", "item Window { auto-layout column; gap 10 }")
+        try edited.write(to: root.appendingPathComponent("Screen.tenn"), atomically: true, encoding: .utf8)
+        let document = try openTestDocument(root.appendingPathComponent("Screen.tenn"))
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        vc.view.window?.contentView?.layoutSubtreeIfNeeded()
+        let canvas = try XCTUnwrap(vc.editorViewController?.sceneCanvas?.canvas)
+        vc.toggleCompare(nil)
+        let source = try XCTUnwrap(vc.worldTree.dataSource as? CompareOutlineSource)
+
+        func find(_ rows: [CompareController.Row]) -> CompareController.Row? {
+            for row in rows {
+                if row.node?.sel == "Window" { return row }
+                if let hit = find(row.kids) { return hit }
+            }
+            return nil
+        }
+        let row = try XCTUnwrap(find(source.topRows))
+        canvas.pan = NSPoint(x: 4000, y: 4000)  // the user panned the camera away
+
+        vc.worldTree.selectRowIndexes(IndexSet([vc.worldTree.row(forItem: row)]), byExtendingSelection: false)
+
+        XCTAssertEqual(canvas.selectedNode?.name, "Window")
+        let placed = try XCTUnwrap(canvas.placed(at: canvas.selection))
+        let centre = canvas.viewPoint(Scene.Point(x: placed.x + placed.w / 2, y: placed.y + placed.h / 2))
+        XCTAssertEqual(centre.x, canvas.bounds.midX, accuracy: 0.5)
+        XCTAssertEqual(centre.y, canvas.bounds.midY, accuracy: 0.5)
+    }
+
     // MARK: - Revert
 
     func testRevertWritesTheCommittedTextBackAsOneUndoStep() throws {

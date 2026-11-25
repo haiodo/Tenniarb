@@ -292,13 +292,37 @@ class OutlineSidebarController: NSObject {
         outlineView?.endUpdates()
     }
 
-    func setSelectedElement(_ element: Element?) {
-        if let el = element {
-            let row = outlineView.row(forItem: el)
-            if row >= 0 {
-                outlineView.selectRowIndexes(IndexSet([row]), byExtendingSelection: false)
+    /// Selects the row of the element; reveal opens its parents and scrolls it into view, as the history
+    /// does after a jump. A plain click and an outline selection leave the scroll where the user put it.
+    func setSelectedElement(_ element: Element?, reveal: Bool = false) {
+        guard let element, let outlineView else { return }
+        if reveal {
+            for parent in elementParents(of: element) {
+                outlineView.expandItem(parent)
             }
         }
+        let row = outlineView.row(forItem: element)
+        guard row >= 0 else { return }
+        outlineView.selectRowIndexes(IndexSet([row]), byExtendingSelection: false)
+        if reveal {
+            outlineView.scrollRowToVisible(row)
+        }
+    }
+
+    /// The element's parents in the tree the outline lists, outermost first.
+    private func elementParents(of element: Element) -> [Element] {
+        guard let roots = viewController?.elementStore?.model.elements else { return [] }
+        var path: [Element] = []
+        func walk(_ elements: [Element]) -> Bool {
+            for el in elements where el.kind == .Element {
+                if el === element { return true }
+                path.append(el)
+                if walk(el.elements) { return true }
+                path.removeLast()
+            }
+            return false
+        }
+        return walk(roots) ? path : []
     }
 }
 

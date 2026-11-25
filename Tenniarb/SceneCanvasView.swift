@@ -1385,6 +1385,17 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
             y: bounds.midY - o.y - centre.y * z)
     }
 
+    /// Centres the selected item when its centre is off the view, keeping the zoom, as go/app's
+    /// revealScene: the history asks for it, a click does not.
+    func revealSelection() {
+        guard screen != nil, selection != nil, let pl = placed(at: selection) else { return }
+        let centre = Scene.Point(x: pl.x + pl.w / 2, y: pl.y + pl.h / 2)
+        let v = viewPoint(centre)
+        guard v.x < bounds.minX || v.y < bounds.minY || v.x > bounds.maxX || v.y > bounds.maxY else { return }
+        let o = fittedOrigin
+        pan = NSPoint(x: bounds.midX - o.x - centre.x * zoom, y: bounds.midY - o.y - centre.y * zoom)
+    }
+
     /// Multiplies the zoom by factor about a point of the view, keeping the scene point under it there.
     func zoom(by factor: Double, around v: NSPoint) {
         let s = scenePoint(v)

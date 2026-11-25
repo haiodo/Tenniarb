@@ -500,6 +500,23 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
         }
     }
 
+    /// Centres the first active item when its box is not all on the view, keeping the zoom, as go/app's
+    /// revealItem: the history asks for it, a click does not.
+    func revealActiveItem() {
+        guard let item = activeItems.first, let dr = scene?.drawables[item] else { return }
+        let box = dr.getBounds()
+        let a = viewPoint(CGPoint(x: box.minX, y: box.minY))
+        let b = viewPoint(CGPoint(x: box.maxX, y: box.maxY))
+        let minX = min(a.x, b.x)
+        let minY = min(a.y, b.y)
+        let maxX = max(a.x, b.x)
+        let maxY = max(a.y, b.y)
+        guard minX < bounds.minX || minY < bounds.minY || maxX > bounds.maxX || maxY > bounds.maxY else { return }
+        ox = -box.midX
+        oy = -box.midY
+        needsDisplay = true
+    }
+
     var count = 0;
     func animate() {
         if let fps = element?.properties.get("animation"), let delay = fps.getFloat(1) {
