@@ -256,23 +256,459 @@ final class ExternalChangeTests: SceneDocumentTestCase {
         XCTAssertFalse(document.isDocumentEdited)
     }
 
-    func testAnEditedDocumentKeepsItsText() throws {
+    /// Replaces the first needle in the text of the document, as an edit of the window does.
+    private func edit(
+        _ document: Document, _ needle: String, _ replacement: String, in file: String = "a.tenn"
+    ) throws {
+        let text = try XCTUnwrap(document.sceneText)
+        let range = try XCTUnwrap(text.range(of: needle))
+        let start = text.utf8.distance(from: text.startIndex, to: range.lowerBound)
+        try document.applySceneEdit(
+            Scene.TextEdit(start: start, end: start + needle.utf8.count, new: replacement), in: file)
+    }
+
+    /// An edited document is asked before its text is dropped, as go/app's poll; Keeping leaves the file
+    /// alone and asks about the version once.
+    func testAnEditedDocumentIsAskedAboutAChangeOnDisk() throws {
         let root = try workspace(["a.tenn": scene])
         let url = root.appendingPathComponent("a.tenn")
         let document = try openTestDocument(url)
-        let text = try XCTUnwrap(document.sceneText)
-        let row = try XCTUnwrap(text.range(of: "row"))
-        let start = text.utf8.distance(from: text.startIndex, to: row.lowerBound)
-        try document.applySceneEdit(Scene.TextEdit(start: start, end: start + 3, new: "column"), in: "a.tenn")
+        try edit(document, "row", "column")
+        let edited = try XCTUnwrap(document.sceneText)
+
+        var asked: [DiskQuestion] = []
+        document.confirmDiskQuestion = {
+            asked.append($0)
+            return false
+        }
+        let external = "element Z { item Y { auto-layout row } }\n"
+        try write(Data(external.utf8), to: url)
+        document.pollExternalChanges()
+        document.pollExternalChanges()
+
+        XCTAssertEqual(
+            asked,
+            [
+                DiskQuestion(
+                    title: "File changed on disk",
+                    text: "\"a.tenn\" was changed by another program. Discard your unsaved changes and reload it?")
+            ])
+        XCTAssertEqual(document.sceneText, edited)
         XCTAssertTrue(document.isDocumentEdited)
+        XCTAssertTrue(document.conflictOnDisk)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), external, "the file on disk is left alone")
+
+        try edit(document, "column", "stack")
+        XCTAssertTrue(document.conflictOnDisk, "an edit of the user does not clear the conflict")
+        XCTAssertTrue(document.diskChanged())
+
+        asked.removeAll()
+        let next = "element Q { item R { auto-layout row } }\n"
+        try write(Data(next.utf8), to: url)
+        document.pollExternalChanges()
+
+        XCTAssertEqual(asked.count, 1, "the next version is asked about again")
+    }
+
+    /// Discard reads the file, as go/app's reload: the conflict is over and the document is clean.
+    func testDiscardingTheEditsReadsTheFile() throws {
+        let root = try workspace(["a.tenn": scene])
+        let url = root.appendingPathComponent("a.tenn")
+        let document = try openTestDocument(url)
+        try edit(document, "row", "column")
+        document.confirmDiskQuestion = { _ in true }
+
+        let next = "element Z { item Y { auto-layout column } }\n"
+        try write(Data(next.utf8), to: url)
+        document.pollExternalChanges()
+
+        XCTAssertEqual(document.sceneText, next)
+        XCTAssertFalse(document.isDocumentEdited)
+        XCTAssertFalse(document.conflictOnDisk)
+    }
+
+    /// The decision of go/app's DecideReload and the wording of its questions.
+    func testThePollAndReloadDecisions() {
+        XCTAssertEqual(DiskQuestion.poll(edited: false, name: "a.tenn"), .read)
+        XCTAssertEqual(
+            DiskQuestion.poll(edited: true, name: "a.tenn"),
+            .ask(
+                DiskQuestion(
+                    title: "File changed on disk",
+                    text: "\"a.tenn\" was changed by another program. Discard your unsaved changes and reload it?")))
+        XCTAssertEqual(DiskQuestion.command(edited: false), .read)
+        XCTAssertEqual(
+            DiskQuestion.command(edited: true),
+            .ask(DiskQuestion(title: "Reload", text: "Discard your unsaved changes and reload the file?")))
+        XCTAssertEqual(
+            DiskQuestion.overwrite(name: "a.tenn"),
+            DiskQuestion(
+                title: "File changed on disk",
+                text: "\"a.tenn\" was changed by another program. Overwrite it with your version?"))
+    }
+
+    /// go/app's diskChanged: the stamp of the last read, and the conflict, decide whether Save asks.
+    func testSaveAsksOnlyWhenTheFileOnDiskDiffers() throws {
+        let root = try workspace(["a.tenn": scene])
+        let url = root.appendingPathComponent("a.tenn")
+        let document = try openTestDocument(url)
+
+        XCTAssertFalse(document.diskChanged(), "the file the document read is its own")
+
+        try write(Data("element Z { }\n".utf8), to: url)
+        XCTAssertTrue(document.diskChanged())
+    }
+
+    /// go/app's autosaveNow leaves a file another program changed alone: no autosave writes over it, and
+    /// the skipped write does not read as a finished one, so a close still asks.
+    func testAnAutosaveWritesNothingOverAConflictOnDisk() throws {
+        let root = try workspace(["a.tenn": scene])
+        let url = root.appendingPathComponent("a.tenn")
+        let document = try openTestDocument(url)
+        try edit(document, "row", "column")
+        document.confirmDiskQuestion = { _ in false }
+
+        let external = "element Z { item Y { auto-layout row } }\n"
+        try write(Data(external.utf8), to: url)
+        document.pollExternalChanges()
+        XCTAssertTrue(document.conflictOnDisk)
+        XCTAssertTrue(document.hasUnautosavedChanges)
+
+        var error: Error?
+        document.save(to: url, ofType: "tenn", for: .autosaveInPlaceOperation) { error = $0 }
+
+        XCTAssertNotNil(error, "a skipped autosave is a cancellation, not a save")
+        XCTAssertEqual((error as NSError?)?.domain, NSCocoaErrorDomain)
+        XCTAssertEqual((error as NSError?)?.code, NSUserCancelledError)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), external)
+        XCTAssertTrue(document.isDocumentEdited)
+        XCTAssertTrue(document.conflictOnDisk)
+        XCTAssertTrue(document.hasUnautosavedChanges, "a close has to ask again")
+
+        var implicitError: Error?
+        document.autosave(withImplicitCancellability: true) { implicitError = $0 }
+
+        XCTAssertNotNil(implicitError, "a periodic autosave is cancelled too, and silently")
+        XCTAssertTrue(document.hasUnautosavedChanges)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), external)
+
+        var closeError: Error?
+        document.autosave(withImplicitCancellability: false) { closeError = $0 }
+
+        XCTAssertNotNil(closeError, "a close that refuses to overwrite stays open")
+        XCTAssertTrue(document.hasUnautosavedChanges)
+        XCTAssertTrue(document.isDocumentEdited)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), external)
+    }
+
+    /// go/app's save: an agreed overwrite writes the text, clears the conflict and leaves nothing unsaved.
+    func testASaveOverAConflictWritesWhenTheUserAgrees() throws {
+        let root = try workspace(["a.tenn": scene])
+        let url = root.appendingPathComponent("a.tenn")
+        let document = try openTestDocument(url)
+        try edit(document, "row", "column")
+        let edited = try XCTUnwrap(document.sceneText)
+        document.confirmDiskQuestion = { _ in false }
+
+        try write(Data("element Z { item Y { auto-layout row } }\n".utf8), to: url)
+        document.pollExternalChanges()
+        XCTAssertTrue(document.conflictOnDisk)
+
+        document.confirmDiskQuestion = { _ in true }
+        let saved = expectation(description: "the save writes")
+        var error: Error?
+        document.save(to: url, ofType: "tenn", for: .saveOperation) { saveError in
+            error = saveError
+            saved.fulfill()
+        }
+        wait(for: [saved], timeout: 5)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), edited)
+        XCTAssertFalse(document.conflictOnDisk)
+        XCTAssertFalse(document.isDocumentEdited)
+        XCTAssertFalse(document.hasUnautosavedChanges)
+    }
+
+    /// A close's own save carries the user's yes into the write that follows: one question, the file
+    /// written, the conflict over, and a Save after it asks nothing.
+    func testACloseSaveOverAConflictAsksOnceAndWrites() throws {
+        let root = try workspace(["a.tenn": scene])
+        let url = root.appendingPathComponent("a.tenn")
+        let document = try openTestDocument(url)
+        try edit(document, "row", "column")
+        let edited = try XCTUnwrap(document.sceneText)
+        document.confirmDiskQuestion = { _ in false }
+
+        try write(Data("element Z { item Y { auto-layout row } }\n".utf8), to: url)
+        document.pollExternalChanges()
+        XCTAssertTrue(document.conflictOnDisk)
+
+        var asked: [DiskQuestion] = []
+        document.confirmDiskQuestion = {
+            asked.append($0)
+            return true
+        }
+        let saved = expectation(description: "the close save writes")
+        var error: Error?
+        document.autosave(withImplicitCancellability: false) { saveError in
+            error = saveError
+            saved.fulfill()
+        }
+        wait(for: [saved], timeout: 5)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(asked.count, 1, "the yes covers the save that follows")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), edited)
+        XCTAssertFalse(document.conflictOnDisk)
+
+        asked.removeAll()
+        let again = expectation(description: "the save after it writes")
+        document.save(to: url, ofType: "tenn", for: .saveOperation) { _ in again.fulfill() }
+        wait(for: [again], timeout: 5)
+
+        XCTAssertTrue(asked.isEmpty, "the accepted file is not asked about again")
+    }
+
+    /// Save As writes another file, as go/app's saveAs: another program's version of the old one is not
+    /// this save's business.
+    func testSaveAsDoesNotAskAboutAChangeOnDisk() throws {
+        let root = try workspace(["a.tenn": scene])
+        let url = root.appendingPathComponent("a.tenn")
+        let document = try openTestDocument(url)
+        try edit(document, "row", "column")
+        let edited = try XCTUnwrap(document.sceneText)
+        document.confirmDiskQuestion = { _ in false }
+
+        try write(Data("element Z { item Y { auto-layout row } }\n".utf8), to: url)
+        document.pollExternalChanges()
+
+        var asked: [DiskQuestion] = []
+        document.confirmDiskQuestion = {
+            asked.append($0)
+            return false
+        }
+        let other = root.appendingPathComponent("b.tenn")
+        let saved = expectation(description: "the save-as writes")
+        var error: Error?
+        document.save(to: other, ofType: "tenn", for: .saveAsOperation) { saveError in
+            error = saveError
+            saved.fulfill()
+        }
+        wait(for: [saved], timeout: 5)
+
+        XCTAssertNil(error)
+        XCTAssertTrue(asked.isEmpty, "Save As asks nothing about the old file")
+        XCTAssertEqual(try String(contentsOf: other, encoding: .utf8), edited)
+    }
+
+    /// An undo back to the text of the last read or save leaves nothing unsaved, as go/app's tracker.
+    func testUndoBackToTheSavedTextIsClean() throws {
+        let root = try workspace(["a.tenn": scene])
+        let url = root.appendingPathComponent("a.tenn")
+        let document = try openTestDocument(url)
+        XCTAssertFalse(document.hasUnautosavedChanges)
+
+        try edit(document, "row", "column")
+        XCTAssertTrue(document.hasUnautosavedChanges)
+
+        document.undoManager?.undo()
+
+        XCTAssertEqual(document.sceneText, scene)
+        XCTAssertFalse(document.hasUnautosavedChanges)
+    }
+
+    /// A version that does not load stays on disk: the text, the undo and the conflict keep, the error is
+    /// shown, and the same version is not asked about again.
+    func testAReloadOfABrokenVersionChangesNothing() throws {
+        let root = try workspace(["a.tenn": scene])
+        let url = root.appendingPathComponent("a.tenn")
+        let document = try openTestDocument(url)
+        var asked: [DiskQuestion] = []
+        document.confirmDiskQuestion = {
+            asked.append($0)
+            return true
+        }
+
+        let broken = "element A {\n"
+        try write(Data(broken.utf8), to: url)
+        document.reloadDocument(nil)
+
+        XCTAssertTrue(asked.isEmpty, "a clean document is not asked")
+        XCTAssertEqual(document.sceneText, scene)
+        XCTAssertFalse(document.loadMessage?.isEmpty ?? true, "the window says why it did not read")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), broken)
+        XCTAssertTrue(document.diskChanged(), "the broken version is asked about, not accepted")
+        document.pollExternalChanges()
+        XCTAssertTrue(asked.isEmpty, "the broken version is handled, not asked about again")
+
+        try edit(document, "row", "column")
+        let edited = try XCTUnwrap(document.sceneText)
+        document.confirmDiskQuestion = {
+            asked.append($0)
+            return false
+        }
+        try write(Data("element Z { item Y { auto-layout row } }\n".utf8), to: url)
+        document.pollExternalChanges()
+        XCTAssertTrue(document.conflictOnDisk)
+
+        asked.removeAll()
+        document.confirmDiskQuestion = {
+            asked.append($0)
+            return true
+        }
+        try write(Data(broken.utf8), to: url)
+        document.reloadDocument(nil)
+
+        XCTAssertEqual(asked.map(\.title), ["Reload"], "a broken version is asked about once")
+        XCTAssertEqual(document.sceneText, edited)
+        XCTAssertTrue(document.isDocumentEdited)
+        XCTAssertTrue(document.conflictOnDisk, "a broken version does not clear the conflict")
+        XCTAssertTrue(document.undoManager?.canUndo ?? false, "the undo of the edits stays")
+        XCTAssertFalse(document.loadMessage?.isEmpty ?? true)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), broken)
+        XCTAssertTrue(document.diskChanged(), "a rejected version is not accepted")
+        XCTAssertTrue(document.conflictOnDisk)
+
+        asked.removeAll()
+        document.pollExternalChanges()
+        XCTAssertTrue(asked.isEmpty, "the version already refused is not asked about again")
+    }
+
+    /// A broken version is asked about but not accepted: an autosave writes nothing, and a save asks
+    /// before it overwrites the file, as go/app's save.
+    func testASaveAfterABrokenReloadAsksAndWrites() throws {
+        let root = try workspace(["a.tenn": scene])
+        let url = root.appendingPathComponent("a.tenn")
+        let document = try openTestDocument(url)
+        let broken = "element A {\n"
+        try write(Data(broken.utf8), to: url)
+        document.reloadDocument(nil)
+        XCTAssertTrue(document.diskChanged(), "the broken version is not accepted")
+
+        try edit(document, "row", "column")
+        let edited = try XCTUnwrap(document.sceneText)
+
+        var autosaveError: Error?
+        document.autosave(withImplicitCancellability: true) { autosaveError = $0 }
+
+        XCTAssertNotNil(autosaveError, "an autosave leaves the broken file alone")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), broken)
+
+        var asked: [DiskQuestion] = []
+        document.confirmDiskQuestion = {
+            asked.append($0)
+            return false
+        }
+        var error: Error?
+        document.save(to: url, ofType: "tenn", for: .saveOperation) { error = $0 }
+
+        XCTAssertNotNil(error, "a refused save writes nothing")
+        XCTAssertEqual(
+            asked,
+            [
+                DiskQuestion(
+                    title: "File changed on disk",
+                    text: "\"a.tenn\" was changed by another program. Overwrite it with your version?")
+            ])
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), broken)
+        XCTAssertTrue(document.diskChanged())
+
+        document.confirmDiskQuestion = { _ in true }
+        let saved = expectation(description: "the agreed save writes")
+        document.save(to: url, ofType: "tenn", for: .saveOperation) { saveError in
+            error = saveError
+            saved.fulfill()
+        }
+        wait(for: [saved], timeout: 5)
+
+        XCTAssertNil(error)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), edited)
+        XCTAssertFalse(document.diskChanged())
+        XCTAssertFalse(document.conflictOnDisk)
+        XCTAssertFalse(document.hasUnautosavedChanges)
+        XCTAssertNil(document.loadMessage, "the written file clears the reason the last read failed")
+    }
+
+    /// File > Reload is for a document that has a file, as go/app's reloadCommand.
+    func testReloadIsDisabledWithoutAFile() {
+        let document = Document()
+        let reload = NSMenuItem(
+            title: "Reload", action: #selector(Document.reloadDocument(_:)), keyEquivalent: "r")
+
+        XCTAssertFalse(document.validateUserInterfaceItem(reload))
+    }
+
+    /// go/app's save: the version on disk is overwritten only after the user agrees.
+    func testASaveOverAConflictAsksAndARefusalWritesNothing() throws {
+        let root = try workspace(["a.tenn": scene])
+        let url = root.appendingPathComponent("a.tenn")
+        let document = try openTestDocument(url)
+        try edit(document, "row", "column")
+        document.confirmDiskQuestion = { _ in false }
 
         let external = "element Z { item Y { auto-layout row } }\n"
         try write(Data(external.utf8), to: url)
         document.pollExternalChanges()
 
-        XCTAssertEqual(document.sceneText, text.replacingOccurrences(of: "row", with: "column"))
+        var asked: [DiskQuestion] = []
+        document.confirmDiskQuestion = {
+            asked.append($0)
+            return false
+        }
+        var error: Error?
+        document.save(to: url, ofType: "tenn", for: .saveOperation) { error = $0 }
+
+        XCTAssertNotNil(error, "a refused save is a failure, so a close does not go on")
+        XCTAssertEqual(
+            asked,
+            [
+                DiskQuestion(
+                    title: "File changed on disk",
+                    text: "\"a.tenn\" was changed by another program. Overwrite it with your version?")
+            ])
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), external, "nothing is written")
         XCTAssertTrue(document.isDocumentEdited)
-        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), external, "the file on disk is left alone")
+        XCTAssertTrue(document.conflictOnDisk)
+    }
+
+    /// File > Reload follows the file of a clean document without a question and asks an edited one.
+    func testReloadAsksAnEditedDocumentAndFollowsACleanOne() throws {
+        let root = try workspace(["a.tenn": scene])
+        let url = root.appendingPathComponent("a.tenn")
+        let document = try openTestDocument(url)
+        let reload = NSMenuItem(
+            title: "Reload", action: #selector(Document.reloadDocument(_:)), keyEquivalent: "r")
+        XCTAssertTrue(document.validateUserInterfaceItem(reload), "File > Reload is enabled for a file")
+        var asked: [DiskQuestion] = []
+        document.confirmDiskQuestion = {
+            asked.append($0)
+            return false
+        }
+
+        let next = "element A { item B { auto-layout column } }\n"
+        try write(Data(next.utf8), to: url)
+        document.reloadDocument(nil)
+
+        XCTAssertTrue(asked.isEmpty, "a clean document is read without a question")
+        XCTAssertEqual(document.sceneText, next)
+
+        try edit(document, "column", "row")
+        let edited = try XCTUnwrap(document.sceneText)
+        document.reloadDocument(nil)
+
+        XCTAssertEqual(
+            asked, [DiskQuestion(title: "Reload", text: "Discard your unsaved changes and reload the file?")])
+        XCTAssertEqual(document.sceneText, edited, "a refused reload keeps the text")
+        XCTAssertTrue(document.isDocumentEdited)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), next)
+
+        document.confirmDiskQuestion = { _ in true }
+        document.reloadDocument(nil)
+
+        XCTAssertEqual(document.sceneText, next)
+        XCTAssertFalse(document.isDocumentEdited)
+        XCTAssertFalse(document.conflictOnDisk)
     }
 
     func testTheSameChangeIsReadOnce() throws {
@@ -453,6 +889,111 @@ final class ExternalChangeTests: SceneDocumentTestCase {
         document.pollExternalChanges()
 
         XCTAssertTrue(document.sceneTree === tree, "an unchanged mount is not read again")
+    }
+
+    /// A changed library reloads the tree from the text the document holds, as go/app's loadScene: a
+    /// broken main file on disk is not read by that reload, and the next poll rejects it with a reason.
+    func testALibraryChangeKeepsTheTextOfABrokenMainFile() throws {
+        let root = try mountingWorkspace()
+        let url = root.appendingPathComponent("screen.tenn")
+        let document = try openTestDocument(url)
+        let tree = try XCTUnwrap(document.sceneTree)
+
+        let broken = "element Broker {\n"
+        try write(Data(broken.utf8), to: url)
+        try write(Data("item Card { title \"New\" }\n".utf8), to: root.appendingPathComponent("inner.tenn"))
+        document.pollExternalChanges()
+
+        let reloaded = try XCTUnwrap(document.sceneTree)
+        XCTAssertEqual(document.sceneText, screen, "the main file on disk is not read")
+        XCTAssertEqual(reloaded.source("screen.tenn"), screen, "the tree keeps the open text")
+        XCTAssertFalse(reloaded === tree, "the library is read again")
+        XCTAssertEqual(cardTitle(reloaded, "inner.tenn"), "New")
+        XCTAssertFalse(document.hasUnautosavedChanges)
+        XCTAssertNil(document.loadMessage)
+        XCTAssertTrue(document.diskChanged(), "the main file's version is still unseen")
+
+        document.pollExternalChanges()
+
+        XCTAssertEqual(document.sceneText, screen)
+        XCTAssertFalse(document.loadMessage?.isEmpty ?? true, "the broken main file is shown as an error")
+        XCTAssertEqual(document.sceneTree?.source("screen.tenn"), screen, "the broken version is not applied")
+        XCTAssertTrue(document.diskChanged(), "a rejected version is not accepted")
+
+        try edit(document, "row", "column", in: "screen.tenn")
+        let edited = try XCTUnwrap(document.sceneText)
+        var autosaveError: Error?
+        document.autosave(withImplicitCancellability: true) { autosaveError = $0 }
+
+        XCTAssertNotNil(autosaveError, "an autosave leaves the broken file alone")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), broken)
+
+        var asked: [DiskQuestion] = []
+        document.confirmDiskQuestion = {
+            asked.append($0)
+            return false
+        }
+        var error: Error?
+        document.save(to: url, ofType: "tenn", for: .saveOperation) { error = $0 }
+
+        XCTAssertEqual(asked.map(\.title), ["File changed on disk"], "a save asks before it overwrites")
+        XCTAssertNotNil(error)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), broken)
+        XCTAssertEqual(document.sceneText, edited)
+    }
+
+    // MARK: - Classic diagrams and canvases
+
+    private let classic = """
+        element "Card" {
+            width 240
+            item "Title" {
+                title "Card"
+            }
+        }
+        """
+
+    /// A broken classic file is not read either, and an undo back to the saved classic text is clean.
+    func testABrokenClassicVersionIsNotRead() throws {
+        let root = try workspace(["card.tenn": classic])
+        let url = root.appendingPathComponent("card.tenn")
+        let document = try openTestDocument(url)
+        XCTAssertTrue(document.isClassicDiagram)
+        let before = try XCTUnwrap(document.snapshotText())
+        XCTAssertFalse(document.hasUnautosavedChanges)
+
+        try write(Data("element \"Card\" {\n".utf8), to: url)
+        document.reloadDocument(nil)
+
+        XCTAssertEqual(document.snapshotText(), before, "the broken version does not replace the model")
+        XCTAssertFalse(document.loadMessage?.isEmpty ?? true, "the window says why it did not read")
+        XCTAssertTrue(document.diskChanged(), "the broken version is asked about, not accepted")
+
+        let range = try XCTUnwrap(before.range(of: "title \"Card\""))
+        let start = before.utf8.distance(from: before.startIndex, to: range.lowerBound)
+        try document.applyClassicTextEdit(Scene.TextEdit(start: start, end: start + 12, new: "title \"Deck\""))
+        XCTAssertTrue(document.hasUnautosavedChanges)
+
+        document.undoManager?.undo()
+
+        XCTAssertEqual(document.snapshotText(), before)
+        XCTAssertFalse(document.hasUnautosavedChanges, "an undo to the saved classic text is clean")
+    }
+
+    /// A canvas that does not convert is not read: its document keeps the text it shows.
+    func testABrokenCanvasVersionIsNotRead() throws {
+        let root = try workspace()
+        let url = root.appendingPathComponent("board.canvas")
+        try Data(canvas("First").utf8).write(to: url)
+        let document = try openTestDocument(url)
+        let before = try XCTUnwrap(document.sceneText)
+
+        try write(Data("{broken".utf8), to: url)
+        document.reloadDocument(nil)
+
+        XCTAssertEqual(document.sceneText, before)
+        XCTAssertFalse(document.loadMessage?.isEmpty ?? true, "the window says why it did not read")
+        XCTAssertTrue(document.diskChanged(), "the broken version is asked about, not accepted")
     }
 
     /// A group over a text node: the conversion nests items, which makes the file a scene.

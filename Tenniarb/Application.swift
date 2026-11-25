@@ -183,6 +183,8 @@ public class TenniarbApplication: NSApplication {
         fileMenu.addItem(saveAsItem)
 
         fileMenu.addItem(NSMenuItem(title: "Revert to Saved", action: NSSelectorFromString("revertDocumentToSaved:"), keyEquivalent: ""))
+        fileMenu.addItem(
+            NSMenuItem(title: "Reload", action: #selector(Document.reloadDocument(_:)), keyEquivalent: "r"))
 
         fileMenu.addItem(NSMenuItem.separator())
 
@@ -321,7 +323,7 @@ public class TenniarbApplication: NSApplication {
         let navigateMenu = NSMenu(title: "Navigate")
         navigateMenuItem.submenu = navigateMenu
 
-        let gotoItem = NSMenuItem(title: "Goto Item", action: #selector(ViewController.showSearchBox(_:)), keyEquivalent: "r")
+        let gotoItem = NSMenuItem(title: "Goto Item", action: #selector(ViewController.showSearchBox(_:)), keyEquivalent: "f")
         gotoItem.keyEquivalentModifierMask = [.command]
         navigateMenu.addItem(gotoItem)
 

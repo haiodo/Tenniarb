@@ -1149,6 +1149,11 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         setCompareMessage(compare.message ?? compare.summary())
     }
 
+    /// A line over the canvas: a file the reload could not read, as go/app's banner.
+    func showBanner(_ text: String?) {
+        setCompareMessage(text)
+    }
+
     /// A line over the canvas the window shows: the scene banner, or the classic one.
     private func setCompareMessage(_ text: String?) {
         if let canvas = editorViewController?.shownCanvas {

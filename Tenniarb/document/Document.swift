@@ -40,6 +40,25 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     /// program's.
     @MainActor private var diskStamp: FileStamp?
 
+    /// The version on disk the poll has asked about: one change is asked about once. Unlike `diskStamp`
+    /// it is not the version the document accepted, so a save still asks before it overwrites the file.
+    @MainActor private var handledStamp: FileStamp?
+
+    /// Set when the user kept the text of the document over another program's version: an autosave
+    /// writes nothing, and a save asks before it overwrites the file, as go/app's `conflict`.
+    @MainActor private(set) var conflictOnDisk = false
+
+    /// Set while a close's own save runs after the user agreed to overwrite the file on disk: the save
+    /// that follows carries that yes and must not ask again.
+    @MainActor private var overwriteApproved = false
+
+    /// Answers a question before the file is read over the text or the text written over the file. A
+    /// test decides without a window.
+    @MainActor var confirmDiskQuestion: @MainActor (DiskQuestion) -> Bool = DiskQuestion.ask
+
+    /// Why the last reload could not read the file, as go/app's banner; the window shows it.
+    @MainActor private(set) var loadMessage: String?
+
     /// The versions of the files of the scene tree, the mounted ones included, when the tree was last
     /// read, kept or saved; a different one there is a library another program changed.
     @MainActor private var sceneStamps: [String: FileStamp?] = [:]
@@ -235,8 +254,9 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
             let node = parser.parse(storedValue)
 
             if parser.errors.hasErrors() {
-                // The file is read, its text kept out of the document: stamping stops the poll retrying.
-                setDiskStamp(stamp)
+                // The file is read, its text kept out of the document, and the version is asked about but
+                // not accepted: the poll waits for the next one and a save still asks.
+                setHandledStamp(stamp)
                 return
             }
 
@@ -325,6 +345,15 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         vc?.setSceneTree(sceneTree)
         self.fileURL = url
         stampScene()
+        loadMessage = sceneProblems()
+    }
+
+    /// What the tree of the scene cannot load, as go/app's sceneErr: the first non-warn diagnostics,
+    /// warnings left out; nil when the scene is whole.
+    @MainActor
+    private func sceneProblems() -> String? {
+        let reasons = sceneTree?.diagnostics.filter { !$0.warn }.prefix(5).map(\.message) ?? []
+        return reasons.isEmpty ? nil : reasons.joined(separator: "\n")
     }
 
     /// Mounts a library file as an element at the end of the document, as Go's Element > Add Library
@@ -611,8 +640,23 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
 
     /// Keeps the stamp of the file version just read or written; read and write may run off the main queue.
     nonisolated private func setDiskStamp(_ stamp: FileStamp?) {
-        let work = { MainActor.assumeIsolated { self.diskStamp = stamp } }
+        let work = { MainActor.assumeIsolated { self.knowVersion(stamp) } }
         if Thread.isMainThread { work() } else { DispatchQueue.main.sync(execute: work) }
+    }
+
+    /// Keeps the version of the file a read could not use, so the poll asks about it once; read may run
+    /// off the main queue. It stays unseen: a save asks before it overwrites that file.
+    nonisolated private func setHandledStamp(_ stamp: FileStamp?) {
+        let work = { MainActor.assumeIsolated { self.handledStamp = stamp } }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.sync(execute: work) }
+    }
+
+    /// The version on disk is the one the document knows again, so a conflict is over.
+    @MainActor
+    private func knowVersion(_ stamp: FileStamp?) {
+        diskStamp = stamp
+        handledStamp = nil
+        conflictOnDisk = false
     }
 
     /// Stamps every file of the tree: a load, an edit or a save makes the text of the mounted files
@@ -650,12 +694,23 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         }
     }
 
-    /// Whether the file on disk is not the version this document last read or wrote. A file that cannot
-    /// be stat-ed (an editor replacing it) is not a change, as go/app's Watcher.Poll.
+    /// Whether the file on disk is not the version this document last read or wrote. A version only asked
+    /// about does not count: a save still asks before it overwrites the file. A file that cannot be
+    /// stat-ed (an editor replacing it) is not a change, as go/app's Watcher.Poll.
     @MainActor
     func diskChanged() -> Bool {
+        if conflictOnDisk { return true }
         guard let url = fileURL, let known = diskStamp, let now = fileStamp(of: url) else { return false }
         return now != known
+    }
+
+    /// The version on disk the poll has not asked about yet; nil when it has, or when it is accepted.
+    @MainActor
+    private func unseenStamp() -> FileStamp? {
+        guard let url = fileURL, let known = handledStamp ?? diskStamp, let now = fileStamp(of: url) else {
+            return nil
+        }
+        return now == known ? nil : now
     }
 
     /// Whether a file the tree mounts changed on disk since the last read, edit or save. A stat error is
@@ -671,47 +726,141 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         return false
     }
 
-    /// Reads the whole scene again after one of its files changed, as go/app's sceneReload: the text of
-    /// the file on disk is loaded again and the document stops being edited.
+    /// Loads the scene again after a file it mounts changed, as go/app's sceneReload: the tree is read
+    /// with the text the document holds over its own file, so the main file on disk is not read here and
+    /// its version stays unseen. A scene that does not load keeps the tree it has and shows the reason.
     @MainActor
-    private func reloadScene(from url: URL) {
-        let stamp = fileStamp(of: url)
+    private func reloadScene() {
+        guard let text = sceneText, let root = sceneRoot, let main = sceneTree?.main?.pos.file else { return }
+        let loader = SceneLoader(root: root)
+        loader.overlay = [main: text]
+        let tree: Scene.Tree
         do {
-            var text: String
-            var notes: [String] = []
+            tree = try loader.loadAuto(main)
+        } catch {
+            loadMessage = "\(error)"
+            vc?.showBanner(loadMessage)
+            // The library version is seen, so the next poll reaches the main file's own change.
+            stampScene()
+            return
+        }
+        // The checked tree goes in as it is: a second load could see another library version.
+        keepScene(text, tree)
+        loadMessage = sceneProblems()
+        vc?.showBanner(loadMessage)
+        updateChangeCount(.changeCleared)
+        syncSceneEdited()
+    }
+
+    /// Why the file at url does not load as this document, as go/app's Load; nil when it reads. The
+    /// text is read and parsed before the document changes, so a broken version cannot drop the open one.
+    @MainActor
+    private func loadProblem(of url: URL) -> String? {
+        let text: String
+        do {
             if JSONCanvas.isCanvas(url.path) {
-                let converted = try JSONCanvas.canvasText(path: url.path, data: try Data(contentsOf: url))
-                text = converted.text
-                notes = converted.notes
+                text = try JSONCanvas.canvasText(path: url.path, data: try Data(contentsOf: url)).text
             } else {
                 text = try String(contentsOf: url, encoding: .utf8)
             }
-            readScene(url, text: text)
-            sceneCanvasNotes = notes
-            diskStamp = stamp
-            stampScene()
-            updateChangeCount(.changeCleared)
-            syncSceneEdited()
         } catch {
-            // The tree and the text already open stay; the next poll tries again.
+            return error.localizedDescription
+        }
+        let parser = TennParser()
+        _ = parser.parse(text)
+        if parser.errors.hasErrors() {
+            // go/app's errorText: the first errors as the parser reports them.
+            var lines: [String] = []
+            for (i, e) in parser.errors.errors.enumerated() {
+                if i == 5 {
+                    lines.append("...")
+                    break
+                }
+                lines.append("\(e.line):\(e.col): \(e.message)")
+            }
+            return lines.joined(separator: "\n")
+        }
+        if isClassicDiagram {
+            return nil
+        }
+        guard let root = sceneRoot, let main = sceneTree?.main?.pos.file else { return nil }
+        let loader = SceneLoader(root: root)
+        loader.overlay = [main: text]
+        do {
+            _ = try loader.loadAuto(main)
+        } catch {
+            return "\(error)"
+        }
+        return nil
+    }
+
+    /// Reads the file again, dropping the unsaved text: the reload paths have asked, or nothing was lost.
+    /// A version that does not load leaves the text, the undo and the conflict alone and shows its error,
+    /// as go/app's reload; its stamp is handled, so the poll waits for the next version.
+    @MainActor
+    private func reloadFile(_ url: URL) {
+        if let problem = loadProblem(of: url) {
+            loadMessage = problem
+            vc?.showBanner(problem)
+            handledStamp = fileStamp(of: url)
+            return
+        }
+        // shortcut: the file is read and loaded twice, once to check and once by revert, so a write
+        // between the two lands in read() unchallenged. Upgrade to one load that applies the checked
+        // tree when a reload has to be atomic.
+        do {
+            try revert(toContentsOf: url, ofType: fileType ?? "")
+            loadMessage = sceneProblems()
+            vc?.showBanner(loadMessage)
+            // go/app's reload starts a new session: an undo of dropped edits means nothing on this text.
+            undoManager?.removeAllActions()
+            vc?.updateWindowTitle()
+        } catch {
+            loadMessage = error.localizedDescription
+            vc?.showBanner(loadMessage)
+            handledStamp = fileStamp(of: url)
         }
     }
 
     /// Follows another program's changes: an unedited document reads the file again, a changed library
-    /// reloads the whole scene, an edited document keeps its text.
+    /// reloads the whole scene, an edited document is asked before its text is dropped.
     @MainActor
     func pollExternalChanges() {
-        guard let url = fileURL, !isDocumentEdited else { return }
-        if sceneTree != nil, mountedFileChanged() {
-            reloadScene(from: url)
+        guard let url = fileURL else { return }
+        if sceneTree != nil, mountedFileChanged(), !hasUnautosavedChanges {
+            reloadScene()
             return
         }
-        guard diskChanged() else { return }
-        do {
-            try revert(toContentsOf: url, ofType: fileType ?? "")
-        } catch {
-            // The text of the version already open stays; the next poll asks again.
+        guard let seen = unseenStamp() else { return }
+        let dirty = hasUnautosavedChanges
+        switch DiskQuestion.poll(edited: dirty, name: url.lastPathComponent) {
+        case .read:
+            reloadFile(url)
+        case .ask(let question):
+            if confirmDiskQuestion(question) {
+                reloadFile(url)
+            } else {
+                conflictOnDisk = true
+                handledStamp = seen
+            }
         }
+    }
+
+    /// File > Reload: reads the file again, asking first when it would drop edits, as go/app's reloadCommand.
+    @objc func reloadDocument(_ sender: Any?) {
+        guard let url = fileURL else { return }
+        if case .ask(let question) = DiskQuestion.command(edited: hasUnautosavedChanges),
+            !confirmDiskQuestion(question)
+        {
+            return
+        }
+        reloadFile(url)
+    }
+
+    /// File > Reload is for a document that has a file, as go/app's reloadCommand.
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(reloadDocument(_:)) { return fileURL != nil }
+        return super.validateUserInterfaceItem(item)
     }
 
     /// The text a stopped run keeps: the scene text, or the classic model written as .tenn.
@@ -827,6 +976,73 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         vc?.updateWindowTitle()
     }
 
+    /// A save over another program's version asks first, as go/app's save. An autosave that would
+    /// overwrite a version another program left writes nothing and reports a cancellation: a nil error
+    /// would mark the change as autosaved, and a close would then drop the edits unseen.
+    override func save(
+        to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
+        completionHandler: @escaping (Error?) -> Void
+    ) {
+        switch saveOperation {
+        case .autosaveInPlaceOperation, .autosaveElsewhereOperation, .autosaveAsOperation:
+            if overwriteApproved {
+                overwriteApproved = false
+            } else if diskChanged() {
+                return completionHandler(cancelledSave())
+            }
+        case .saveOperation:
+            if diskChanged(), !confirmDiskQuestion(DiskQuestion.overwrite(name: url.lastPathComponent)) {
+                return completionHandler(cancelledSave())
+            }
+        default:
+            break
+        }
+        super.save(to: url, ofType: typeName, for: saveOperation, completionHandler: completionHandler)
+    }
+
+    /// An autosave writes nothing over a version another program left, as go/app's autosaveNow, and
+    /// reports it as cancelled rather than saved. A close or a quit is a save of its own, so it asks the
+    /// save question and a refusal keeps the document.
+    override func autosave(
+        withImplicitCancellability implicitlyCancellable: Bool,
+        completionHandler: @escaping (Error?) -> Void
+    ) {
+        guard let url = fileURL, diskChanged() else {
+            return super.autosave(withImplicitCancellability: implicitlyCancellable, completionHandler: completionHandler)
+        }
+        if implicitlyCancellable { return completionHandler(cancelledSave()) }
+        guard confirmDiskQuestion(DiskQuestion.overwrite(name: url.lastPathComponent)) else {
+            return completionHandler(cancelledSave())
+        }
+        // The write that follows is the user's yes: it must not ask a second time. A failed write leaves
+        // `diskStamp` alone, so the next save asks again.
+        overwriteApproved = true
+        super.autosave(withImplicitCancellability: implicitlyCancellable) { error in
+            MainActor.assumeIsolated { self.overwriteApproved = false }
+            completionHandler(error)
+        }
+    }
+
+    /// A skipped write must not read as a finished one: NSChangeAutosaved would make
+    /// `hasUnautosavedChanges` false, and a close would proceed without the edits.
+    private func cancelledSave() -> NSError {
+        NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError)
+    }
+
+    /// Edits stay unsaved until the text matches what the last read or save wrote, however AppKit counts
+    /// the changes: an undo back to the saved text is clean, an autosave that wrote nothing is not.
+    override var hasUnautosavedChanges: Bool {
+        if let sceneText {
+            return sceneText != savedSceneText
+        }
+        // shortcut: the classic branch prints the whole model on every change; a revision kept by the
+        // store would answer it without the print.
+        if let store, let savedText {
+            return store.model.toTennStr() != savedText
+        }
+        return super.hasUnautosavedChanges
+    }
+
     override func write(to url: URL, ofType typeName: String) throws {
         // AppKit calls write() off the main queue when autosavesInPlace is true.
         let readStore: () -> ElementModelStore? = {
@@ -853,6 +1069,9 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         let finish: (String) -> Void = { name in
             let work = {
                 MainActor.assumeIsolated {
+                    // The file on disk is this text now: a reason the last read failed no longer holds.
+                    self.loadMessage = nil
+                    self.vc?.showBanner(nil)
                     self.updateChangeCount(.changeCleared)
                     self.vc?.updateWindowTitle()
                 }
@@ -944,6 +1163,56 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
             throw SceneEditError(message: why)
         }
         return (try JSONCanvas.marshal(converted.canvas), converted.notes, savedText)
+    }
+}
+
+/// A question the window asks before the file is read over the text of the document or the text is
+/// written over another program's version, with the wording of go/app's poll, save and reloadCommand.
+struct DiskQuestion: Equatable {
+    let title: String
+    let text: String
+
+    /// Asks it in a modal alert, Yes meaning do it; the window is not exercised by the tests.
+    @MainActor
+    static func ask(_ question: DiskQuestion) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = question.title
+        alert.informativeText = question.text
+        alert.addButton(withTitle: "Yes")
+        alert.addButton(withTitle: "No")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+}
+
+/// What the poll and File > Reload do with a version of the file that appeared on disk, as go/app's
+/// DecideReload: a clean document follows it, an edited one is asked before its text is dropped.
+enum DiskReload: Equatable {
+    case read
+    case ask(DiskQuestion)
+}
+
+extension DiskQuestion {
+    /// A save over another program's version, as go/app's save.
+    static func overwrite(name: String) -> DiskQuestion {
+        DiskQuestion(
+            title: "File changed on disk",
+            text: "\"\(name)\" was changed by another program. Overwrite it with your version?")
+    }
+
+    /// What the poll does with a version of the file that appeared: a clean document follows it, an
+    /// edited one is asked as go/app's poll.
+    static func poll(edited: Bool, name: String) -> DiskReload {
+        guard edited else { return .read }
+        return .ask(
+            DiskQuestion(
+                title: "File changed on disk",
+                text: "\"\(name)\" was changed by another program. Discard your unsaved changes and reload it?"))
+    }
+
+    /// What File > Reload does: the same choice, asked with the wording of go/app's reloadCommand.
+    static func command(edited: Bool) -> DiskReload {
+        guard edited else { return .read }
+        return .ask(DiskQuestion(title: "Reload", text: "Discard your unsaved changes and reload the file?"))
     }
 }
 
