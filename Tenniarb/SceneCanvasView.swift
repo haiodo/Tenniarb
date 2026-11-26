@@ -106,7 +106,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     /// Asks for the text of a new comment; nil shows the sheet over the window. A test answers instead.
     var commentPrompt: ((@escaping (String) -> Void) -> Void)?
 
-    /// A part of a component drawn in an instance: the use around it, and its path from the root of the
+    /// A part of a component drawn in an instance: the use around it and its path from the root of the
     /// instance. at is empty when the part cannot be named inside the instance.
     struct Part {
         let use: Scene.Node
@@ -121,6 +121,9 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     private var selectable = Set<ObjectIdentifier>()
     /// Where the parts among them are edited; a written item is not here.
     private var partOf: [ObjectIdentifier: Part] = [:]
+    /// The path a link or a comment names each selectable item by, as go/app's byPath: NodePath for a
+    /// written item, use/part for a part of an instance.
+    private var linkPathOf: [ObjectIdentifier: String] = [:]
     /// The index path of every selectable item from the root's children.
     private var pathOf: [ObjectIdentifier: [Int]] = [:]
 
@@ -435,9 +438,11 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
         selectLink(link)
     }
 
-    /// The element at the path the outline chose; nil when it is gone, and the first element is shown.
+    /// The element at the path the outline chose; an empty path is the file root. nil when it is gone,
+    /// and the first element is shown.
     private func shownElement(_ tree: Scene.Tree) -> Scene.Node? {
-        guard let path = elementPath, !path.isEmpty else { return nil }
+        guard let path = elementPath else { return nil }
+        if path.isEmpty { return tree.main }
         var nodes = tree.main?.elems ?? []
         var node: Scene.Node?
         for i in path {
@@ -533,6 +538,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     private func forgetSelection() {
         selectable = []
         partOf = [:]
+        linkPathOf = [:]
         pathOf = [:]
     }
 
@@ -559,6 +565,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
             if seen.insert(ObjectIdentifier(src)).inserted {
                 selectable.insert(ObjectIdentifier(k))
                 pathOf[ObjectIdentifier(k)] = path
+                linkPathOf[ObjectIdentifier(k)] = segs.joined(separator: ".")
             }
             return
         }
@@ -584,6 +591,8 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
         selectable.insert(ObjectIdentifier(k))
         partOf[ObjectIdentifier(k)] = Part(
             use: use, at: addressable ? plain.reversed().joined(separator: ".") : "")
+        linkPathOf[ObjectIdentifier(k)] =
+            base.joined(separator: ".") + "/" + segs.reversed().joined(separator: ".")
         pathOf[ObjectIdentifier(k)] = path
     }
 
@@ -699,6 +708,29 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
         needsDisplay = true
         onSelectionChange?()
         if hadLink { onLinkSelectionCleared?() }
+    }
+
+    /// Selects the drawn node a link or a comment names: NodePath, or use/part for a part of an instance,
+    /// as go/app's showSelection. false when the element has no such node; the selection is cleared then.
+    @discardableResult
+    func selectNode(_ path: String) -> Bool {
+        guard let root = placed else { return false }
+        var found: [Int]?
+        func walk(_ pl: Scene.Placed, _ index: [Int]) {
+            if found != nil { return }
+            if linkPathOf[ObjectIdentifier(pl)] == path {
+                found = index
+                return
+            }
+            for (i, k) in pl.kids.enumerated() { walk(k, index + [i]) }
+        }
+        walk(root, [])
+        guard let found else {
+            select(nil)
+            return false
+        }
+        select(found)
+        return true
     }
 
     @objc func delete(_ sender: NSObject?) {
@@ -1067,10 +1099,13 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     /// The place of the selection a link names: the shown element and the selected node, as go/app's
     /// copyLink; the node is empty when nothing is selected.
     var linkPlace: (element: [String], node: String) {
-        (
-            screenNode.map { CommentPaths.elementPath(of: $0) } ?? [],
-            selectedNode.map { CommentPaths.nodePath(of: $0, from: screenNode) } ?? ""
-        )
+        (screenNode.map { CommentPaths.elementPath(of: $0) } ?? [], linkNode)
+    }
+
+    /// The selection as a link names it, as go/app's linkNode: NodePath, or use/part for a part.
+    private var linkNode: String {
+        if let pl = placed(at: selection), let path = linkPathOf[ObjectIdentifier(pl)] { return path }
+        return selectedNode.map { CommentPaths.nodePath(of: $0, from: screenNode) } ?? ""
     }
 
     /// The remotes of the clones a copy asks for: git runs once per root, as an open asks via LinkOpen.
@@ -1125,19 +1160,34 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
         return menu
     }
 
-    /// The anchor of a click at p, as Go's AnchorAt: the written item under it and the point from its box,
-    /// or the element origin when the click lands on nothing written.
+    /// The anchor of a click at p, as Go's AnchorAt: the item under it and the point from its box, or the
+    /// element origin when the click lands on nothing a link or a comment can name.
     func anchor(at p: Scene.Point) -> Comments.Anchor {
         let element = screenNode.map { CommentPaths.elementPath(of: $0) } ?? []
-        guard let hit = hitItem(p), let pl = placed(at: hit), let src = pl.src else {
+        guard let hit = hitItem(p), let pl = placed(at: hit) else {
             return Comments.Anchor(element: element, node: "", point: Comments.Point(x: p.x, y: p.y))
         }
-        let node = CommentPaths.nodePath(of: src, from: screenNode)
+        let node = linkPathOf[ObjectIdentifier(pl)] ?? ""
         guard !node.isEmpty else {
             return Comments.Anchor(element: element, node: "", point: Comments.Point(x: p.x, y: p.y))
         }
         return Comments.Anchor(
             element: element, node: node, point: Comments.Point(x: p.x - pl.x, y: p.y - pl.y))
+    }
+
+    /// The boxes of the selectable nodes of the shown element by the path a comment anchors with, as
+    /// go/app's byPath: a written node by NodePath, a part of an instance by use/part.
+    func commentBoxes() -> [String: CGRect] {
+        var boxes: [String: CGRect] = [:]
+        guard let root = placed else { return boxes }
+        func walk(_ pl: Scene.Placed) {
+            if let path = linkPathOf[ObjectIdentifier(pl)], boxes[path] == nil {
+                boxes[path] = CGRect(x: pl.x, y: pl.y, width: pl.w, height: pl.h)
+            }
+            for k in pl.kids { walk(k) }
+        }
+        walk(root)
+        return boxes
     }
 
     /// Writes a comment at a point of the screen through the window controller's callback.

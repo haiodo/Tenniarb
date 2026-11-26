@@ -276,6 +276,39 @@ final class CommentsUITests: SceneDocumentTestCase {
         XCTAssertEqual(try XCTUnwrap(empty.point).y, 300, accuracy: 1e-6)
     }
 
+    /// A click on a part of an instance anchors to the use and the path inside it, as go/app's pathOf;
+    /// the pin finds its box there, on the copy that was clicked.
+    func testCanvasAnchorsAPartOfAnInstanceToItsUse() throws {
+        let canvas = try canvas(
+            """
+            element "Screen" {
+                use tpl.Card as one
+                use tpl.Card as two
+            }
+            element tpl {
+                item Card {
+                    pos 0 0; width 80; height 40; color #ffffff
+                    item Title { pos 10 10; width 30; height 20; color #ffffff }
+                }
+            }
+            """)
+        XCTAssertEqual(canvas.placed?.kids.count, 2)
+        let title = try XCTUnwrap(canvas.placed?.kids.last?.kids.first)
+
+        let anchor = canvas.anchor(at: Scene.Point(x: title.x + 3, y: title.y + 4))
+        XCTAssertEqual(anchor.element, ["Screen"])
+        XCTAssertEqual(anchor.node, "two/Title")
+        XCTAssertEqual(anchor.point, Comments.Point(x: 3, y: 4))
+
+        let comments = CommentsController(key: "path:/a.tenn", configDir: try configDir())
+        let added = try comments.addComment(text: "part", anchor: anchor, now: t0)
+        let boxes = canvas.commentBoxes()
+        let pins = comments.pins(element: ["Screen"], box: { boxes[$0] }, origin: .zero)
+        XCTAssertEqual(pins.map(\.id), [added.id])
+        XCTAssertFalse(pins[0].detached)
+        XCTAssertEqual(pins[0].point, CGPoint(x: title.x + 3, y: title.y + 4))
+    }
+
     func testCanvasPinHitTestAndCallback() throws {
         let canvas = try canvas(
             """
@@ -609,15 +642,14 @@ final class CommentsUITests: SceneDocumentTestCase {
         let canvas = try canvas(document)
         let tree = try XCTUnwrap(document.sceneTree)
         let second = try XCTUnwrap(tree.main?.elems.last)
-        let b = try XCTUnwrap(CommentPaths.node(at: "B", from: second))
         XCTAssertEqual(CommentPaths.elementPath(of: second), ["Second"])
 
         let place = try XCTUnwrap(LinkOpen.target(in: document, element: ["Second"], node: "B"))
         XCTAssertEqual(place.elementPath, [1], "the element names the second row of the file")
-        XCTAssertEqual(place.nodeOffset, b.range.start)
+        XCTAssertEqual(place.nodePath, "B")
 
         canvas.showElement([1])
-        canvas.selectSource(at: b.range.start)
+        XCTAssertTrue(canvas.selectNode(try XCTUnwrap(place.nodePath)))
         XCTAssertEqual(canvas.screenNode?.name, "Second", "the jump shows the element of the comment")
         XCTAssertEqual(canvas.selection, [0], "the node of the comment is selected")
     }

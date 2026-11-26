@@ -25,8 +25,9 @@ struct LinkTarget {
     var element: Element?
     /// The item of a classic document the link names.
     var item: DiagramItem?
-    /// The byte offset of the node in the scene file; nil when the link names no node or the node is gone.
-    var nodeOffset: Int?
+    /// The node of a scene the link names, as a link writes it: NodePath, or use/part into an instance.
+    /// nil when the link names none or the anchor is gone; the canvas checks the part.
+    var nodePath: String?
 }
 
 /// Finding the file of a link and the place in a document: go/app's linkFile and gotoLink.
@@ -87,8 +88,13 @@ enum LinkOpen {
             nodes = hit.elems
         }
         guard let current else { return nil }
-        if node.isEmpty { return LinkTarget(elementPath: path) }
-        return LinkTarget(elementPath: path, nodeOffset: CommentPaths.node(at: node, from: current)?.range.start)
+        guard !node.isEmpty else { return LinkTarget(elementPath: path) }
+        // The first "/" ends the anchor: the rest names a part of the instance it draws.
+        let anchor = node.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)[0]
+        guard CommentPaths.node(at: String(anchor), from: current) != nil else {
+            return LinkTarget(elementPath: path)
+        }
+        return LinkTarget(elementPath: path, nodePath: node)
     }
 
     /// The element a path segment names among siblings: its name or key, "#n" for the n-th repeat.

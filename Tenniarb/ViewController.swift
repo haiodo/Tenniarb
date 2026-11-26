@@ -867,9 +867,10 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             editorViewController?.showSceneElement(path)
             reloadSceneItems()
             guard !node.isEmpty else { return }
-            if let offset = target.nodeOffset {
-                editorViewController?.sceneCanvas?.canvas.setMessage(nil)
-                editorViewController?.sceneCanvas?.canvas.selectSource(at: offset)
+            let canvas = editorViewController?.sceneCanvas?.canvas
+            canvas?.setMessage(nil)
+            if canvas?.selectNode(node) == true {
+                canvas?.revealSelection()
             } else {
                 linkMessage("No node \(node) in the element \(element.joined(separator: ".")).")
             }
@@ -1899,8 +1900,8 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             canvas.setCommentPins([])
             return
         }
-        let boxes = commentBoxes(of: canvas, element: element)
         let names = CommentPaths.elementPath(of: element)
+        let boxes = canvas.commentBoxes()
         canvas.setCommentPins(
             comments.pins(element: names, box: { boxes[$0] }, origin: .zero, showResolved: comments.showResolved))
     }
@@ -1946,13 +1947,13 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             showCommentThread(id)
             return
         }
-        guard let offset = place.nodeOffset else {
+        let canvas = editorViewController?.sceneCanvas?.canvas
+        canvas?.setMessage(nil)
+        if canvas?.selectNode(target.node) == true {
+            canvas?.revealSelection()
+        } else {
             linkMessage("No node \(target.node) in the element \(target.element.joined(separator: ".")).")
-            showCommentThread(id)
-            return
         }
-        editorViewController?.sceneCanvas?.canvas.setMessage(nil)
-        editorViewController?.sceneCanvas?.canvas.selectSource(at: offset)
         showCommentThread(id)
     }
 
@@ -1960,24 +1961,6 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     @objc func toggleShowResolvedComments(_ sender: Any?) {
         guard let comments = commentsForDocument() else { return }
         comments.setShowResolved(!comments.showResolved)
-    }
-
-    /// The boxes of the drawn nodes written in the element, by the node path a comment anchors with. A part
-    /// of an instance is not written there and has no path, so it places no pin.
-    private func commentBoxes(of canvas: SceneCanvasView, element: Scene.Node) -> [String: CGRect] {
-        var boxes: [String: CGRect] = [:]
-        guard let root = canvas.placed else { return boxes }
-        func walk(_ pl: Scene.Placed) {
-            if let src = pl.src, src !== element {
-                let path = CommentPaths.nodePath(of: src, from: element)
-                if !path.isEmpty, boxes[path] == nil {
-                    boxes[path] = CGRect(x: pl.x, y: pl.y, width: pl.w, height: pl.h)
-                }
-            }
-            for k in pl.kids { walk(k) }
-        }
-        walk(root)
-        return boxes
     }
 
     private func showCommentThread(_ id: String) {
