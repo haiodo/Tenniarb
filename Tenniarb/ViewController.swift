@@ -845,8 +845,8 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                 self.refreshCommentPins()
                 if sceneTree != nil, let path = document?.sceneElementPath(of: el) {
                     editorViewController?.showSceneElement(path)
-                    reloadSceneItems()
                 }
+                reloadSceneItems()
 
                 self.updateTextProperties()
                 self.navigationSync()
@@ -884,6 +884,90 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         } else {
             linkMessage("No node \(node) in the element \(element.joined(separator: ".")).")
         }
+    }
+
+    /// Go to Component of a use row: shows the place the definition is written and selects it, as
+    /// go/app's goToComponentNode. A root item has no element path: the element that mounts its file
+    /// draws it, so this window shows that element; a place this document does not show is reported.
+    @MainActor
+    func goToComponent(_ target: SceneComponentTarget) {
+        guard let document, let tree = document.sceneTree else { return }
+        if target.element.isEmpty {
+            let file = tree.file(target.file)
+            if let file, let node = CommentPaths.node(at: target.node, from: file),
+                let path = sceneMountPath(of: file, in: tree)
+            {
+                editorViewController?.showSceneElement(path)
+                reloadSceneItems()
+                selectSceneSource(node)
+                return
+            }
+            if target.file == tree.main?.pos.file {
+                linkMessage(
+                    "The component is at the root of \(target.file), which no screen of this document shows.")
+                return
+            }
+        }
+        if target.file == tree.main?.pos.file {
+            showLink(element: target.element, node: target.node)
+            editorViewController?.sceneCanvas?.canvas.revealSelection()
+            return
+        }
+        let url = tree.root.appendingPathComponent(target.file)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            linkMessage("The component is written in \(target.file), which this document does not mount.")
+            return
+        }
+        NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { [weak self] opened, _, error in
+            MainActor.assumeIsolated {
+                guard let opened = opened as? Document else {
+                    self?.linkMessage(
+                        "Could not open \(target.file): \(error?.localizedDescription ?? "not a document").")
+                    return
+                }
+                opened.showWindows()
+                opened.vc?.showLink(element: target.element, node: target.node)
+                opened.vc?.editorViewController?.sceneCanvas?.canvas.revealSelection()
+            }
+        }
+    }
+
+    /// The element of this document that mounts a file, as go/app's showMount: its path from the root;
+    /// nil when no element mounts the file.
+    private func sceneMountPath(of file: Scene.Node, in tree: Scene.Tree) -> [Int]? {
+        var found: [Int]?
+        func walk(_ nodes: [Scene.Node], _ path: [Int]) {
+            for (i, n) in nodes.enumerated() {
+                if found != nil { return }
+                if n.mount === file {
+                    found = path + [i]
+                    return
+                }
+                walk(n.elems, path + [i])
+            }
+        }
+        walk(tree.main?.elems ?? [], [])
+        return found
+    }
+
+    /// Selects the drawn node a definition expands to, as go/app's selectComponent: by identity, since
+    /// two files can hold a node at the same offset.
+    private func selectSceneSource(_ node: Scene.Node) {
+        guard let canvas = editorViewController?.sceneCanvas?.canvas, let root = canvas.placed else { return }
+        var found: [Int]?
+        func walk(_ pl: Scene.Placed, _ path: [Int]) {
+            if found != nil { return }
+            for (i, k) in pl.kids.enumerated() {
+                if k.src === node {
+                    found = path + [i]
+                    return
+                }
+                walk(k, path + [i])
+            }
+        }
+        walk(root, [])
+        canvas.select(found)
+        if found != nil { canvas.revealSelection() }
     }
 
     /// Says what a link could not show or copy; a classic window has no banner, so it asks.
@@ -1601,6 +1685,20 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         navigationSync()
     }
 
+    /// Renames a classic item from the Items pane, as Go's Return on an item row: one model edit with
+    /// its undo step.
+    func renameClassicItem(_ item: DiagramItem) {
+        guard item.parent != nil,
+            let name = askName(item.name)?.trimmingCharacters(in: .whitespacesAndNewlines),
+            name != item.name
+        else { return }
+        guard !name.isEmpty else {
+            renameMessage("The name cannot be empty.")
+            return
+        }
+        elementStore?.updateName(item: item, name, undoManager: undoManager, refresh: {})
+    }
+
     /// Says why a rename was refused; a classic window has no banner over a canvas.
     private func renameMessage(_ text: String) {
         let alert = NSAlert()
@@ -2031,6 +2129,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         updateTextProperties()
         refreshCommentPins()
         outlineSidebarController?.setSelectedElement(element)
+        reloadSceneItems()
         let row = worldTree.row(forItem: element)
         if row >= 0 {
             worldTree.selectRowIndexes(IndexSet([row]), byExtendingSelection: false)
@@ -2149,6 +2248,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             self.updateTextProperties()
             self.navigationSync()
             self.refreshCommentPins()
+            self.outlineSidebarController?.syncItems()
         })
 
         scene.setActiveElement(elementStore.model)
@@ -2177,6 +2277,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     func notifyChanges(_ evt: ModelEvent) {
         if document?.sceneTree == nil {
             inspectorController?.refresh()
+            if isViewLoaded, evt.kind != .Replace { reloadSceneItems() }
             // A scene rewrites its text through setSceneTree; a classic edit refreshes the report here,
             // or the next revert works from a report that has moved on.
             if compareController?.isOn == true {

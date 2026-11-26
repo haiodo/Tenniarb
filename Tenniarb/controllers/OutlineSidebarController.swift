@@ -190,15 +190,22 @@ class OutlineSidebarController: NSObject {
         itemsOutlineView.dataSource = self.itemsDelegate
         itemsOutlineView.target = self.itemsDelegate
         itemsOutlineView.doubleAction = #selector(SceneItemsDelegate.activateRow(_:))
-        (itemsOutlineView as? SceneItemsOutlineView)?.onReturn = { [weak itemsDelegate] in
-            itemsDelegate?.activateSelected()
+        if let items = itemsOutlineView as? SceneItemsOutlineView {
+            items.onReturn = { [weak itemsDelegate] in itemsDelegate?.activateSelected() }
+            items.onMenu = { [weak itemsDelegate] row in itemsDelegate?.menu(forRowAt: row) }
         }
         itemsOutlineView.setDraggingSourceOperationMask(.copy, forLocal: true)
     }
 
-    /// Lists the items of the scene on the canvas; nil clears the pane.
+    /// Lists the items of the scene on the canvas, or of the classic element the window shows when the
+    /// canvas is nil.
     func showItems(_ canvas: SceneCanvasView?) {
         itemsDelegate?.show(canvas)
+    }
+
+    /// Selects the row of the canvas selection, as go/app's syncItems; the rows are read as they are.
+    func syncItems() {
+        itemsDelegate?.syncItems()
     }
 
     /// The rows the Items pane shows now; read by tests.
@@ -326,8 +333,61 @@ class OutlineSidebarController: NSObject {
     }
 }
 
+/// One command of the Items context menu, as go/app's editor.Entry: what it says, whether the row it
+/// was built for allows it, and what it runs.
+struct SceneItemsMenuEntry {
+    let title: String
+    var enabled = true
+    var separator = false
+    var submenu: [SceneItemsMenuEntry] = []
+    var run: @MainActor () -> Void = {}
+
+    static let division = SceneItemsMenuEntry(title: "", separator: true)
+
+    init(
+        title: String, enabled: Bool = true, separator: Bool = false,
+        submenu: [SceneItemsMenuEntry] = [], run: @escaping @MainActor () -> Void = {}
+    ) {
+        self.title = title
+        self.enabled = enabled
+        self.separator = separator
+        self.submenu = submenu
+        self.run = run
+    }
+}
+
+/// Where a use is defined: the file of the scene tree and the place in it, for Go to Component.
+struct SceneComponentTarget: Equatable {
+    let file: String
+    let element: [String]
+    let node: String
+}
+
+/// The place a use names, as go/app's goToComponentNode: the file that writes the definition and the
+/// element and node in it; nil for a path that does not resolve. A root item has no element above it:
+/// its path is from the file root, and the element that mounts the file draws it.
+func sceneComponentTarget(of use: Scene.Node, in tree: Scene.Tree) -> SceneComponentTarget? {
+    guard use.kind == .use, let parent = use.parent, let definition = try? tree.resolve(parent, use.path)
+    else { return nil }
+    var holder = definition
+    while holder.kind != .element, holder.kind != .file, let up = holder.parent {
+        holder = up
+    }
+    let element = holder.kind == .element ? holder : nil
+    let from = element ?? tree.file(definition.pos.file)
+    guard let from else { return nil }
+    if definition.kind == .element || (definition.kind == .file && definition === from) {
+        return SceneComponentTarget(
+            file: definition.pos.file, element: element.map { CommentPaths.elementPath(of: $0) } ?? [], node: "")
+    }
+    return SceneComponentTarget(
+        file: definition.pos.file, element: element.map { CommentPaths.elementPath(of: $0) } ?? [],
+        node: CommentPaths.nodePath(of: definition, from: from))
+}
+
 /// The rows of the Items pane: the drawn items of the scene on the canvas, one row per item and the parts
-/// of an instance under it, or the components a use can insert, grouped by the branch they are defined in.
+/// of an instance under it, the items of a classic element, or the components a use can insert, grouped
+/// by the branch they are defined in.
 @MainActor
 final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     /// What a row is: a drawn item, a heading of the browser, a component to insert, or the hint of an
@@ -336,7 +396,8 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
         case item, group, component, hint
     }
 
-    /// One row: a drawn item and the rows under it, or a component to insert and the use path it writes.
+    /// One row: a drawn item and the rows under it, an item of a classic diagram, or a component to
+    /// insert and the use path it writes.
     final class Row {
         let label: String
         let kind: Kind
@@ -344,6 +405,7 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
         let path: [Int]
         /// The use path of a component row: what a double click inserts and a drag carries.
         let usePath: String
+        var item: DiagramItem?
         var link: Scene.Node?
         var kids: [Row] = []
 
@@ -367,6 +429,12 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
     private weak var canvas: SceneCanvasView?
     private var previews: [String: NSImage] = [:]
     private var previewMisses = Set<String>()
+    /// What the current rows show, as go/app's rowsSig.
+    private var signature = ""
+    /// The tree the rows and the pictures were read from: another tree is another picture.
+    private weak var tree: Scene.Tree?
+    /// Whether the pane is selecting rows itself: that selection does not act on the canvas.
+    private var syncing = false
 
     init(_ viewController: ViewController, sidebar: OutlineSidebarController) {
         self.viewController = viewController
@@ -374,8 +442,17 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
         super.init()
     }
 
-    /// Lists the items of the scene on the canvas; nil clears the pane.
+    /// Lists the items of the scene on the canvas, or of the classic element the window shows when the
+    /// canvas is nil.
     func show(_ canvas: SceneCanvasView?) {
+        // go/app keys its previews by the document version: another tree is another picture.
+        if self.canvas !== canvas || tree !== canvas?.shownTree {
+            previews.removeAll()
+            previewMisses.removeAll()
+        }
+        // Another canvas shows other rows; the same canvas with another tree keeps them, as rowsSig.
+        if self.canvas !== canvas { signature = "" }
+        tree = canvas?.shownTree
         self.canvas = canvas
         refresh()
     }
@@ -385,35 +462,31 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
         components = on
         // The rows of the other mode are no rows of this one; the index would point at an unrelated item.
         sidebar?.itemsOutlineView?.deselectAll(nil)
+        signature = ""
         refresh()
     }
 
-    /// Rebuilds the rows and reloads the list, keeping the component the pane had selected when it is
-    /// still offered.
+    /// Rebuilds the rows when the pane shows something else, as go/app's rowsSig: a draw that only moves
+    /// an item keeps the rows, their selection and their scroll.
     func refresh() {
-        let outline = sidebar?.itemsOutlineView
         let keep = selectedComponentUsePath
+        let next = builtRows()
+        let sig = Self.signature(next)
+        if sig == signature {
+            Self.rebindLinks(rows, to: next)
+            syncItems()
+            return
+        }
+        signature = sig
         previews.removeAll()
         previewMisses.removeAll()
-        rows = builtRows()
+        rows = next
+        let outline = sidebar?.itemsOutlineView
         outline?.reloadData()
         outline?.expandItem(nil, expandChildren: false)
         guard let outline else { return }
         if !components {
-            func find(_ rows: [Row], _ node: Scene.Node) -> [Row]? {
-                for row in rows {
-                    if row.link === node { return [row] }
-                    if let found = find(row.kids, node) { return [row] + found }
-                }
-                return nil
-            }
-            if let selected = canvas?.selectedNode, selected.kind == .link,
-                let chain = find(rows, selected), let row = chain.last
-            {
-                for parent in chain.dropLast() { outline.expandItem(parent) }
-                let index = outline.row(forItem: row)
-                if index >= 0 { outline.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false) }
-            }
+            syncItems()
             return
         }
         let picked =
@@ -427,6 +500,76 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
         }
     }
 
+    /// Points the kept link rows at the tree the canvas reads now: an edit makes new nodes, and Copy
+    /// Link or a click on the row must name the tree the window shows.
+    private static func rebindLinks(_ rows: [Row], to next: [Row]) {
+        for (row, fresh) in zip(rows, next) {
+            row.link = fresh.link
+            rebindLinks(row.kids, to: fresh.kids)
+        }
+    }
+
+    /// What the rows show, as go/app's rowsSig: a text edit of a classic document makes new items with
+    /// the same names, so the item itself is part of it; a link is named by the ends in its label, since
+    /// every scene edit makes new nodes.
+    private static func signature(_ rows: [Row]) -> String {
+        var text = ""
+        func walk(_ rows: [Row]) {
+            for row in rows {
+                text += row.label
+                text += "\u{1F}"
+                text += row.kind.rawValue
+                text += "\u{1F}"
+                text += row.path.map(String.init).joined(separator: ".")
+                text += "\u{1F}"
+                text += row.usePath
+                if let item = row.item {
+                    text += "\u{1F}"
+                    text += String(describing: ObjectIdentifier(item))
+                }
+                text += "\u{1E}"
+                walk(row.kids)
+            }
+        }
+        walk(rows)
+        return text
+    }
+
+    /// Selects the row of the canvas selection, as go/app's syncItems: a scene link's chain, or the one
+    /// classic item; another count clears the pane. The selection it makes does not act on the canvas.
+    func syncItems() {
+        guard !components, let outline = sidebar?.itemsOutlineView else { return }
+        syncing = true
+        defer { syncing = false }
+        if canvas != nil {
+            guard let selected = canvas?.selectedNode, selected.kind == .link else { return }
+            func find(_ rows: [Row], _ node: Scene.Node) -> [Row]? {
+                for row in rows {
+                    if row.link === node { return [row] }
+                    if let found = find(row.kids, node) { return [row] + found }
+                }
+                return nil
+            }
+            if let chain = find(rows, selected), let row = chain.last {
+                for parent in chain.dropLast() { outline.expandItem(parent) }
+                let index = outline.row(forItem: row)
+                if index >= 0, outline.selectedRow != index {
+                    outline.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+                }
+            }
+            return
+        }
+        let items = viewController?.activeItems ?? []
+        guard items.count == 1, let row = rows.first(where: { $0.item === items[0] }) else {
+            if outline.selectedRow >= 0 { outline.deselectAll(nil) }
+            return
+        }
+        let index = outline.row(forItem: row)
+        if index >= 0, outline.selectedRow != index {
+            outline.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+        }
+    }
+
     /// The use path of the selected component, nil for another row or none.
     var selectedComponentUsePath: String? {
         guard let outline = sidebar?.itemsOutlineView, outline.selectedRow >= 0,
@@ -436,7 +579,34 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
     }
 
     private func builtRows() -> [Row] {
-        components ? componentRows() : Self.itemRows(canvas, nil)
+        if components { return componentRows() }
+        if let canvas { return Self.itemRows(canvas, nil) }
+        return classicRows()
+    }
+
+    /// The items of the classic element the window shows, then its links, as go/app's DiagramRows.
+    private func classicRows() -> [Row] {
+        guard viewController?.document?.sceneTree == nil, let element = viewController?.selectedElement else { return [] }
+        var items: [Row] = []
+        var links: [Row] = []
+        for item in element.items {
+            let row = Row(label: Self.classicLabel(item), kind: .item)
+            row.item = item
+            if item.kind == .Link {
+                links.append(row)
+            } else {
+                items.append(row)
+            }
+        }
+        return items + links
+    }
+
+    /// The name of a classic row: the item name, or the ends of a link; go/app's DiagramRows.
+    private static func classicLabel(_ item: DiagramItem) -> String {
+        if let link = item as? LinkItem {
+            return "\(link.source?.name ?? "?") -> \(link.target?.name ?? "?")"
+        }
+        return item.name.isEmpty ? "(no name)" : item.name
     }
 
     private static func itemRows(_ canvas: SceneCanvasView?, _ path: [Int]?) -> [Row] {
@@ -513,11 +683,217 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
         activate(row)
     }
 
-    /// A component row inserts its use where Insert Component… would; a heading, a hint and a drawn item
-    /// do nothing.
+    /// A component row inserts its use where Insert Component… would; a classic item starts its rename;
+    /// a heading, a hint, a link and a drawn scene item do nothing.
     func activate(_ row: Row) {
-        guard row.component else { return }
-        viewController?.insertComponentRow(path: row.usePath, name: row.label)
+        if row.component {
+            viewController?.insertComponentRow(path: row.usePath, name: row.label)
+            return
+        }
+        if let item = row.item, item.kind != .Link {
+            viewController?.renameClassicItem(item)
+        }
+    }
+
+    // MARK: - Context menu
+
+    /// The menu of the row under the pointer, as go/app's itemsEntries; nil for no row or no command.
+    func menu(forRowAt index: Int) -> NSMenu? {
+        guard index >= 0, let outline = sidebar?.itemsOutlineView,
+            let row = outline.item(atRow: index) as? Row
+        else { return nil }
+        let entries = menuEntries(for: row)
+        guard entries.contains(where: { !$0.separator }) else { return nil }
+        menuActions = []
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        add(entries, to: menu)
+        return menu
+    }
+
+    /// The commands of a row and whether it allows each of them, as go/app's rowEntries/itemsEntries.
+    func menuEntries(for row: Row) -> [SceneItemsMenuEntry] {
+        if row.component {
+            return [
+                SceneItemsMenuEntry(title: "Insert") { [weak self] in
+                    self?.apply(row)
+                    self?.activate(row)
+                }
+            ]
+        }
+        guard row.kind == .item else { return [] }
+        if row.item != nil { return classicEntries(for: row) }
+        if row.link != nil { return [copyLinkEntry(for: row)] }
+        return sceneEntries(for: row)
+    }
+
+    /// The definition a use row names, for Go to Component; nil for another row or a path that is gone.
+    func componentTarget(for row: Row) -> SceneComponentTarget? {
+        guard let tree = viewController?.document?.sceneTree, let canvas,
+            canvas.part(at: row.path) == nil, let node = canvas.placed(at: row.path)?.src
+        else { return nil }
+        return sceneComponentTarget(of: node, in: tree)
+    }
+
+    private func classicEntries(for row: Row) -> [SceneItemsMenuEntry] {
+        guard viewController?.document != nil, viewController?.document?.sceneTree == nil else { return [] }
+        return [
+            classicEntry("Duplicate", row) { _, scene in scene.duplicateItem() },
+            classicEntry("Delete", row) { _, scene in scene.removeItem() },
+            .division,
+            classicEntry("Copy Link", row) { _, scene in scene.copyLink(NSMenuItem()) },
+        ]
+    }
+
+    private func classicEntry(
+        _ title: String, _ row: Row, _ action: @escaping @MainActor (ViewController, SceneDrawView) -> Void
+    ) -> SceneItemsMenuEntry {
+        SceneItemsMenuEntry(title: title) { [weak self] in
+            guard let self, let viewController = self.viewController, let scene = viewController.scene
+            else { return }
+            self.apply(row)
+            action(viewController, scene)
+        }
+    }
+
+    private func copyLinkEntry(for row: Row) -> SceneItemsMenuEntry {
+        SceneItemsMenuEntry(title: "Copy Link") { [weak self] in
+            guard let self else { return }
+            self.apply(row)
+            let place = self.canvas?.linkPlace
+            SceneCanvasView.copyLink(
+                document: self.viewController?.document, element: place?.element ?? [],
+                node: place?.node ?? ""
+            ) { [weak canvas = self.canvas] in canvas?.setMessage($0) }
+        }
+    }
+
+    private func sceneEntries(for row: Row) -> [SceneItemsMenuEntry] {
+        guard let canvas, let tree = viewController?.document?.sceneTree,
+            let placed = canvas.placed(at: row.path), let node = placed.src
+        else { return [] }
+        let part = canvas.part(at: row.path) != nil
+        let own = node.pos.file == tree.main?.pos.file
+        let editable = canvas.written(placed) && own && node.parent != nil
+        let text = editable ? tree.source(node.pos.file) : nil
+
+        var groups: [[SceneItemsMenuEntry]] = []
+        if node.kind == .use {
+            let target = part ? nil : sceneComponentTarget(of: node, in: tree)
+            groups.append([
+                SceneItemsMenuEntry(title: "Go to Component", enabled: target != nil) { [weak self] in
+                    guard let self, let target else { return }
+                    self.apply(row)
+                    self.viewController?.goToComponent(target)
+                }
+            ])
+        }
+        if canvas.screenNode?.mount != nil {
+            // Go's insertFromMount leaves the mount and writes the use into the document element; a
+            // command here would write into the mounted file, which applySceneEdits refuses.
+            groups.append([SceneItemsMenuEntry(title: "Insert Component", enabled: false)])
+        }
+        if editable, let text {
+            let up = moveNodeEdit(text, node, -1) != nil
+            let down = moveNodeEdit(text, node, 1) != nil
+            let previous = moveNodeIntoEdit(text, node, -1) != nil
+            let next = moveNodeIntoEdit(text, node, 1) != nil
+            groups.append([
+                SceneItemsMenuEntry(
+                    title: "Move", enabled: up || down || previous || next,
+                    submenu: [
+                        command("Up", row, enabled: up) { $0.moveSceneNodeUp(nil) },
+                        command("Down", row, enabled: down) { $0.moveSceneNodeDown(nil) },
+                        .division,
+                        command("Into Previous", row, enabled: previous) { $0.moveSceneNodeIntoPrevious(nil) },
+                        command("Into Next", row, enabled: next) { $0.moveSceneNodeIntoNext(nil) },
+                    ])
+            ])
+        }
+        groups.append([
+            SceneItemsMenuEntry(title: "Zoom to Item", enabled: placed.w > 0 && placed.h > 0) { [weak self] in
+                self?.apply(row)
+                self?.viewController?.zoomToSelectionAction(nil)
+            }
+        ])
+        groups.append([
+            SceneItemsMenuEntry(title: "Delete", enabled: editable) { [weak self] in
+                self?.apply(row)
+                self?.canvas?.delete(nil)
+            }
+        ])
+        groups.append([copyLinkEntry(for: row)])
+        return withSeparators(groups)
+    }
+
+    private func command(
+        _ title: String, _ row: Row, enabled: Bool, _ action: @escaping @MainActor (ViewController) -> Void
+    ) -> SceneItemsMenuEntry {
+        SceneItemsMenuEntry(title: title, enabled: enabled) { [weak self] in
+            guard let self, let viewController = self.viewController else { return }
+            self.apply(row)
+            action(viewController)
+        }
+    }
+
+    /// The groups with a separator between the ones that have commands.
+    private func withSeparators(_ groups: [[SceneItemsMenuEntry]]) -> [SceneItemsMenuEntry] {
+        var out: [SceneItemsMenuEntry] = []
+        for group in groups where !group.isEmpty {
+            if !out.isEmpty { out.append(.division) }
+            out += group
+        }
+        return out
+    }
+
+    /// Selects the row on the pane and on the canvas, as Go's activateItemRow before a command.
+    func apply(_ row: Row) {
+        if let outline = sidebar?.itemsOutlineView {
+            let index = outline.row(forItem: row)
+            if index >= 0, outline.selectedRow != index {
+                outline.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+            }
+        }
+        if let item = row.item {
+            viewController?.scene.setActiveItem(item)
+            viewController?.scene.revealActiveItem()  // Go's syncItems then revealItem of a row click
+        } else if let link = row.link {
+            canvas?.selectLink(link)
+        } else if !row.path.isEmpty {
+            viewController?.selectSceneItem(row.path)
+        }
+    }
+
+    private var menuActions: [SceneItemsMenuEntry] = []
+
+    private func add(_ entries: [SceneItemsMenuEntry], to menu: NSMenu) {
+        for entry in entries {
+            if entry.separator {
+                menu.addItem(.separator())
+                continue
+            }
+            if !entry.submenu.isEmpty {
+                let item = NSMenuItem(title: entry.title, action: nil, keyEquivalent: "")
+                item.isEnabled = entry.enabled
+                let submenu = NSMenu(title: entry.title)
+                submenu.autoenablesItems = false
+                add(entry.submenu, to: submenu)
+                item.submenu = submenu
+                menu.addItem(item)
+                continue
+            }
+            let item = NSMenuItem(title: entry.title, action: #selector(runMenuEntry(_:)), keyEquivalent: "")
+            item.target = self
+            item.isEnabled = entry.enabled
+            item.tag = menuActions.count
+            menuActions.append(entry)
+            menu.addItem(item)
+        }
+    }
+
+    @objc private func runMenuEntry(_ sender: NSMenuItem) {
+        guard menuActions.indices.contains(sender.tag) else { return }
+        menuActions[sender.tag].run()
     }
 
     // MARK: - Data source
@@ -590,22 +966,22 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
         }
         guard row.component else {
             sidebar?.showPreview(nil)
-            if let link = row.link {
-                canvas?.selectLink(link)
-                return
-            }
-            if !row.path.isEmpty {
-                viewController?.selectSceneItem(row.path)
-            }
+            if !syncing { apply(row) }
             return
         }
         sidebar?.showPreview(row.usePath)
     }
 }
 
-/// The list of the Items pane: Return acts on a row as a double click does.
+/// The list of the Items pane: Return acts on a row as a double click does, and a right click asks the
+/// delegate for the commands of the row under the pointer.
 final class SceneItemsOutlineView: NSOutlineView {
     var onReturn: (() -> Void)?
+    var onMenu: ((Int) -> NSMenu?)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        onMenu?(row(at: convert(event.locationInWindow, from: nil)))
+    }
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 36 || event.keyCode == 76, let onReturn {

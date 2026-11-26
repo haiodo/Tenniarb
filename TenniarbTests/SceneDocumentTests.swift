@@ -702,6 +702,289 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         _ = ComponentPreview.image(tree: tree, node: card)
     }
 
+    /// A mounted library read again keeps the same components but is a new tree: the pictures are drawn
+    /// again, as go/app keeps them by the document version.
+    func testPreviewCacheFollowsTheTree() throws {
+        let (vc, document) = try componentBrowserDocument()
+        let sidebar = try XCTUnwrap(vc.outlineSidebarController)
+        sidebar.setItemsMode(true)
+        let tree = try XCTUnwrap(document.sceneTree)
+        let before = try XCTUnwrap(sidebar.previewImage(path: "kit.Button")?.tiffRepresentation)
+
+        let library = try XCTUnwrap(document.fileURL?.deletingLastPathComponent())
+            .appendingPathComponent("design-kit.tenn")
+        let text = try String(contentsOf: library, encoding: .utf8)
+        try text.replacingOccurrences(of: #"export let label = "Button""#, with: #"export let label = "Confirm""#)
+            .write(to: library, atomically: true, encoding: .utf8)
+        document.pollExternalChanges()
+
+        XCTAssertFalse(document.sceneTree === tree, "the mounted file was read again")
+        let after = try XCTUnwrap(sidebar.previewImage(path: "kit.Button")?.tiffRepresentation)
+        XCTAssertNotEqual(after, before, "the preview is drawn from the new tree")
+    }
+
+    // MARK: - Items context menu
+
+    /// A scene that mounts design-kit and draws a use: the Items pane lists the use and the parts of
+    /// its instance.
+    private func useMenuDocument() throws -> (ViewController, Document) {
+        let root = try workspace()
+        _ = try copy("web/fixtures/scene/design-kit.tenn", to: root)
+        let url = root.appendingPathComponent("screen.tenn")
+        try """
+        element Screen {
+            use kit.Badge as badge
+            item Frame { auto-layout row; width 300 }
+            use kit.Button as button
+        }
+
+        element kit --from-file "design-kit.tenn"
+        """.write(to: url, atomically: true, encoding: .utf8)
+        let document = try openTestDocument(url)
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        vc.view.window?.contentView?.layoutSubtreeIfNeeded()
+        return (vc, document)
+    }
+
+    private func flatten(_ rows: [SceneItemsDelegate.Row]) -> [SceneItemsDelegate.Row] {
+        rows.flatMap { [$0] + flatten($0.kids) }
+    }
+
+    private func titles(_ entries: [SceneItemsMenuEntry]) -> [String] {
+        entries.map { $0.separator ? "-" : $0.title }
+    }
+
+    /// A classic element lists its items and links; a row carries the item menu, and selecting a row
+    /// selects the item on the canvas.
+    func testClassicItemRowsAndMenu() throws {
+        let url = try workspace([
+            "classic.tenn": """
+            element Alpha {
+                item One { pos 10 10 }
+                item Two { pos 20 20 }
+                link One Two { }
+            }
+            """
+        ]).appendingPathComponent("classic.tenn")
+        let document = try openTestDocument(url)
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        let alpha = try XCTUnwrap(document.store?.model.elements.first { $0.name == "Alpha" })
+        vc.onElementSelected(alpha)
+        let sidebar = try XCTUnwrap(vc.outlineSidebarController)
+        let delegate = try XCTUnwrap(sidebar.itemsDelegate)
+
+        XCTAssertEqual(
+            sidebar.itemsRows.map(\.label), ["One", "Two", "One -> Two"],
+            "a classic element lists its items and its links")
+        let one = try XCTUnwrap(sidebar.itemsRows.first { $0.label == "One" })
+        let entries = delegate.menuEntries(for: one)
+        XCTAssertEqual(titles(entries), ["Duplicate", "Delete", "-", "Copy Link"])
+        XCTAssertTrue(entries.filter { !$0.separator }.allSatisfy(\.enabled))
+        XCTAssertTrue(
+            titles(delegate.menuEntries(for: try XCTUnwrap(sidebar.itemsRows.last))).contains("Copy Link"),
+            "a link row keeps the item menu")
+
+        let row = sidebar.itemsOutlineView.row(forItem: one)
+        sidebar.itemsOutlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        let item = try XCTUnwrap(one.item)
+        XCTAssertTrue(vc.scene.activeItems.first === item, "the row selects its item")
+
+        let two = try XCTUnwrap(sidebar.itemsRows.first { $0.label == "Two" })
+        vc.scene.setActiveItem(try XCTUnwrap(two.item))
+        XCTAssertEqual(
+            sidebar.itemsOutlineView.selectedRow, sidebar.itemsOutlineView.row(forItem: two),
+            "the canvas selection selects its row")
+
+        vc.renamePrompt = { _ in "Renamed" }
+        delegate.activate(one)
+        XCTAssertEqual(item.name, "Renamed", "Return on a classic row renames the item")
+    }
+
+    /// A position change makes the same rows: the pane keeps the selected row and its scroll.
+    func testClassicItemSelectionSurvivesPositionChange() throws {
+        let url = try workspace([
+            "classic.tenn": """
+            element Alpha {
+                item One { pos 10 10 }
+                item Two { pos 20 20 }
+            }
+            """
+        ]).appendingPathComponent("classic.tenn")
+        let document = try openTestDocument(url)
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        let alpha = try XCTUnwrap(document.store?.model.elements.first { $0.name == "Alpha" })
+        vc.onElementSelected(alpha)
+        let sidebar = try XCTUnwrap(vc.outlineSidebarController)
+        let row = try XCTUnwrap(sidebar.itemsRows.first { $0.label == "One" })
+        let item = try XCTUnwrap(row.item)
+        let rows = sidebar.itemsRows
+        let index = sidebar.itemsOutlineView.row(forItem: row)
+        sidebar.itemsOutlineView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+
+        let done = expectation(description: "moved")
+        document.store?.updatePosition(
+            item: item, newPos: CGPoint(x: 90, y: 90), undoManager: nil,
+            refresh: { done.fulfill() })
+        wait(for: [done], timeout: 2)
+
+        XCTAssertEqual(item.x, 90)
+        XCTAssertTrue(
+            zip(rows, sidebar.itemsRows).allSatisfy { $0 === $1 },
+            "the pane keeps its rows, not only a selection syncItems restores")
+        XCTAssertEqual(sidebar.itemsOutlineView.selectedRow, index, "the row keeps its selection")
+    }
+
+    /// A scene edit makes new tree nodes: the pane keeps the rows and the selected one, the link
+    /// included, as go/app's rowsSig names a link by its ends.
+    func testSceneItemSelectionSurvivesADragBesideALink() throws {
+        let url = try workspace([
+            "screen.tenn": """
+            element Screen {
+                item A { pos 0 0; width 100; height 50; auto-layout abs }
+                item B { pos 200 0; width 100; height 50 }
+                link A B
+            }
+            """
+        ]).appendingPathComponent("screen.tenn")
+        let document = try openTestDocument(url)
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        let canvas = try XCTUnwrap(vc.editorViewController?.sceneCanvas?.canvas)
+        let sidebar = try XCTUnwrap(vc.outlineSidebarController)
+        let rows = sidebar.itemsRows
+        XCTAssertEqual(rows.map(\.label), ["A", "B", "A - B"])
+        let index = try XCTUnwrap(rows.firstIndex { $0.label == "B" })
+        sidebar.itemsOutlineView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+
+        let path = try XCTUnwrap(canvas.itemRows()[index].path)
+        let box = try XCTUnwrap(canvas.placed(at: path))
+        let p = Scene.Point(x: box.x + box.w / 2, y: box.y + box.h / 2)
+        canvas.select(path)
+        XCTAssertTrue(canvas.beginDrag(p))
+        canvas.moveDrag(Scene.Point(x: p.x + 30, y: p.y + 10))
+        canvas.endDrag()
+
+        XCTAssertTrue(document.sceneText?.contains("pos 230 -10") ?? false, document.sceneText ?? "")
+        XCTAssertTrue(
+            zip(rows, sidebar.itemsRows).allSatisfy { $0 === $1 },
+            "the same rows, not ones built again and re-selected")
+        XCTAssertEqual(sidebar.itemsOutlineView.selectedRow, index, "the row keeps its selection")
+    }
+
+    /// A component row inserts on its only command, where the selected item is.
+    func testComponentRowMenuInserts() throws {
+        let (vc, document) = try componentBrowserDocument()
+        let canvas = try XCTUnwrap(vc.editorViewController?.sceneCanvas?.canvas)
+        canvas.select([0])
+        let sidebar = try XCTUnwrap(vc.outlineSidebarController)
+        sidebar.setItemsMode(true)
+        let delegate = try XCTUnwrap(sidebar.itemsDelegate)
+        let button = try XCTUnwrap(sidebar.itemsRows.first { $0.usePath == "kit.Button" })
+
+        let entries = delegate.menuEntries(for: button)
+        XCTAssertEqual(titles(entries), ["Insert"])
+        entries[0].run()
+
+        XCTAssertTrue(
+            document.sceneText?.contains("item Frame { auto-layout row; width 300; use kit.Button as Button }") ?? false,
+            document.sceneText ?? "")
+        XCTAssertEqual(canvas.selectedNode?.name, "Button", "the inserted use is selected")
+    }
+
+    /// A scene row carries the canvas commands: Go to Component for a use, Move and Delete for a node
+    /// written in this file, and no Insert Component outside a mount.
+    func testSceneNodeMenuCommandsAndAvailability() throws {
+        let (vc, _) = try useMenuDocument()
+        let canvas = try XCTUnwrap(vc.editorViewController?.sceneCanvas?.canvas)
+        let sidebar = try XCTUnwrap(vc.outlineSidebarController)
+        let delegate = try XCTUnwrap(sidebar.itemsDelegate)
+        let rows = flatten(sidebar.itemsRows)
+        let use = try XCTUnwrap(rows.first { canvas.placed(at: $0.path)?.src?.path == "kit.Button" })
+
+        let entries = delegate.menuEntries(for: use)
+        XCTAssertEqual(
+            titles(entries), ["Go to Component", "-", "Move", "-", "Zoom to Item", "-", "Delete", "-", "Copy Link"])
+        XCTAssertTrue(try XCTUnwrap(entries.first { $0.title == "Go to Component" }).enabled)
+        XCTAssertTrue(try XCTUnwrap(entries.first { $0.title == "Delete" }).enabled)
+        let move = try XCTUnwrap(entries.first { $0.title == "Move" })
+        XCTAssertTrue(move.enabled)
+        XCTAssertEqual(
+            move.submenu.filter { !$0.separator }.map(\.title), ["Up", "Down", "Into Previous", "Into Next"])
+        XCTAssertEqual(
+            move.submenu.filter { !$0.separator }.map(\.enabled), [true, false, true, false],
+            "Frame is before the use, nothing after it")
+
+        let target = try XCTUnwrap(delegate.componentTarget(for: use))
+        XCTAssertEqual(target.file, "design-kit.tenn")
+        XCTAssertEqual(target.element, ["Button"])
+        XCTAssertEqual(target.node, "")
+
+        let badge = try XCTUnwrap(rows.first { canvas.placed(at: $0.path)?.src?.path == "kit.Badge" })
+        let badgeTarget = try XCTUnwrap(delegate.componentTarget(for: badge))
+        XCTAssertEqual(badgeTarget.file, "design-kit.tenn")
+        XCTAssertEqual(badgeTarget.element, [], "Badge is a root item: no element above it")
+        XCTAssertEqual(badgeTarget.node, "Badge")
+
+        let part = try XCTUnwrap(rows.first { canvas.part(at: $0.path) != nil })
+        let partEntries = delegate.menuEntries(for: part)
+        XCTAssertEqual(titles(partEntries), ["Zoom to Item", "-", "Delete", "-", "Copy Link"])
+        XCTAssertFalse(try XCTUnwrap(partEntries.first { $0.title == "Delete" }).enabled)
+        XCTAssertTrue(try XCTUnwrap(partEntries.first { $0.title == "Zoom to Item" }).enabled)
+        XCTAssertNil(partEntries.first { $0.title == "Move" }, "a part of an instance gets no Move")
+
+        XCTAssertNil(delegate.menu(forRowAt: -1), "no row, no menu")
+        XCTAssertTrue(delegate.menuEntries(for: SceneItemsDelegate.Row(label: "Group", kind: .group)).isEmpty)
+
+        vc.goToComponent(badgeTarget)
+        XCTAssertEqual(canvas.screenNode?.name, "kit", "the mounting element draws the root item")
+        XCTAssertEqual(canvas.selectedNode?.name, "Badge", "the definition is selected")
+    }
+
+    /// A nested item of an element: the target names the element and the item in it, and the jump shows
+    /// the element and selects the item.
+    func testGoToComponentNestedItemInElement() throws {
+        let url = try workspace([
+            "own.tenn": """
+            element Host {
+                kind Component
+                item Icon { pos 10 10; width 20; height 20 }
+            }
+
+            element Screen {
+                use Host.Icon as icon
+            }
+            """
+        ]).appendingPathComponent("own.tenn")
+        let document = try openTestDocument(url)
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        let canvas = try XCTUnwrap(vc.editorViewController?.sceneCanvas?.canvas)
+        let elements = try XCTUnwrap(document.sceneTree?.main?.elems)
+        let index = try XCTUnwrap(elements.firstIndex { $0.name == "Screen" })
+        vc.editorViewController?.showSceneElement([index])
+        vc.reloadSceneItems()
+        let sidebar = try XCTUnwrap(vc.outlineSidebarController)
+        let delegate = try XCTUnwrap(sidebar.itemsDelegate)
+        let use = try XCTUnwrap(flatten(sidebar.itemsRows).first { canvas.placed(at: $0.path)?.src?.kind == .use })
+
+        let target = try XCTUnwrap(delegate.componentTarget(for: use))
+        XCTAssertEqual(target.file, "own.tenn")
+        XCTAssertEqual(target.element, ["Host"])
+        XCTAssertEqual(target.node, "Icon")
+
+        vc.goToComponent(target)
+        XCTAssertEqual(canvas.screenNode?.name, "Host", "the element that writes the item is shown")
+        XCTAssertEqual(canvas.selectedNode?.name, "Icon", "the nested item is selected")
+    }
+
     // MARK: - Element > Move
 
     /// The text one scene edit makes of text, as applySceneEdits does.
