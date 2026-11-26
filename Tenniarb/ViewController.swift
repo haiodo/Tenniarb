@@ -33,8 +33,8 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     /// The tree of the document in this window; nil for a classic one.
     private var sceneTree: Scene.Tree?
 
-    /// A document saved from scene text keeps its elements in that text, so the outline cannot edit them:
-    /// a change there would be dropped by the next save.
+    /// The elements of this document live in scene text, which a save writes: an edit through the classic
+    /// model would be lost, so the outline and the canvas write that text instead.
     var isSceneTextDocument: Bool { document?.sceneText != nil }
 
     private var sceneCodeVisible = true
@@ -118,19 +118,16 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     weak var zoomLabel: NSTextField!
 
     @IBAction func outlineTextChanged(_ sender: Any) {
-        guard !refuseSceneTextEdit() else { return }
-        if let newValue = (sender as? NSTextField)?.stringValue, let active = selectedElement {
-            let selectedRow = self.worldTree.selectedRow
-            if let item = self.worldTree.item(atRow: selectedRow) as? Element {
-                if item != active {
-                    return;  // Do not rename in this case
-                }
-                if item.name != newValue {
-                    self.elementStore?.updateName(element: item, newValue, undoManager: self.undoManager, refresh: { () -> Void in })
-                }
-            }
-
+        guard let newValue = (sender as? NSTextField)?.stringValue, let active = selectedElement else { return }
+        let selectedRow = self.worldTree.selectedRow
+        guard let item = self.worldTree.item(atRow: selectedRow) as? Element, item == active, item.name != newValue else {
+            return
         }
+        if isSceneTextDocument {
+            renameSceneRow(item, to: newValue)
+            return
+        }
+        self.elementStore?.updateName(element: item, newValue, undoManager: self.undoManager, refresh: { () -> Void in })
     }
 
     override func loadView() {
@@ -564,9 +561,10 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if let action = menuItem.action {
 
-            if action == #selector(moveSceneNodeUp(_:)) || action == #selector(moveSceneNodeDown(_:))
-                || action == #selector(moveSceneNodeIntoPrevious(_:)) || action == #selector(moveSceneNodeIntoNext(_:))
-            {
+            if action == #selector(moveSceneNodeUp(_:)) || action == #selector(moveSceneNodeDown(_:)) {
+                return movableSceneNode != nil || selectedSceneElementNode != nil
+            }
+            if action == #selector(moveSceneNodeIntoPrevious(_:)) || action == #selector(moveSceneNodeIntoNext(_:)) {
                 return movableSceneNode != nil
             }
             if action == #selector(renameSelection(_:)) {
@@ -637,7 +635,18 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             {
                 return !self.scene.activeItems.isEmpty
             }
-            if action == #selector(duplicateItem) || action == #selector(inheritItem) {
+            if action == #selector(duplicateItem) {
+                if isSceneTextDocument { return canDuplicateSceneElement }
+                switch findTarget() {
+                case .WorldTree:
+                    return true
+                case .SceneView:
+                    return !self.scene.activeItems.isEmpty
+                default:
+                    break
+                }
+            }
+            if action == #selector(inheritItem) {
                 if isSceneTextDocument { return false }
                 switch findTarget() {
                 case .WorldTree:
@@ -685,30 +694,40 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     }
 
     @IBAction public func duplicateItem(_ sender: NSMenuItem) {
-        guard !refuseSceneTextEdit() else { return }
+        if isSceneTextDocument {
+            guard canDuplicateSceneElement else { return }
+            duplicateSceneElement()
+            return
+        }
         switch findTarget() {
         case .WorldTree:
-            if let active = self.selectedElement {
-                let elementCopy = active.clone()
-
-                self.elementStore?.add(
-                    active.parent!, elementCopy, undoManager: self.undoManager,
-                    refresh: { () -> Void in
-                        DispatchQueue.main.async(execute: {
-                            if active.parent!.kind == .Root {
-                                self.worldTree.reloadData()
-                            } else {
-                                self.worldTree.reloadItem(active.parent!, reloadChildren: true)
-                                self.worldTree.expandItem(active.parent!)
-                            }
-                        })
-                    })
-            }
+            duplicateOutlineElement()
         case .SceneView:
             scene?.duplicateItem()
         default:
             break
         }
+    }
+
+    /// Duplicates the selected outline row, whatever has focus: the classic element and its items are
+    /// cloned into its parent as one undo step.
+    func duplicateOutlineElement() {
+        guard let active = worldTree.item(atRow: worldTree.selectedRow) as? Element,
+            let parent = active.parent
+        else { return }
+        let elementCopy = active.clone()
+        elementStore?.add(
+            parent, elementCopy, undoManager: self.undoManager,
+            refresh: { () -> Void in
+                DispatchQueue.main.async(execute: {
+                    if parent.kind == .Root {
+                        self.worldTree.reloadData()
+                    } else {
+                        self.worldTree.reloadItem(parent, reloadChildren: true)
+                        self.worldTree.expandItem(parent)
+                    }
+                })
+            })
     }
 
     @IBAction public func inheritItem(_ sender: NSMenuItem) {
@@ -750,17 +769,20 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         }
     }
 
-    /// Refuses a structural edit of a scene-text document: the outline is not its text, and an edit there
-    /// would be lost by the next save. Canvas edits and the Code panel already write the scene text.
+    /// Refuses an edit that goes through the classic model of a scene-text document: a change there would
+    /// be dropped by the next save. The outline and the canvas write the scene text instead.
     @discardableResult
-    func refuseSceneTextEdit(_ what: String = "editing the element structure") -> Bool {
+    func refuseSceneTextEdit(_ what: String = "editing the diagram items") -> Bool {
         guard isSceneTextDocument else { return false }
         linkMessage("This document is saved from its scene text: \(what) is not available here.")
         return true
     }
 
     public func handleAddElement() {
-        guard !refuseSceneTextEdit("adding an element") else { return }
+        if isSceneTextDocument {
+            addSceneElement()
+            return
+        }
         let newEl = Element(name: "Unnamed element: " + String(itemIndex))
         self.itemIndex += 1
         var active: Element?
@@ -787,7 +809,10 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
     }
     public func handleRemoveElement() {
-        guard !refuseSceneTextEdit("removing an element") else { return }
+        if isSceneTextDocument {
+            removeSceneElement()
+            return
+        }
         if let active = self.selectedElement {
             if let parent = active.parent {
                 //                _ = parent.remove(active)
@@ -812,6 +837,74 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                     })
             }
         }
+    }
+
+    /// Element > New element of a scene-text document: the text gains an element under the selected row,
+    /// or at the end of the file, one undo step, and the new row is shown and selected.
+    private func addSceneElement() {
+        guard let document else { return }
+        let canvas = editorViewController?.sceneCanvas?.canvas
+        do {
+            let path = try document.addSceneElement(under: selectedSceneElementNode)
+            canvas?.setMessage(nil)
+            editorViewController?.showSceneElement(path)
+            reloadSceneItems()
+            reloadOutline()
+        } catch {
+            canvas?.setMessage(error.localizedDescription)
+        }
+    }
+
+    /// Element > Delete of a scene-text document: the text loses the element with its children, one undo
+    /// step, and the nearest parent row is shown; the file root has no row.
+    private func removeSceneElement() {
+        guard let document, let node = selectedSceneElementNode else { return }
+        let canvas = editorViewController?.sceneCanvas?.canvas
+        do {
+            let parent = try document.deleteSceneElement(node)
+            canvas?.setMessage(nil)
+            if parent == nil {
+                selectedElement = nil
+                worldTree.deselectAll(nil)
+            }
+            editorViewController?.showSceneElement(parent)
+            reloadSceneItems()
+            reloadOutline()
+        } catch {
+            canvas?.setMessage(error.localizedDescription)
+        }
+    }
+
+    /// Element > Duplicate of a scene-text document: the text of the element goes at the end of its
+    /// parent, one undo step, and the copy is shown and selected.
+    private func duplicateSceneElement() {
+        guard let node = selectedSceneElementNode else { return }
+        duplicateSceneElement(node)
+    }
+
+    /// Duplicate of the element node: the text goes at the end of its parent, one undo step, and the copy
+    /// is shown and selected.
+    private func duplicateSceneElement(_ node: Scene.Node) {
+        guard let document else { return }
+        let canvas = editorViewController?.sceneCanvas?.canvas
+        do {
+            let path = try document.duplicateSceneElement(node)
+            canvas?.setMessage(nil)
+            editorViewController?.showSceneElement(path)
+            reloadSceneItems()
+            reloadOutline()
+        } catch {
+            canvas?.setMessage(error.localizedDescription)
+        }
+    }
+
+    /// Duplicate from the outline context menu: the selected row, which menu(for:) sets to the row under
+    /// the cursor.
+    func duplicateSceneRowFromOutline() {
+        guard isSceneTextDocument, let element = worldTree.item(atRow: worldTree.selectedRow) as? Element,
+            let node = sceneElementNode(element)
+        else { return }
+        duplicateSceneElement(node)
     }
     private func handleElementOptions() {
 
@@ -1474,22 +1567,46 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         }
     }
 
-    /// Puts the rows of the scene outline back after an edit that added or removed a mount, with the
-    /// element the canvas shows selected again.
-    func reloadOutline() {
+    /// Puts the rows of the outline back after an edit that added, removed, renamed or moved an element:
+    /// the row at keep, else the row of the element the canvas shows. A row whose path is gone is not
+    /// left selected.
+    func reloadOutline(keep: [Int]? = nil) {
         guard let model = elementStore?.model else { return }
         worldTree.reloadData()
         if PreferenceConstants.preference.autoExpand {
             expandItems(model.elements, PreferenceConstants.preference.autoExpandLevel)
         }
-        if let path = editorViewController?.sceneCanvas?.canvas.elementPath,
+        var row = -1
+        if let keep, let el = document?.sceneElement(at: keep) {
+            row = outlineRow(of: el)
+        }
+        if row < 0, let path = editorViewController?.sceneCanvas?.canvas.elementPath,
             let el = document?.sceneElement(at: path)
         {
-            let row = worldTree.row(forItem: el)
-            if row >= 0 {
-                worldTree.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            row = outlineRow(of: el)
+        }
+        if row >= 0 {
+            worldTree.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        } else {
+            worldTree.deselectAll(nil)
+        }
+    }
+
+    /// The row of element, with the rows above it expanded so a nested row has a row number at all.
+    private func outlineRow(of element: Element) -> Int {
+        func parents(_ elements: [Element], _ above: [Element]) -> [Element]? {
+            for el in elements {
+                if el === element { return above }
+                if let found = parents(el.elements, above + [el]) { return found }
+            }
+            return nil
+        }
+        if let above = parents(elementStore?.model.elements ?? [], []) {
+            for row in above {
+                worldTree.expandItem(row, expandChildren: false)
             }
         }
+        return worldTree.row(forItem: element)
     }
 
     /// Insert Component…: the components of the mounted libraries and of the document, a sheet to pick
@@ -1584,8 +1701,22 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         return node
     }
 
+    /// The scene node the selected outline row names; nil for a classic document, no row, or a row the
+    /// tree no longer holds.
+    private var selectedSceneElementNode: Scene.Node? {
+        guard sceneTree != nil, let element = selectedElement else { return nil }
+        return sceneElementNode(element)
+    }
+
+    /// Whether Duplicate takes the outline row of a scene-text document: only with the tree focused, as
+    /// Go's cmdDuplicate takes the scene node when the canvas has it and the element from the tree.
+    var canDuplicateSceneElement: Bool {
+        isSceneTextDocument && findTarget() == .WorldTree && selectedSceneElementNode != nil
+    }
+
     /// Element > Move Up/Down: the node changes places with the sibling before or after it, as one undo
-    /// step, and the selection follows it (go/app/scenemove.go moveNodeBy).
+    /// step, and the selection follows it (go/app/scenemove.go moveNodeBy). With no node selected, the row
+    /// of the outline moves among the elements of its parent, as go/app's moveElement.
     @objc func moveSceneNodeUp(_ sender: Any?) { moveSceneNode(-1, into: false) }
     @objc func moveSceneNodeDown(_ sender: Any?) { moveSceneNode(1, into: false) }
 
@@ -1595,20 +1726,35 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     @objc func moveSceneNodeIntoNext(_ sender: Any?) { moveSceneNode(1, into: true) }
 
     private func moveSceneNode(_ delta: Int, into: Bool) {
-        guard let document, let canvas = editorViewController?.sceneCanvas?.canvas,
-            let node = movableSceneNode, let text = sceneTree?.source(node.pos.file)
-        else { return }
-        let moved = into ? moveNodeIntoEdit(text, node, delta) : moveNodeEdit(text, node, delta)
-        guard let moved else { return }
-        do {
-            try document.applySceneEdit(moved.edit, in: node.pos.file)
-        } catch {
-            canvas.setMessage(error.localizedDescription)
+        guard let document, let canvas = editorViewController?.sceneCanvas?.canvas else { return }
+        if let node = movableSceneNode, let text = sceneTree?.source(node.pos.file) {
+            let moved = into ? moveNodeIntoEdit(text, node, delta) : moveNodeEdit(text, node, delta)
+            guard let moved else { return }
+            do {
+                try document.applySceneEdit(moved.edit, in: node.pos.file)
+            } catch {
+                canvas.setMessage(error.localizedDescription)
+                return
+            }
+            canvas.setMessage(nil)
+            reloadSceneItems()
+            canvas.selectSource(at: moved.at)
             return
         }
-        canvas.setMessage(nil)
-        reloadSceneItems()
-        canvas.selectSource(at: moved.at)
+        if canvas.selectedNode != nil {
+            // A node on the canvas is selected: Move belongs to it, not to the row behind it.
+            return
+        }
+        guard !into, isSceneTextDocument, let node = selectedSceneElementNode else { return }
+        do {
+            guard let path = try document.moveSceneElement(node, by: delta) else { return }
+            canvas.setMessage(nil)
+            editorViewController?.showSceneElement(path)
+            reloadSceneItems()
+            reloadOutline()
+        } catch {
+            canvas.setMessage(error.localizedDescription)
+        }
     }
 
     // MARK: - Rename
@@ -1652,26 +1798,44 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         }
     }
 
+    /// The name typed into an outline row of a scene: the text takes it, with the references the plan
+    /// names, and the row shows the name the text holds when the edit is refused or cancelled.
+    private func renameSceneRow(_ element: Element, to name: String) {
+        if let node = sceneElementNode(element) {
+            renameSceneNode(node, to: name, row: element)
+        }
+        reloadOutline()
+    }
+
     /// Renames a node of the scene as go/app/rename_ui.go renameNodeTo: the plan names the references, the
     /// question asks about them, and the name and the references go in as one undo step.
     func renameSceneNode(_ node: Scene.Node, row: Element? = nil) {
+        let old = node.name
+        guard let name = askName(old)?.trimmingCharacters(in: .whitespacesAndNewlines), name != old else {
+            return
+        }
+        renameSceneNode(node, to: name, row: row)
+    }
+
+    /// Renames a node to name, the name the row was edited to: the references follow as the question about
+    /// them says, and the name and the references go in as one undo step.
+    func renameSceneNode(_ node: Scene.Node, to name: String, row: Element? = nil) {
         guard let tree = sceneTree, let canvas = editorViewController?.sceneCanvas?.canvas else { return }
         guard node.pos.file == tree.main?.pos.file else {
             canvas.setMessage("\(node.pos.file) is a mounted file: open it to edit it")
             return
         }
         let old = node.name
+        let new = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard new != old else { return }
         let oldPath = CommentPaths.nodePath(of: node, from: canvas.screenNode)
         let oldElement: [String] =
             node.kind == .element
             ? CommentPaths.elementPath(of: node) : canvas.screenNode.map(CommentPaths.elementPath(of:)) ?? []
-        guard let name = askName(old)?.trimmingCharacters(in: .whitespacesAndNewlines), name != old else {
-            return
-        }
         let plan: Scene.RenamePlan
         restoringNavigation = true
         do {
-            plan = try tree.planRename(node, name)
+            plan = try tree.planRename(node, new)
             let answer = askReferences(plan)
             guard answer != .cancel else {
                 restoringNavigation = false
@@ -1735,15 +1899,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
     /// The node of the element an outline row names; nil when the tree no longer holds it.
     private func sceneElementNode(_ element: Element) -> Scene.Node? {
-        guard let tree = sceneTree, let path = document?.sceneElementPath(of: element) else { return nil }
-        var nodes = tree.main?.elems ?? []
-        var node: Scene.Node?
-        for i in path {
-            guard nodes.indices.contains(i) else { return nil }
-            node = nodes[i]
-            nodes = nodes[i].elems
-        }
-        return node?.kind == .element ? node : nil
+        document?.sceneNode(of: element)
     }
 
     /// The outline row of the element the canvas shows; the first element of the file when it shows none.

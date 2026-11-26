@@ -41,6 +41,9 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     /// The text a scene document holds now: every edit goes through it, and a save writes it.
     @MainActor private(set) var sceneText: String?
 
+    /// The number the next element added to a scene gets, as go/editor AddElement counts them.
+    @MainActor private var sceneElementCount = 0
+
     /// The text the last read or save put on disk, so an undo back to it clears the edited mark.
     @MainActor private var savedSceneText: String?
 
@@ -98,6 +101,41 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         sceneElementsByPath[path]
     }
 
+    /// The scene node at a path of elements from the main file: the file itself for an empty path, nil
+    /// when the path is gone.
+    @MainActor
+    func sceneNode(at path: [Int]) -> Scene.Node? {
+        guard let main = sceneTree?.main else { return nil }
+        if path.isEmpty { return main }
+        var nodes = main.elems
+        var node: Scene.Node?
+        for i in path {
+            guard nodes.indices.contains(i) else { return nil }
+            node = nodes[i]
+            nodes = nodes[i].elems
+        }
+        return node
+    }
+
+    /// The node an outline row names; nil for a classic document or a row the tree no longer holds.
+    @MainActor
+    func sceneNode(of element: Element) -> Scene.Node? {
+        sceneElementPath(of: element).flatMap(sceneNode(at:))
+    }
+
+    /// The index path of an element among the elements of its file, as sceneElementPaths keeps them.
+    @MainActor
+    private func elementPathInFile(_ node: Scene.Node) -> [Int] {
+        var path: [Int] = []
+        var cur = node
+        while cur.kind != .file, let parent = cur.parent {
+            guard let i = parent.elems.firstIndex(where: { $0 === cur }) else { break }
+            path.insert(i, at: 0)
+            cur = parent
+        }
+        return path
+    }
+
     /// The rows of a scene: one element per row, nested as the file writes them, each with the index path
     /// that tells the canvas which element to show.
     @MainActor
@@ -121,17 +159,27 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     }
 
     /// Keeps the outline rows in step with the tree after an edit: a property edit leaves the elements as
-    /// they are, so their rows and the selection stay; a mount added or undone makes new rows.
+    /// they are, so their rows and the selection stay; a rename takes the new names on the rows; a mount
+    /// added or undone makes new rows. keep is the index path of the row an edit left; a move names the
+    /// path on each side of the undo, so the selection follows the element rather than the place it left.
     @MainActor
-    private func refreshOutlineRows() {
+    private func refreshOutlineRows(keep: [Int]?) {
         let (rows, paths, byPath) = sceneOutline(sceneTree?.main)
         if Set(paths.values) == Set(sceneElementPaths.values) {
+            var renamed = false
+            for (path, name) in byPath.mapValues(\.name) where sceneElementsByPath[path]?.name != name {
+                sceneElementsByPath[path]?.name = name
+                renamed = true
+            }
+            // A move between equal names leaves every row path named as before: only keep tells the
+            // selection to move.
+            if renamed || keep != nil { vc?.reloadOutline(keep: keep) }
             return
         }
         sceneElementPaths = paths
         sceneElementsByPath = byPath
         store?.model.elements = rows
-        vc?.reloadOutline()
+        vc?.reloadOutline(keep: keep)
     }
 
     override class var autosavesInPlace: Bool {
@@ -325,6 +373,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         savedSceneText = nil
         sceneRoot = nil
         sceneStamps = [:]
+        sceneElementCount = 0
         updateStore(elementModel)
         vc?.setElementModel(elementStore: self.store!)
         vc?.setSceneTree(nil)
@@ -335,6 +384,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     @MainActor private func readScene(_ url: URL, text: String, kind: DocKind) {
         documentKind = kind
         clearClassicValues()
+        sceneElementCount = 0
         let root = workspaceRoot(url)
         sceneRoot = root
         sceneText = text
@@ -476,6 +526,108 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         let prefix = bytes.last == 0x0A ? "" : "\n"
         try applySceneEdit(
             Scene.TextEdit(start: bytes.count, end: bytes.count, new: prefix + cmd + "\n"), in: main.pos.file)
+    }
+
+    /// Element > New element of a scene document: `element "Unnamed element: N" { }` goes at the end of
+    /// parent, or of the file when it is nil, as go/editor AddElement writes it, one undo step. Answers
+    /// the path of the new element.
+    @MainActor
+    @discardableResult
+    func addSceneElement(under parent: Scene.Node?) throws -> [Int] {
+        guard let text = sceneText, let tree = sceneTree, let main = tree.main else {
+            throw SceneEditError(message: "the document is not a scene")
+        }
+        if let parent {
+            try checkMainFile(parent, main)
+            guard parent.kind == .element else {
+                throw SceneEditError(message: "a new element can go only into an element or the file")
+            }
+            guard parent.mount == nil else {
+                throw SceneEditError(message: "\(parent.mount?.pos.file ?? parent.from) is a mounted file: open it to edit it")
+            }
+        }
+        let name = "Unnamed element: \(sceneElementCount)"
+        sceneElementCount += 1
+        let cmd = "element " + TennNode.newStrNode(name).toStr(0, false) + " { }"
+        let parentPath = parent.map(elementPathInFile) ?? []
+        let index = (parent ?? main).elems.count
+        let path = parentPath + [index]
+        try applySceneEdit(insertEdit(text, parent ?? main, cmd), in: main.pos.file, keep: path)
+        return path
+    }
+
+    /// Element > Delete of a scene document: removes the element with the children and items it wrote, as
+    /// one undo step, and answers the path of its parent row; nil when it was at the top of the file.
+    @MainActor
+    @discardableResult
+    func deleteSceneElement(_ node: Scene.Node) throws -> [Int]? {
+        guard let text = sceneText, let tree = sceneTree, let main = tree.main else {
+            throw SceneEditError(message: "the document is not a scene")
+        }
+        try checkMainFile(node, main)
+        guard node.kind == .element, let parent = node.parent else {
+            throw SceneEditError(message: "the file itself cannot be deleted")
+        }
+        let parentPath = parent.kind == .element ? elementPathInFile(parent) : nil
+        try applySceneEdit(deleteEdit(text, node), in: main.pos.file)
+        return parentPath
+    }
+
+    /// Element > Duplicate of a scene document: the text of the element, with the children and items it
+    /// wrote, goes at the end of its parent as Go's DuplicateElement adds a Clone, one undo step. The copy
+    /// keeps the name, as Clone does. Answers the path of the copy.
+    @MainActor
+    @discardableResult
+    func duplicateSceneElement(_ node: Scene.Node) throws -> [Int] {
+        guard let text = sceneText, let tree = sceneTree, let main = tree.main else {
+            throw SceneEditError(message: "the document is not a scene")
+        }
+        try checkMainFile(node, main)
+        guard node.kind == .element, let parent = node.parent else {
+            throw SceneEditError(message: "the file itself cannot be duplicated")
+        }
+        guard parent.mount == nil else {
+            throw SceneEditError(message: "\(parent.mount?.pos.file ?? parent.from) is a mounted file: open it to edit it")
+        }
+        let bytes = Array(text.utf8)
+        guard node.range.start >= 0, node.range.start < node.range.end, node.range.end <= bytes.count else {
+            throw SceneEditError(message: "the element has no text to copy")
+        }
+        let cmd = String(decoding: bytes[node.range.start..<node.range.end], as: UTF8.self)
+        let parentPath = parent.kind == .file ? [] : elementPathInFile(parent)
+        let index = parent.elems.count
+        let path = parentPath + [index]
+        try applySceneEdit(insertEdit(text, parent, cmd), in: main.pos.file, keep: path)
+        return path
+    }
+
+    /// Element > Move Up/Down of a scene document: the element changes places with the sibling delta
+    /// places away among the elements of its parent, one undo step. Answers its new path; nil when it has
+    /// no such sibling.
+    @MainActor
+    func moveSceneElement(_ node: Scene.Node, by delta: Int) throws -> [Int]? {
+        guard let text = sceneText, let tree = sceneTree, let main = tree.main else {
+            throw SceneEditError(message: "the document is not a scene")
+        }
+        try checkMainFile(node, main)
+        guard node.kind == .element, let parent = node.parent,
+            let i = parent.elems.firstIndex(where: { $0 === node }),
+            let moved = moveElementEdit(text, node, delta)
+        else {
+            return nil
+        }
+        let parentPath = parent.kind == .file ? [] : elementPathInFile(parent)
+        try applySceneEdit(
+            moved, in: main.pos.file, keep: parentPath + [i + delta], undoKeep: parentPath + [i])
+        return parentPath + [i + delta]
+    }
+
+    /// Refuses a node written in a mounted file: this window has no undo for that file.
+    @MainActor
+    private func checkMainFile(_ node: Scene.Node, _ main: Scene.Node) throws {
+        guard node.pos.file == main.pos.file else {
+            throw SceneEditError(message: "\(node.pos.file) is a mounted file: open it to edit it")
+        }
     }
 
     /// The files the document mounts with --from-file, each once: the alias a use names and the file.
@@ -632,14 +784,16 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     ///
     /// file is the file the offsets are in, as go/app's fileOf/ownFileOf choose it.
     @MainActor
-    func applySceneEdit(_ edit: Scene.TextEdit, in file: String) throws {
-        try applySceneEdits([edit], in: file)
+    func applySceneEdit(_ edit: Scene.TextEdit, in file: String, keep: [Int]? = nil, undoKeep: [Int]? = nil) throws {
+        try applySceneEdits([edit], in: file, keep: keep, undoKeep: undoKeep)
     }
 
     /// Applies edits of one file as one undo step. A list from setShadowsEdit addresses one text, so its
     /// edits come last-to-first and each one leaves the range of the next valid.
     @MainActor
-    func applySceneEdits(_ edits: [Scene.TextEdit], in file: String) throws {
+    func applySceneEdits(
+        _ edits: [Scene.TextEdit], in file: String, keep: [Int]? = nil, undoKeep: [Int]? = nil
+    ) throws {
         guard let text = sceneText, let tree = sceneTree, let root = sceneRoot else {
             throw SceneEditError(message: "the document is not a scene")
         }
@@ -674,40 +828,41 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
             let first = next.diagnostics.first { !$0.warn }?.message ?? "the scene does not load"
             throw SceneEditError(message: "not applied: \(first)")
         }
-        keepScene(after, next)
+        keepScene(after, next, keep: keep)
         // The undo keeps the text, not the tree: a scene tree is tens of megabytes, and the old text
         // loads again as it did before the edit.
         undoManager?.registerUndo(withTarget: self) { doc in
-            MainActor.assumeIsolated { doc.restoreScene(text) }
+            MainActor.assumeIsolated { doc.restoreScene(text, keep: undoKeep, redoKeep: keep) }
         }
         undoManager?.setActionName("Edit text")
         updateChangeCount(.changeDone)
     }
 
-    /// Puts the text and the tree of a scene in the document and in its window.
+    /// Puts the text and the tree of a scene in the document and in its window. The canvas sees the new
+    /// tree first, so a path an edit left behind is replaced before the outline picks its row.
     @MainActor
-    private func keepScene(_ text: String, _ tree: Scene.Tree) {
+    private func keepScene(_ text: String, _ tree: Scene.Tree, keep: [Int]? = nil) {
         clearClassicValues()
         sceneText = text
         sceneTree = tree
         stampScene()
-        refreshOutlineRows()
         vc?.setSceneTree(tree)
+        refreshOutlineRows(keep: keep)
         syncSceneEdited()
     }
 
     /// Puts back the text an undo returns to, and makes the undo that comes next its redo.
     @MainActor
-    private func restoreScene(_ text: String) {
+    private func restoreScene(_ text: String, keep: [Int]? = nil, redoKeep: [Int]? = nil) {
         guard let tree = sceneTree, let root = sceneRoot, let main = tree.main?.pos.file, let current = sceneText else {
             return
         }
         let loader = SceneLoader(root: root)
         loader.overlay = [main: text]
         guard let next = try? loader.loadAuto(main) else { return }
-        keepScene(text, next)
+        keepScene(text, next, keep: keep)
         undoManager?.registerUndo(withTarget: self) { doc in
-            MainActor.assumeIsolated { doc.restoreScene(current) }
+            MainActor.assumeIsolated { doc.restoreScene(current, keep: redoKeep, redoKeep: keep) }
         }
         undoManager?.setActionName("Edit text")
     }
@@ -984,7 +1139,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
                 throw SceneEditError(message: "not restored: \(first)")
             }
             let before = sceneText
-            keepScene(text, next)
+            keepScene(text, next, keep: nil)
             undoManager?.registerUndo(withTarget: self) { doc in
                 MainActor.assumeIsolated {
                     if let before { doc.restoreScene(before) }

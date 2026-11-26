@@ -174,11 +174,14 @@ class OutlineDelegateTests: XCTestCase {
     func testDuplicateElementAddsACopy() {
         let (controller, _, diagram) = makeController()
         let outlineDelegate = OutlineViewControllerDelegate(controller)
-        controller.onElementSelected(diagram.elements[0])
-        let before = diagram.elements.count
+        controller.onElementSelected(diagram)
+        let row = controller.worldTree.row(forItem: diagram)
+        XCTAssertGreaterThanOrEqual(row, 0)
+        controller.worldTree.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        let before = controller.elementStore?.model.elements.count ?? 0
 
         outlineDelegate.duplicateElementAction(NSMenuItem())
-        XCTAssertGreaterThanOrEqual(diagram.elements.count, before)
+        XCTAssertEqual(controller.elementStore?.model.elements.count, before + 1, "the row is duplicated")
     }
 
     func testRowViewIsProvided() {

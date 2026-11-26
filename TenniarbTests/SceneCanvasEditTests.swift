@@ -1326,6 +1326,19 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         XCTAssertEqual(canvas.placed(at: canvas.selection)?.r.prop("title")?.text(0), "a")
     }
 
+    /// A path an edit left behind names no element: the canvas shows the first element and keeps its own
+    /// path, not the stale one.
+    func testAStaleElementPathShowsTheFirstElementUnderItsOwnPath() throws {
+        let canvas = try canvas(text: cacheDoc)
+        canvas.showElement([2])
+        XCTAssertEqual(canvas.elementPath, [2])
+
+        canvas.showElement([9])
+
+        XCTAssertEqual(canvas.elementPath, [0], "the stale path does not stay on the shown element")
+        XCTAssertEqual(canvas.screenNode?.name, "A")
+    }
+
     /// A cache hit draws the placed tree the first build produced, item boxes and hit-test with it.
     func testACacheHitDrawsTheItemWhereItWasBuilt() throws {
         let canvas = try canvas(text: cacheDoc)

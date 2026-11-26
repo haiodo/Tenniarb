@@ -505,9 +505,9 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         XCTAssertEqual(item.lines, ["late 7"])
     }
 
-    /// Only a document whose elements live in scene text is read-only in the outline: a diagram keeps the
-    /// model path, while scene and mixed files would drop an outline edit at Save.
-    func testOnlySceneTextDocumentsRefuseOutlineEdits() throws {
+    /// Only a document whose elements live in scene text keeps them there: a diagram edits the model, while
+    /// scene and mixed files are saved from their text.
+    func testOnlySceneTextDocumentsKeepTheirElementsInText() throws {
         let root = try workspace(["mixed.tenn": mixedDocument])
         let diagram = try openTestDocument(copy("web/fixtures/Example.tenn", to: root))
         let scene = try openTestDocument(copy("web/fixtures/scene/auto-layout-tour.tenn", to: root))
@@ -518,6 +518,663 @@ final class SceneDocumentTests: SceneDocumentTestCase {
             vc.document = document
             XCTAssertEqual(vc.isSceneTextDocument, expected, document.store?.model.modelName ?? "a document")
         }
+    }
+
+    // MARK: - Element outline edits
+
+    /// A scene document of two elements, one of them repeated.
+    private let outlineScene = """
+        element "Screen" {
+          item "Root" {
+            auto-layout row
+          }
+        }
+        element "Second" {
+          item "Box" {
+            auto-layout row
+          }
+        }
+        """
+
+    /// The row of a top-level element of the outline by name.
+    private func row(_ document: Document, _ name: String) throws -> Element {
+        try XCTUnwrap(document.store?.model.elements.first { $0.name == name }, "no row \(name)")
+    }
+
+    /// Element > New element writes the Go name at the end of the file, one undo takes the text, the tree
+    /// and the row back.
+    func testAddElementToAMixedDocumentWritesTheText() throws {
+        let root = try workspace(["mixed.tenn": mixedDocument])
+        let document = try openTestDocument(root.appendingPathComponent("mixed.tenn"))
+        let before = try XCTUnwrap(document.sceneText)
+
+        let path = try document.addSceneElement(under: nil)
+
+        XCTAssertEqual(path, [2])
+        XCTAssertEqual(document.sceneText, before + "\nelement \"Unnamed element: 0\" { }\n")
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Classic", "Screen", "Unnamed element: 0"])
+        let added = try XCTUnwrap(document.sceneNode(at: path))
+        XCTAssertEqual(added.name, "Unnamed element: 0")
+        XCTAssertEqual(added.kind, .element)
+        XCTAssertEqual(document.sceneTree?.fatalCount, 0, "\(document.sceneTree?.diagnostics ?? [])")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before, "one undo takes the new element back")
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Classic", "Screen"])
+        XCTAssertFalse(document.isDocumentEdited)
+
+        let classic = try XCTUnwrap(document.sceneNode(of: try row(document, "Classic")))
+        XCTAssertEqual(try document.addSceneElement(under: classic), [0, 0], "an element goes into a classic one too")
+        XCTAssertEqual(document.store?.model.elements.first?.elements.map(\.name), ["Unnamed element: 1"])
+        XCTAssertEqual(document.sceneTree?.fatalCount, 0, "\(document.sceneTree?.diagnostics ?? [])")
+    }
+
+    /// New element goes into the selected row of a scene document, and the number counts as AddElement.
+    func testAddElementUnderASceneRowAndIntoASceneOnlyDocument() throws {
+        let root = try workspace(["scene.tenn": outlineScene])
+        let document = try openTestDocument(root.appendingPathComponent("scene.tenn"))
+        let screen = try row(document, "Screen")
+        let parent = try XCTUnwrap(document.sceneNode(of: screen))
+
+        XCTAssertEqual(try document.addSceneElement(under: parent), [0, 0])
+        XCTAssertEqual(document.store?.model.elements.first?.elements.map(\.name), ["Unnamed element: 0"])
+        XCTAssertEqual(document.sceneNode(at: [0, 0])?.name, "Unnamed element: 0")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, outlineScene, "one undo takes the element and its row back")
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Screen", "Second"])
+
+        XCTAssertEqual(try document.addSceneElement(under: nil), [2])
+        XCTAssertEqual(document.sceneNode(at: [2])?.name, "Unnamed element: 1", "the count keeps running, as Go's")
+    }
+
+    /// Every structural edit refuses a parent whose content lives in a mounted file and a node of that
+    /// file; the text stays.
+    func testOutlineEditsRefuseAMount() throws {
+        let main = """
+            element "Screen" {
+              item "Root" {
+                auto-layout row
+              }
+            }
+
+            element "kit" --from-file "kit.tenn"
+            """
+        let root = try workspace(["a.tenn": main, "kit.tenn": "element \"Inner\" { item \"A\" }\n"])
+        let document = try openTestDocument(root.appendingPathComponent("a.tenn"))
+        let text = try XCTUnwrap(document.sceneText)
+        let tree = try XCTUnwrap(document.sceneTree)
+        let mount = try XCTUnwrap(tree.main?.elems.last)
+        let inner = try XCTUnwrap(tree.file("kit.tenn")?.elems.first)
+
+        XCTAssertThrowsError(try document.addSceneElement(under: mount)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("mounted"), error.localizedDescription)
+        }
+        XCTAssertThrowsError(try document.addSceneElement(under: inner)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("kit.tenn is a mounted file"), error.localizedDescription)
+        }
+        XCTAssertThrowsError(try document.deleteSceneElement(inner)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("kit.tenn is a mounted file"), error.localizedDescription)
+        }
+        XCTAssertThrowsError(try document.duplicateSceneElement(inner)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("kit.tenn is a mounted file"), error.localizedDescription)
+        }
+        XCTAssertThrowsError(try document.moveSceneElement(inner, by: 1)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("kit.tenn is a mounted file"), error.localizedDescription)
+        }
+        XCTAssertEqual(document.sceneText, text)
+        XCTAssertEqual(tree.source("kit.tenn"), "element \"Inner\" { item \"A\" }\n")
+        XCTAssertFalse(document.isDocumentEdited)
+    }
+
+    /// Delete takes the element's text with the children it wrote, one undo puts it back; the mount row is
+    /// an element of the main file and goes too.
+    func testDeleteElementRemovesTheTextAndOneUndoRestoresIt() throws {
+        let root = try workspace(["mixed.tenn": mixedDocument])
+        let document = try openTestDocument(root.appendingPathComponent("mixed.tenn"))
+        let before = try XCTUnwrap(document.sceneText)
+        let classic = try XCTUnwrap(document.sceneNode(of: try row(document, "Classic")))
+
+        XCTAssertNil(try document.deleteSceneElement(classic), "a top-level element has no parent row")
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Screen"])
+        XCTAssertFalse(document.sceneText?.contains("item \"A\"") ?? true, "the children of the element went too")
+        XCTAssertEqual(document.sceneTree?.fatalCount, 0, "\(document.sceneTree?.diagnostics ?? [])")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before, "one undo takes the whole element back")
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Classic", "Screen"])
+    }
+
+    /// The row of a mount is an element of the main file: deleting it removes the line and leaves the
+    /// mounted file as it was, as Go removes the element of the master.
+    func testDeleteOfAMountRowKeepsTheMountedFile() throws {
+        let main =
+            "element \"Screen\" {\n  item \"Root\" {\n    auto-layout row\n  }\n}\n\n"
+            + "element \"kit\" --from-file \"kit.tenn\"\n"
+        let library = "element \"Inner\" { item \"A\" }\n"
+        let root = try workspace(["a.tenn": main, "kit.tenn": library])
+        let document = try openTestDocument(root.appendingPathComponent("a.tenn"))
+        let mount = try XCTUnwrap(document.sceneTree?.main?.elems.last)
+
+        XCTAssertNil(try document.deleteSceneElement(mount))
+        XCTAssertFalse(document.sceneText?.contains("--from-file") ?? true)
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Screen"])
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("kit.tenn"), encoding: .utf8), library)
+    }
+
+    /// Delete of the only element leaves an empty text, and the empty scene takes a new element; one undo
+    /// brings the deleted element back.
+    func testDeleteOfTheOnlyElementLeavesAnEmptyTextThatTakesAnElement() throws {
+        let text = "element \"Screen\" {\n  item \"Root\" {\n    auto-layout row\n  }\n}\n"
+        let root = try workspace(["scene.tenn": text])
+        let document = try openTestDocument(root.appendingPathComponent("scene.tenn"))
+
+        XCTAssertNil(try document.deleteSceneElement(try XCTUnwrap(document.sceneNode(at: [0]))))
+        XCTAssertEqual(document.sceneText, "", "the file is empty now")
+        XCTAssertEqual(document.sceneTree?.main?.elems.count, 0)
+        XCTAssertTrue(document.store?.model.elements.isEmpty ?? false)
+        XCTAssertEqual(document.sceneTree?.fatalCount, 0, "\(document.sceneTree?.diagnostics ?? [])")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, text)
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Screen"])
+
+        XCTAssertNil(try document.deleteSceneElement(try XCTUnwrap(document.sceneNode(at: [0]))))
+        XCTAssertEqual(try document.addSceneElement(under: nil), [0], "the empty main file takes an element")
+        XCTAssertEqual(document.sceneText, "element \"Unnamed element: 0\" { }\n")
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Unnamed element: 0"])
+        XCTAssertEqual(document.sceneNode(at: [])?.kind, .file, "an empty path names the file")
+    }
+
+    /// Move of a nested element swaps it with its neighbour and one undo puts the file back.
+    func testMoveElementSwapsANestedElement() throws {
+        let text = """
+            element "Screen" {
+              element "A" {
+                item "X" { auto-layout row }
+              }
+              element "B" {
+                item "Y" { auto-layout row }
+              }
+            }
+            """
+        let root = try workspace(["scene.tenn": text])
+        let document = try openTestDocument(root.appendingPathComponent("scene.tenn"))
+
+        XCTAssertEqual(try document.moveSceneElement(try XCTUnwrap(document.sceneNode(at: [0, 0])), by: 1), [0, 1])
+        XCTAssertEqual(document.sceneNode(at: [0, 0])?.name, "B")
+        XCTAssertEqual(document.sceneNode(at: [0, 1])?.name, "A")
+        XCTAssertEqual(document.store?.model.elements.first?.elements.map(\.name), ["B", "A"])
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, text)
+        XCTAssertEqual(document.store?.model.elements.first?.elements.map(\.name), ["A", "B"])
+    }
+
+    /// Duplicate copies the text of the element with its items as Go's Clone adds it to the parent; the
+    /// name stays, and one undo takes the copy back.
+    func testDuplicateElementCopiesItsTextAndOneUndoRestoresIt() throws {
+        let root = try workspace(["mixed.tenn": mixedDocument])
+        let document = try openTestDocument(root.appendingPathComponent("mixed.tenn"))
+        let before = try XCTUnwrap(document.sceneText)
+        let screen = try XCTUnwrap(document.sceneNode(of: try row(document, "Screen")))
+        let bytes = Array(before.utf8)
+        let copy = String(decoding: bytes[screen.range.start..<screen.range.end], as: UTF8.self)
+
+        XCTAssertEqual(try document.duplicateSceneElement(screen), [2])
+        XCTAssertEqual(document.sceneText, before + "\n" + copy + "\n")
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Classic", "Screen", "Screen"])
+        let added = try XCTUnwrap(document.sceneNode(at: [2]))
+        XCTAssertEqual(added.kind, .element)
+        XCTAssertEqual(added.elems.map(\.name), ["Root"], "the children came with the copy")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Classic", "Screen"])
+    }
+
+    /// Move Up/Down swaps the element with its neighbour by text, one undo puts the file back; the ends
+    /// have no place and write nothing.
+    func testMoveElementSwapsTheTextAndOneUndoRestoresIt() throws {
+        let root = try workspace(["mixed.tenn": mixedDocument])
+        let document = try openTestDocument(root.appendingPathComponent("mixed.tenn"))
+        let before = try XCTUnwrap(document.sceneText)
+        let tree = try XCTUnwrap(document.sceneTree)
+        let classic = try XCTUnwrap(tree.main?.elems.first)
+
+        XCTAssertNil(try document.moveSceneElement(classic, by: -1), "the first element has no place before it")
+        XCTAssertEqual(document.sceneText, before)
+
+        XCTAssertEqual(try document.moveSceneElement(classic, by: 1), [1])
+        let moved = try XCTUnwrap(document.sceneText)
+        XCTAssertTrue(moved.hasPrefix("element \"Screen\""), moved)
+        XCTAssertTrue(moved.hasSuffix("}"), moved)
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Screen", "Classic"])
+        XCTAssertEqual(document.sceneNode(at: [1])?.name, "Classic")
+        let last = try XCTUnwrap(document.sceneNode(of: try row(document, "Classic")))
+        XCTAssertNil(try document.moveSceneElement(last, by: 1), "the moved element is the last one now")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before, "one undo swaps the elements back")
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Classic", "Screen"])
+    }
+
+    /// Duplicate of a scene-only document copies the element text; one undo takes the copy back.
+    func testDuplicateElementOnASceneOnlyDocumentCopiesTheText() throws {
+        let root = try workspace(["scene.tenn": outlineScene])
+        let document = try openTestDocument(root.appendingPathComponent("scene.tenn"))
+        let before = try XCTUnwrap(document.sceneText)
+        let second = try XCTUnwrap(document.sceneNode(of: try row(document, "Second")))
+        let bytes = Array(before.utf8)
+        let copy = String(decoding: bytes[second.range.start..<second.range.end], as: UTF8.self)
+
+        XCTAssertEqual(try document.duplicateSceneElement(second), [2])
+        XCTAssertEqual(document.sceneText, before + "\n" + copy + "\n")
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Screen", "Second", "Second"])
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Screen", "Second"])
+    }
+
+    /// Delete of a scene-only document removes the range with its items; one undo brings it back.
+    func testDeleteElementOnASceneOnlyDocumentRemovesTheRange() throws {
+        let root = try workspace(["scene.tenn": outlineScene])
+        let document = try openTestDocument(root.appendingPathComponent("scene.tenn"))
+        let before = try XCTUnwrap(document.sceneText)
+        let screen = try XCTUnwrap(document.sceneNode(at: [0]))
+
+        XCTAssertNil(try document.deleteSceneElement(screen))
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Second"])
+        XCTAssertFalse(document.sceneText?.contains("item \"Root\"") ?? true, "the item of the element went too")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Screen", "Second"])
+    }
+
+    /// Move of a scene-only document swaps the element with its neighbour; one undo puts the file back.
+    func testMoveElementOnASceneOnlyDocumentSwapsTheText() throws {
+        let root = try workspace(["scene.tenn": outlineScene])
+        let document = try openTestDocument(root.appendingPathComponent("scene.tenn"))
+        let before = try XCTUnwrap(document.sceneText)
+
+        XCTAssertEqual(try document.moveSceneElement(try XCTUnwrap(document.sceneNode(at: [1])), by: -1), [0])
+        XCTAssertTrue(try XCTUnwrap(document.sceneText).hasPrefix("element \"Second\""))
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Second", "Screen"])
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Screen", "Second"])
+    }
+
+    /// The text of the edits is what a save writes and a reopen reads: the rows come from the file.
+    func testOutlineEditsSurviveSaveAndReopen() throws {
+        let root = try workspace(["scene.tenn": outlineScene])
+        let url = root.appendingPathComponent("scene.tenn")
+        let document = try openTestDocument(url)
+        let screen = try XCTUnwrap(document.sceneNode(of: try row(document, "Screen")))
+        _ = try document.addSceneElement(under: screen)
+        let second = try XCTUnwrap(document.sceneNode(of: try row(document, "Second")))
+        let copy = try document.duplicateSceneElement(second)
+        let written = try XCTUnwrap(document.sceneText)
+
+        try document.write(to: url, ofType: "tenn")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), written)
+
+        let reopened = try openTestDocument(url)
+        XCTAssertEqual(reopened.sceneText, written)
+        XCTAssertEqual(reopened.store?.model.elements.map(\.name), ["Screen", "Second", "Second"])
+        XCTAssertEqual(reopened.sceneNode(at: copy)?.kind, .element)
+        XCTAssertEqual(reopened.store?.model.elements.first?.elements.map(\.name), ["Unnamed element: 0"])
+        XCTAssertEqual(reopened.sceneTree?.fatalCount, 0, "\(reopened.sceneTree?.diagnostics ?? [])")
+    }
+
+    /// A row typed over renames the element in the text, the use that names it follows, and the row keeps
+    /// the name after an undo.
+    func testTheRowNameOfASceneElementGoesIntoTheText() throws {
+        let text = """
+            element Parts {
+              item Button { width 40 }
+            }
+            element Screen {
+              use Parts.Button as b
+            }
+            """
+        let (vc, document) = try renameDocument(["a.tenn": text])
+        let parts = try XCTUnwrap(document.store?.model.elements.first)
+        let row = vc.worldTree.row(forItem: parts)
+        XCTAssertGreaterThanOrEqual(row, 0)
+        vc.worldTree.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        vc.renameConfirm = { _ in .yes }
+
+        vc.outlineTextChanged(NSTextField(string: "Kit"))
+
+        XCTAssertEqual(
+            document.sceneText,
+            "element Kit {\n  item Button { width 40 }\n}\nelement Screen {\n  use Kit.Button as b\n}")
+        XCTAssertEqual(document.store?.model.elements.first?.name, "Kit", "the row shows the name of the text")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, text)
+        XCTAssertEqual(document.store?.model.elements.first?.name, "Parts", "an undo brings the old row name back")
+    }
+
+    /// An element of a mixed document whose own content is a classic diagram is renamed in the text too,
+    /// and one undo brings the old name and the row back.
+    func testRenameOfAClassicElementInAMixedDocumentWritesTheText() throws {
+        let text = """
+            element "Classic" {
+              item "A" { pos 10 10 }
+            }
+            element "Screen" {
+              item "Root" { auto-layout row }
+            }
+            """
+        let (vc, document) = try renameDocument(["a.tenn": text])
+        let classic = try XCTUnwrap(document.store?.model.elements.first)
+        vc.onElementSelected(classic)
+        vc.renamePrompt = { _ in "Old" }
+
+        vc.renameSelection(nil)
+
+        XCTAssertEqual(
+            document.sceneText,
+            "element Old {\n  item \"A\" { pos 10 10 }\n}\nelement \"Screen\" {\n  item \"Root\" { auto-layout row }\n}")
+        XCTAssertEqual(document.store?.model.elements.first?.name, "Old")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, text)
+        XCTAssertEqual(document.store?.model.elements.first?.name, "Classic")
+    }
+
+    /// Undo of a top-level add leaves no row on the path that is gone: the canvas shows the first element
+    /// under its own path, and the outline selects that row.
+    func testAddUndoDropsTheVanishedRowSelection() throws {
+        let (vc, document) = try renameDocument(["mixed.tenn": mixedDocument], "mixed.tenn")
+        let canvas = try XCTUnwrap(vc.editorViewController?.sceneCanvas?.canvas)
+        vc.selectedElement = nil
+
+        vc.handleAddElement()
+        XCTAssertEqual(canvas.elementPath, [2], "the canvas shows the new element")
+        XCTAssertEqual(vc.selectedElement?.name, "Unnamed element: 0")
+
+        document.undoManager?.undo()
+
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Classic", "Screen"])
+        XCTAssertEqual(canvas.elementPath, [0], "a path the undo left behind is replaced by the first element")
+        let row = vc.worldTree.selectedRow
+        XCTAssertGreaterThanOrEqual(row, 0, "a row that still exists is selected")
+        XCTAssertEqual((vc.worldTree.item(atRow: row) as? Element)?.name, "Classic")
+        XCTAssertEqual(vc.selectedElement?.name, "Classic")
+
+        document.undoManager?.redo()
+
+        XCTAssertEqual(
+            document.store?.model.elements.map(\.name), ["Classic", "Screen", "Unnamed element: 0"])
+        XCTAssertEqual(canvas.elementPath, [2], "redo shows the added element")
+        XCTAssertEqual(vc.selectedElement?.name, "Unnamed element: 0")
+    }
+
+    /// The second of two elements with the same name is renamed and stays selected: the rows differ by
+    /// path, not by name.
+    func testRenameOfTheSecondOfTwoEqualNamesKeepsTheSecond() throws {
+        let text = """
+            element A {
+              item One { auto-layout column; title a }
+            }
+            element A {
+              item One { auto-layout column; title b }
+            }
+            """
+        let (vc, document) = try renameDocument(["same.tenn": text], "same.tenn")
+        let rows = try XCTUnwrap(document.store?.model.elements)
+        XCTAssertEqual(rows.map(\.name), ["A", "A"])
+        vc.onElementSelected(rows[1])
+        vc.worldTree.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        vc.renamePrompt = { _ in "B" }
+
+        vc.renameSelection(nil)
+
+        XCTAssertEqual(
+            document.sceneText,
+            "element A {\n  item One { auto-layout column; title a }\n}\n"
+                + "element B {\n  item One { auto-layout column; title b }\n}")
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["A", "B"])
+        let selected = try XCTUnwrap(vc.selectedElement)
+        XCTAssertEqual(selected.name, "B")
+        XCTAssertEqual(document.sceneElementPath(of: selected), [1], "the renamed second element stays selected")
+        XCTAssertEqual(vc.worldTree.selectedRow, 1)
+    }
+
+    /// Duplicate from the outline menu shows and selects the copy; between two elements named A the copy
+    /// is A#1, and one undo brings the selection back to the original.
+    func testDuplicateSelectsTheCopy() throws {
+        let text = """
+            element A {
+              item One { auto-layout column; title a }
+            }
+            """
+        let (vc, document) = try renameDocument(["dup.tenn": text], "dup.tenn")
+        let canvas = try XCTUnwrap(vc.editorViewController?.sceneCanvas?.canvas)
+        vc.worldTree.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+
+        vc.duplicateSceneRowFromOutline()
+
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["A", "A"])
+        let selected = try XCTUnwrap(vc.selectedElement)
+        XCTAssertEqual(document.sceneElementPath(of: selected), [1], "the copy is selected")
+        let copy = try XCTUnwrap(document.sceneNode(of: selected))
+        XCTAssertEqual(CommentPaths.elementPath(of: copy), ["A#1"])
+        XCTAssertEqual(canvas.elementPath, [1])
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["A"])
+        XCTAssertEqual(document.sceneElementPath(of: try XCTUnwrap(vc.selectedElement)), [0])
+
+        document.undoManager?.redo()
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["A", "A"])
+        XCTAssertEqual(
+            document.sceneElementPath(of: try XCTUnwrap(vc.selectedElement)), [1], "redo shows the copy")
+    }
+
+    /// A move and its undo leave the selection on the moved element, not on the place it left.
+    func testMoveUndoKeepsTheMovedRowSelected() throws {
+        let (vc, document) = try renameDocument(["mixed.tenn": mixedDocument], "mixed.tenn")
+        let canvas = try XCTUnwrap(vc.editorViewController?.sceneCanvas?.canvas)
+        let classic = try XCTUnwrap(document.store?.model.elements.first)
+        vc.onElementSelected(classic)
+        let row = vc.worldTree.row(forItem: classic)
+        XCTAssertGreaterThanOrEqual(row, 0)
+        if row >= 0 {
+            vc.worldTree.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        }
+
+        vc.moveSceneNodeDown(nil)
+
+        let moved = try XCTUnwrap(vc.selectedElement)
+        XCTAssertEqual(moved.name, "Classic")
+        XCTAssertEqual(document.sceneElementPath(of: moved), [1])
+        XCTAssertEqual(canvas.elementPath, [1])
+
+        document.undoManager?.undo()
+
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Classic", "Screen"])
+        let selected = try XCTUnwrap(vc.selectedElement)
+        XCTAssertEqual(selected.name, "Classic", "the selection follows the element, not the place")
+        XCTAssertEqual(document.sceneElementPath(of: selected), [0])
+        XCTAssertEqual(canvas.elementPath, [0])
+
+        document.undoManager?.redo()
+
+        let redone = try XCTUnwrap(vc.selectedElement)
+        XCTAssertEqual(redone.name, "Classic")
+        XCTAssertEqual(document.sceneElementPath(of: redone), [1], "redo moves the selection with the element")
+        XCTAssertEqual(canvas.elementPath, [1])
+    }
+
+    /// A literal `A#1` sits among two elements named A: the second A moves past it by index, and the
+    /// move, its undo and its redo select the element that moved, not the one a name path names.
+    func testMovePastALiteralNameKeepsTheMovedElementSelected() throws {
+        let text = """
+            element A {
+              item One { auto-layout column; title a }
+            }
+            element A {
+              item One { auto-layout column; title b }
+            }
+            element "A#1" {
+              item One { auto-layout column; title c }
+            }
+            """
+        let (vc, document) = try renameDocument(["same.tenn": text], "same.tenn")
+        let rows = try XCTUnwrap(document.store?.model.elements)
+        XCTAssertEqual(rows.map(\.name), ["A", "A", "A#1"])
+        vc.onElementSelected(rows[1])
+        vc.worldTree.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+
+        vc.moveSceneNodeDown(nil)
+
+        XCTAssertEqual(
+            document.store?.model.elements.map(\.name), ["A", "A#1", "A"],
+            "the second A moved past the literal A#1")
+        let moved = try XCTUnwrap(vc.selectedElement)
+        XCTAssertEqual(document.sceneElementPath(of: moved), [2], "the moved A is selected")
+        XCTAssertEqual(vc.worldTree.selectedRow, 2)
+
+        document.undoManager?.undo()
+
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["A", "A", "A#1"])
+        let undone = try XCTUnwrap(vc.selectedElement)
+        XCTAssertEqual(document.sceneElementPath(of: undone), [1], "undo keeps the moved A")
+
+        document.undoManager?.redo()
+
+        let redone = try XCTUnwrap(vc.selectedElement)
+        XCTAssertEqual(document.sceneElementPath(of: redone), [2], "redo moves the selection with the element")
+        XCTAssertEqual(vc.worldTree.selectedRow, 2)
+    }
+
+    /// A right click below the rows clears the selection, so Duplicate and Delete do not act on the row
+    /// that was selected before the menu opened.
+    func testOutlineMenuOnEmptySpaceDeselectsTheRow() throws {
+        let root = try workspace([
+            "classic.tenn": "element D {\n  item A { pos 0 0; width 10 }\n}\n"
+                + "element E {\n  item B { pos 0 0; width 10 }\n}\n"
+        ])
+        let document = try openTestDocument(root.appendingPathComponent("classic.tenn"))
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        let outline = try XCTUnwrap(vc.worldTree as? OutlineNSOutlineView)
+        let window = try XCTUnwrap(vc.view.window)
+        let first = try XCTUnwrap(document.store?.model.elements.first)
+        let row = outline.row(forItem: first)
+        XCTAssertGreaterThanOrEqual(row, 0)
+        outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        XCTAssertEqual(outline.selectedRow, row)
+        XCTAssertGreaterThan(outline.numberOfRows, 0)
+        let below = NSPoint(x: 8, y: outline.rect(ofRow: outline.numberOfRows - 1).maxY + 8)
+        let event = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .rightMouseDown, location: outline.convert(below, to: nil), modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                clickCount: 1, pressure: 1))
+        let before = document.store?.model.elements.count
+
+        _ = outline.menu(for: event)
+
+        XCTAssertEqual(outline.selectedRow, -1, "a click below the rows clears the selection")
+        vc.outlineViewDelegate?.deleteElementAction(NSMenuItem())
+        XCTAssertEqual(
+            document.store?.model.elements.map(\.name), ["D", "E"], "the vanished row is not deleted")
+        vc.outlineViewDelegate?.duplicateElementAction(NSMenuItem())
+        XCTAssertEqual(document.store?.model.elements.count, before, "the vanished row is not duplicated")
+    }
+
+    /// The outline menu duplicates the classic row it was opened on, even with the canvas focused.
+    func testClassicOutlineDuplicateUsesTheRowNotTheFocus() throws {
+        let root = try workspace([
+            "classic.tenn": "element D {\n  item A { pos 0 0; width 10 }\n}\n"
+                + "element E {\n  item B { pos 0 0; width 10 }\n}\n"
+        ])
+        let document = try openTestDocument(root.appendingPathComponent("classic.tenn"))
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        let window = try XCTUnwrap(vc.view.window)
+        XCTAssertTrue(window.makeFirstResponder(vc.scene), "the canvas has the focus")
+        let outline = try XCTUnwrap(vc.worldTree as? OutlineNSOutlineView)
+        let elements = try XCTUnwrap(document.store?.model.elements)
+        XCTAssertEqual(elements.map(\.name), ["D", "E"])
+        let row = outline.row(forItem: elements[1])
+        XCTAssertGreaterThanOrEqual(row, 0)
+        outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        let item = NSMenuItem(
+            title: "Duplicate", action: #selector(OutlineViewControllerDelegate.duplicateElementAction(_:)),
+            keyEquivalent: "")
+        XCTAssertTrue(outline.validateMenuItem(item), "the row offers Duplicate")
+
+        vc.outlineViewDelegate?.duplicateElementAction(item)
+
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["D", "E", "E"])
+    }
+
+    /// A nested element moves among its siblings and the moved row stays selected through the undo.
+    func testNestedMoveKeepsTheMovedRowSelectedThroughUndo() throws {
+        let text = """
+            element Screen {
+              element Left { item One { auto-layout column; title l } }
+              element Right { item One { auto-layout column; title r } }
+            }
+            """
+        let (vc, document) = try renameDocument(["nested.tenn": text], "nested.tenn")
+        let screen = try XCTUnwrap(document.store?.model.elements.first)
+        XCTAssertEqual(screen.elements.map(\.name), ["Left", "Right"])
+        let right = try XCTUnwrap(screen.elements.last)
+        vc.onElementSelected(right)
+        vc.worldTree.expandItem(screen)
+        let row = vc.worldTree.row(forItem: right)
+        XCTAssertGreaterThanOrEqual(row, 0)
+        if row >= 0 {
+            vc.worldTree.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        }
+
+        vc.moveSceneNodeUp(nil)
+
+        XCTAssertEqual(document.store?.model.elements.first?.elements.map(\.name), ["Right", "Left"])
+        let moved = try XCTUnwrap(vc.selectedElement)
+        XCTAssertEqual(moved.name, "Right")
+        XCTAssertEqual(document.sceneElementPath(of: moved), [0, 0], "the moved nested element stays selected")
+
+        document.undoManager?.undo()
+
+        XCTAssertEqual(document.store?.model.elements.first?.elements.map(\.name), ["Left", "Right"])
+        let undone = try XCTUnwrap(vc.selectedElement)
+        XCTAssertEqual(undone.name, "Right")
+        XCTAssertEqual(document.sceneElementPath(of: undone), [0, 1], "undo keeps the nested element selected")
+    }
+
+    /// Add shows the new element on the canvas and selects its row.
+    func testAddElementShowsAndSelectsTheNewRow() throws {
+        let root = try workspace(["mixed.tenn": mixedDocument])
+        let document = try openTestDocument(root.appendingPathComponent("mixed.tenn"))
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        vc.view.window?.contentView?.layoutSubtreeIfNeeded()
+        let canvas = try XCTUnwrap(vc.editorViewController?.sceneCanvas?.canvas)
+
+        vc.selectedElement = nil
+        vc.handleAddElement()
+
+        let added = try XCTUnwrap(document.store?.model.elements.last)
+        XCTAssertEqual(added.name, "Unnamed element: 0")
+        XCTAssertEqual(canvas.elementPath, [2], "the canvas shows the new element")
+        XCTAssertEqual(canvas.screenNode?.name, "Unnamed element: 0")
+        let selected = vc.worldTree.selectedRow
+        XCTAssertGreaterThanOrEqual(selected, 0, "the new row is selected")
+        XCTAssertEqual(vc.worldTree.item(atRow: selected) as? Element, added)
     }
 
     /// A mounted file stays one outline row without children, as in a scene, and its root items are drawn
@@ -1332,6 +1989,35 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         XCTAssertNil(moveNodeEdit(text, try sceneNode(tree, "Screen.A"), -1))
         XCTAssertNil(moveNodeEdit(text, try sceneNode(tree, "Screen.B"), 1))
         XCTAssertEqual(document.sceneText, text, "a refused move writes nothing")
+    }
+
+    /// A nested element swaps with the sibling delta places away by its text range, with the gap between
+    /// them kept; the ends have no place.
+    func testMoveElementEditSwapsNestedElements() throws {
+        let text = """
+            element Screen {
+              item I { title i }
+              element A { title a }
+
+              element B { title b }
+              element C
+            }
+            """
+        let root = try workspace(["a.tenn": text])
+        let document = try openTestDocument(root.appendingPathComponent("a.tenn"))
+        let tree = try XCTUnwrap(document.sceneTree)
+        let screen = try sceneNode(tree, "Screen")
+        let a = try XCTUnwrap(screen.elems.first)
+
+        let down = try XCTUnwrap(moveElementEdit(text, a, 1))
+        XCTAssertEqual(
+            applied(text, down),
+            "element Screen {\n  item I { title i }\n  element B { title b }\n\n"
+                + "  element A { title a }\n  element C\n}")
+        XCTAssertNil(moveElementEdit(text, a, -1), "the first element has no place before it")
+        XCTAssertNil(
+            moveElementEdit(text, try XCTUnwrap(screen.elems.last), 1), "the last element has no place after it")
+        XCTAssertNil(moveElementEdit(text, try sceneNode(tree, "Screen.I"), 1), "an item is not an element")
     }
 
     /// A flow layout places its kids by itself, so a node moved into it loses its pos; an absolute parent

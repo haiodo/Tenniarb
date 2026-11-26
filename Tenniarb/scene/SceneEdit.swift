@@ -497,6 +497,32 @@ func moveNodeEdit(_ text: String, _ n: Scene.Node, _ delta: Int) -> (edit: Scene
     return (Scene.TextEdit(start: a.range.start, end: b.range.end, new: moved + gap + left), a.range.start)
 }
 
+/// Swaps the nested element n with the sibling delta places away among the elements of its parent, as
+/// one edit; nil when it has no such sibling.
+func moveElementEdit(_ text: String, _ n: Scene.Node, _ delta: Int) -> Scene.TextEdit? {
+    guard let parent = n.parent else { return nil }
+    let sibs = parent.elems
+    guard let i = sibs.firstIndex(where: { $0 === n }) else { return nil }
+    let j = i + delta
+    guard j >= 0, j < sibs.count else { return nil }
+    var a = n
+    var b = sibs[j]
+    if a.range.start > b.range.start {
+        swap(&a, &b)
+    }
+    if b.range.start < a.range.end {
+        return nil
+    }
+    let left = textSlice(text, a.range.start, a.range.end)
+    let gap = textSlice(text, a.range.end, b.range.start)
+    let right = textSlice(text, b.range.start, b.range.end)
+    let moved = textSlice(text, n.range.start, n.range.end)
+    if n === a {
+        return Scene.TextEdit(start: a.range.start, end: b.range.end, new: right + gap + moved)
+    }
+    return Scene.TextEdit(start: a.range.start, end: b.range.end, new: moved + gap + left)
+}
+
 /// Moves n into the sibling delta places away, as its last kid (delta < 0) or its first (delta > 0), as
 /// one edit; at is where n starts in the new text.
 func moveNodeIntoEdit(_ text: String, _ n: Scene.Node, _ delta: Int) -> (edit: Scene.TextEdit, at: Int)? {

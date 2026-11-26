@@ -118,13 +118,20 @@ class OutlineNSOutlineView: NSOutlineView, NSMenuItemValidation, NSMenuDelegate 
         }
         super.keyDown(with: event)
     }
+
+    /// The context menu opens on the row under the cursor, so its actions and their validation name that
+    /// row, not the one selected before; a click below the rows leaves none selected.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let row = self.row(at: convert(event.locationInWindow, from: nil))
+        if row >= 0 {
+            selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        } else {
+            deselectAll(nil)
+        }
+        return super.menu(for: event)
+    }
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 {
-            if let delegate = self.delegate as? OutlineViewControllerDelegate,
-                delegate.controller.refuseSceneTextEdit()
-            {
-                return
-            }
             editColumn(0, row: self.selectedRow, with: nil, select: true)
             return
         }
@@ -164,17 +171,15 @@ class OutlineViewControllerDelegate: NSObject, NSOutlineViewDataSource, NSOutlin
     }
 
     func outlineView(_ outlineView: NSOutlineView, shouldEdit tableColumn: NSTableColumn?, item: Any) -> Bool {
-        return !controller.isSceneTextDocument
+        return true
     }
 
     func control(_ control: NSControl, textShouldBeginEditing fieldEditor: NSText) -> Bool {
-        return !controller.isSceneTextDocument
+        return true
     }
 
     func keyDown(for event: NSEvent, _ outline: OutlineNSOutlineView) -> Bool {
-        if event.characters == "\t" || event.characters == "\u{0D}" {
-            if controller.refuseSceneTextEdit() { return true }
-        }
+        if event.characters == "\t", controller.refuseSceneTextEdit() { return true }
         if event.characters == "\t" {
             self.controller.scene?.addTopItem()
             self.controller.scene.window?.makeFirstResponder(self.controller.scene)
@@ -195,7 +200,11 @@ class OutlineViewControllerDelegate: NSObject, NSOutlineViewDataSource, NSOutlin
     }
 
     @objc func duplicateElementAction(_ sender: NSMenuItem) {
-        controller.duplicateItem(sender)
+        if controller.isSceneTextDocument {
+            controller.duplicateSceneRowFromOutline()
+        } else {
+            controller.duplicateOutlineElement()
+        }
     }
 
     @objc func deleteElementAction(_ sender: NSMenuItem) {
@@ -210,11 +219,9 @@ class OutlineViewControllerDelegate: NSObject, NSOutlineViewDataSource, NSOutlin
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         let selectedIndex = controller.worldTree.selectedRow
 
-        if controller.isSceneTextDocument,
-            menuItem.action == #selector(addElementAction) || menuItem.action == #selector(duplicateElementAction)
-                || menuItem.action == #selector(deleteElementAction)
-        {
-            return false
+        if menuItem.action == #selector(duplicateElementAction) {
+            let element = controller.worldTree.item(atRow: selectedIndex) as? Element
+            return controller.isSceneTextDocument ? element != nil : element?.parent != nil
         }
         if let el = controller.worldTree.item(atRow: selectedIndex) as? Element {
             if menuItem.action == #selector(renameElementAction) {
@@ -373,8 +380,8 @@ class OutlineViewControllerDelegate: NSObject, NSOutlineViewDataSource, NSOutlin
             // Populate cell content
             if let tf = cellView?.textField {
                 tf.stringValue = el.name
-                tf.isEditable = !controller.isSceneTextDocument
-                tf.isSelectable = !controller.isSceneTextDocument
+                tf.isEditable = true
+                tf.isSelectable = true
             }
 
             if let imageField = cellView?.imageView {

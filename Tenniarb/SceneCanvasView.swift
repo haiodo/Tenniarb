@@ -203,7 +203,19 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
         cacheShown()
         self.tree = tree
         cache.removeAll { $0.tree !== tree }  // an edit loads a new tree: the screens of the old one are gone
-        let el = shownElement(tree) ?? tree.main?.elems.first { $0.kind == .element }
+        var shown = shownElement(tree)
+        if shown == nil, elementPath != nil {
+            // The path an edit left behind names no element any more: show the first one under its own
+            // path, not under the old one.
+            if let first = tree.main?.elems.firstIndex(where: { $0.kind == .element }) {
+                elementPath = [first]
+                shown = tree.main?.elems[first]
+            } else {
+                elementPath = []
+                shown = tree.main
+            }
+        }
+        let el = shown ?? tree.main?.elems.first { $0.kind == .element }
         if let hit = take(tree, el ?? tree.main) {
             element = hit.node
             screen = hit.screen
