@@ -32,6 +32,11 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
     /// The tree of the document in this window; nil for a classic one.
     private var sceneTree: Scene.Tree?
+
+    /// A document saved from scene text keeps its elements in that text, so the outline cannot edit them:
+    /// a change there would be dropped by the next save.
+    var isSceneTextDocument: Bool { document?.sceneText != nil }
+
     private var sceneCodeVisible = true
     private var sceneCodeTimer: DispatchWorkItem?
     private var sceneCodeNode: Scene.Node?
@@ -98,6 +103,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     var propertiesPanelController: PropertiesPanelController!
     var inspectorController: InspectorController!
     @IBAction func clickExtraButton(_ sender: NSSegmentedCell) {
+        guard !refuseSceneTextEdit() else { return }
         switch sender.selectedSegment {
         case 0:
             self.scene.addNewItem()
@@ -112,6 +118,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     weak var zoomLabel: NSTextField!
 
     @IBAction func outlineTextChanged(_ sender: Any) {
+        guard !refuseSceneTextEdit() else { return }
         if let newValue = (sender as? NSTextField)?.stringValue, let active = selectedElement {
             let selectedRow = self.worldTree.selectedRow
             if let item = self.worldTree.item(atRow: selectedRow) as? Element {
@@ -631,6 +638,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                 return !self.scene.activeItems.isEmpty
             }
             if action == #selector(duplicateItem) || action == #selector(inheritItem) {
+                if isSceneTextDocument { return false }
                 switch findTarget() {
                 case .WorldTree:
                     return true
@@ -677,6 +685,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     }
 
     @IBAction public func duplicateItem(_ sender: NSMenuItem) {
+        guard !refuseSceneTextEdit() else { return }
         switch findTarget() {
         case .WorldTree:
             if let active = self.selectedElement {
@@ -703,6 +712,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     }
 
     @IBAction public func inheritItem(_ sender: NSMenuItem) {
+        guard !refuseSceneTextEdit() else { return }
         switch findTarget() {
         case .WorldTree, .SceneView:
             if let active = self.selectedElement {
@@ -740,7 +750,17 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         }
     }
 
+    /// Refuses a structural edit of a scene-text document: the outline is not its text, and an edit there
+    /// would be lost by the next save. Canvas edits and the Code panel already write the scene text.
+    @discardableResult
+    func refuseSceneTextEdit(_ what: String = "editing the element structure") -> Bool {
+        guard isSceneTextDocument else { return false }
+        linkMessage("This document is saved from its scene text: \(what) is not available here.")
+        return true
+    }
+
     public func handleAddElement() {
+        guard !refuseSceneTextEdit("adding an element") else { return }
         let newEl = Element(name: "Unnamed element: " + String(itemIndex))
         self.itemIndex += 1
         var active: Element?
@@ -767,6 +787,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
     }
     public func handleRemoveElement() {
+        guard !refuseSceneTextEdit("removing an element") else { return }
         if let active = self.selectedElement {
             if let parent = active.parent {
                 //                _ = parent.remove(active)
@@ -858,13 +879,18 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     /// line for what the file does not have.
     func showLink(element: [String], node: String) {
         guard isViewLoaded, let document else { return }
-        view.window?.makeKeyAndOrderFront(nil)
+        if let window = view.window, window.isVisible {
+            window.makeKeyAndOrderFront(nil)
+        }
         guard let target = LinkOpen.target(in: document, element: element, node: node) else {
             linkMessage("No element \(element.joined(separator: ".")) in this file.")
             return
         }
         if let path = target.elementPath {
             editorViewController?.showSceneElement(path)
+            if let element = document.sceneElement(at: path) {
+                outlineSidebarController?.setSelectedElement(element, reveal: true)
+            }
             reloadSceneItems()
             guard !node.isEmpty else { return }
             let canvas = editorViewController?.sceneCanvas?.canvas
@@ -878,7 +904,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         }
         guard let selected = target.element else { return }
         onElementSelected(selected)
-        outlineSidebarController?.setSelectedElement(selected)
+        outlineSidebarController?.setSelectedElement(selected, reveal: true)
         guard !node.isEmpty else { return }
         if let item = target.item {
             scene?.setActiveItem(item)

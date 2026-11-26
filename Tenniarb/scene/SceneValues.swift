@@ -86,9 +86,25 @@ extension Scene {
     /// classic.SceneContext: the evaluator of el with the sizes of the scene: `width` and `height` come
     /// from the box the scene draws, `utils.textSize` from the measurer the caller builds it with.
     static func classicContext(_ tree: Tree, _ path: String, measurer: TextMeasurer) -> ClassicContext {
+        classicContext(measurer: measurer) { el, prev in
+            tree.build(path, measurer: measurer, classic: classicValues(el, prev))
+        }
+    }
+
+    /// classicContext of the element at node: the sizes come from the screen the scene builds for the node
+    /// itself, so a name with a dot, a repeat or a mounted file needs no path text.
+    static func classicContext(_ tree: Tree, _ node: Node, measurer: TextMeasurer) -> ClassicContext {
+        classicContext(measurer: measurer) { el, prev in
+            tree.buildElement(node, measurer: measurer, classic: classicValues(el, prev))
+        }
+    }
+
+    private static func classicContext(
+        measurer: TextMeasurer, build: @escaping (Element, ExecutionContextEvaluator?) -> Screen?
+    ) -> ClassicContext {
         { el in
             let ctx = ExecutionContext(
-                itemSize: itemSizes(tree, path, el, measurer: measurer),
+                itemSize: itemSizes(el, measurer: measurer, build: build),
                 measureText: { text, fontSize in
                     let (w, h) = measureText(measurer, text, fontSize)
                     return CGSize(width: w, height: h)
@@ -103,6 +119,15 @@ extension Scene {
     static func itemSizes(
         _ tree: Tree, _ path: String, _ el: Element, measurer: TextMeasurer
     ) -> (DiagramItem, ExecutionContextEvaluator) -> CGSize? {
+        itemSizes(el, measurer: measurer) { el, prev in
+            tree.build(path, measurer: measurer, classic: classicValues(el, prev))
+        }
+    }
+
+    /// itemSizes with the screen built by build: the sizes of one round answer every item of that view.
+    private static func itemSizes(
+        _ el: Element, measurer: TextMeasurer, build: @escaping (Element, ExecutionContextEvaluator?) -> Screen?
+    ) -> (DiagramItem, ExecutionContextEvaluator) -> CGSize? {
         var built: ExecutionContextEvaluator?
         var sizes: [DiagramItem: CGSize] = [:]
         var failed = false
@@ -111,7 +136,7 @@ extension Scene {
                 sizes = [:]
                 failed = false
                 built = prev
-                if let screen = tree.build(path, measurer: measurer, classic: classicValues(el, prev)) {
+                if let screen = build(el, prev) {
                     collectSizes(el, screen, &sizes)
                 } else {
                     failed = true

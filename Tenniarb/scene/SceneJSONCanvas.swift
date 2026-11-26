@@ -808,8 +808,8 @@ extension JSONCanvas {
         /// The canvas id of the n-th sibling item with the name of a link end.
         private func end(_ lk: Scene.Node, _ name: String, _ indexProp: String) -> String {
             var idx = 0
-            if let pr = findProp(lk, indexProp), let v = pr.num(0) {
-                idx = Int(v)
+            if let pr = findProp(lk, indexProp) {
+                idx = safeIndex(pr.num(0))
             }
             var n = 0
             for c in lk.parent?.content ?? [] where c.kind == .item && c.name == name {

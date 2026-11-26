@@ -486,6 +486,26 @@ final class SceneExportTests: SceneDocumentTestCase {
         XCTAssertGreaterThan(svg.utf8.count, 0)
     }
 
+    /// A classic element of a mixed file exports through the same classic values the canvas draws.
+    func testSVGOfAMixedClassicElementReadsTheModelValue() throws {
+        let root = try workspace()
+        let url = root.appendingPathComponent("mixed.tenn")
+        try """
+        element "Classic" {
+            item "A" { pos 0 0; value 41; title "value ${value}" }
+        }
+
+        element "Screen" { item "Root" { item "Child" { title "c" } } }
+        """.write(to: url, atomically: true, encoding: .utf8)
+        let (document, canvas) = try scene(url)
+        XCTAssertEqual(canvas.screen?.classic, true)
+
+        let out = root.appendingPathComponent("classic.svg")
+        try SceneExport(document: document, canvas: canvas).exportSVG(to: out)
+        let svg = try String(contentsOf: out, encoding: .utf8)
+        XCTAssertTrue(svg.contains("value 41"), "the SVG carries the classic value")
+    }
+
     func testExportSVGRefusesAClassicDocument() throws {
         let root = try workspace()
         let document = try document(classicTwoElements, in: root)

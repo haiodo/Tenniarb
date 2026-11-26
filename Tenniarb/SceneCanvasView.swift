@@ -213,10 +213,12 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
             drag = nil
         } else {
             let built: Scene.Screen?
+            let measurer = Scene.TextMeasurer()
+            let classic = el.flatMap { document?.classicValues(for: $0, measurer: measurer) }
             if let el {
-                built = tree.buildElement(el, measurer: Scene.TextMeasurer(), eval: sceneEvalVars)
+                built = tree.buildElement(el, measurer: measurer, eval: sceneEvalVars, classic: classic)
             } else {
-                built = tree.build("", measurer: Scene.TextMeasurer(), eval: sceneEvalVars)
+                built = tree.build("", measurer: measurer, eval: sceneEvalVars)
             }
             element = el ?? tree.main
             screen = built
@@ -737,7 +739,44 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
         guard editField == nil, let node = selectedNode, let tree else { return }
         guard part(at: selection) == nil, let source = tree.source(node.pos.file) else { return }
         select(nil)
-        apply(deleteEdit(source, node), in: node.pos.file)
+        let links = screen?.classic == true ? relatedLinks(of: node) : []
+        let edits = links.map { deleteEdit(source, $0) } + [deleteEdit(source, node)]
+        apply(mergedDeletes(edits), in: node.pos.file)
+    }
+
+    /// Deletes that touch or overlap become one edit: the text between them goes with them, and the next
+    /// range still ends before the start of this one.
+    private func mergedDeletes(_ edits: [Scene.TextEdit]) -> [Scene.TextEdit] {
+        var out: [Scene.TextEdit] = []
+        for edit in edits.sorted(by: { $0.start < $1.start }) {
+            if let last = out.last, edit.start <= last.end {
+                out[out.count - 1].end = max(last.end, edit.end)
+            } else {
+                out.append(edit)
+            }
+        }
+        return out.sorted { $0.start > $1.start }
+    }
+
+    /// The links of the same parent that name item, source or target, as Go's GetRelatedItems(item, true,
+    /// true), which only the classic model has: a link picks its ends by written name and index.
+    private func relatedLinks(of item: Scene.Node) -> [Scene.Node] {
+        guard let parent = item.parent else { return [] }
+        let same = parent.content.filter { $0.kind == .item && $0.name == item.name }
+        guard let nth = same.firstIndex(where: { $0 === item }) else { return [] }
+        func index(_ link: Scene.Node, _ prop: String) -> Int {
+            var value = 0
+            for p in link.props where p.name == prop {
+                if let valid = writtenLinkIndex(p.text(0)) { value = valid }
+            }
+            return value
+        }
+        return parent.content.filter { link in
+            guard link.kind == .link else { return false }
+            let from = link.from == item.name && index(link, "source-index") == nth
+            let to = link.to == item.name && index(link, "target-index") == nth
+            return from || to
+        }
     }
 
     /// The item a press selects: the deepest item there that draws something, else the deepest box that
@@ -894,6 +933,11 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     /// a drag may have moved the drawn items, and the file did not take it.
     @discardableResult
     private func apply(_ edit: Scene.TextEdit, in file: String) -> Bool {
+        apply([edit], in: file)
+    }
+
+    /// Applies edits of one file as one undo step; they must be ordered from the end of the text.
+    private func apply(_ edits: [Scene.TextEdit], in file: String) -> Bool {
         guard let document else {
             message = "the canvas is not attached to a document"
             needsDisplay = true
@@ -901,7 +945,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
         }
         guard let tree else { return false }
         do {
-            try document.applySceneEdit(edit, in: file)
+            try document.applySceneEdits(edits, in: file)
             if let next = document.sceneTree, next !== tree {
                 show(next)  // a canvas with no window controller hears nothing of the reload
             }
@@ -1711,4 +1755,13 @@ final class SceneCanvasScrollView: NSScrollView {
         canvas.frame = NSRect(origin: .zero, size: clip)
         canvas.zoomToFit()
     }
+}
+
+/// The source-index or target-index of a link as Go's parseIndex reads it: a written integer, else nil. An
+/// index outside Int is nil too, so no number in the file can trap the caller.
+func writtenLinkIndex(_ text: String?) -> Int? {
+    guard let text, text.range(of: #"^[+-]?\d+$"#, options: .regularExpression) != nil,
+        let value = Int(text)
+    else { return nil }
+    return value
 }

@@ -340,6 +340,7 @@ class EditorViewController: NSObject {
     }
 
     @objc private func extraSegmentAction(_ sender: NSSegmentedControl) {
+        if viewController?.refuseSceneTextEdit("adding or removing an item") == true { return }
         switch sender.selectedSegment {
         case 0:
             viewController?.scene?.addNewItem()

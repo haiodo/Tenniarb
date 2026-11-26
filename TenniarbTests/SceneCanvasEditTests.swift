@@ -316,6 +316,168 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         XCTAssertEqual(document.sceneText, before)
     }
 
+    /// Go scene delete removes only the node: links are the classic model's business, so a scene item
+    /// leaves the link that names it.
+    func testSceneDeleteLeavesTheLinksThatNameTheItem() throws {
+        let document = try document(
+            """
+            element Screen {
+                item Stage {
+                    item A { pos 0 0; width 80; height 40; title A }
+                    item B { pos 200 0; width 80; height 40; title B }
+                    link A B
+                }
+            }
+            """)
+        let before = try XCTUnwrap(document.sceneText)
+        let canvas = try canvas(document)
+        XCTAssertEqual(canvas.screen?.classic, false)
+        let item = try XCTUnwrap(path(in: canvas) { $0.src?.name == "A" })
+        canvas.select(item)
+        canvas.delete(nil)
+
+        let after = try XCTUnwrap(document.sceneText)
+        XCTAssertFalse(after.contains("item A"), after)
+        XCTAssertTrue(after.contains("link A B"), "a scene delete does not touch links: \(after)")
+        XCTAssertTrue(after.contains("item B"))
+        XCTAssertTrue(
+            document.sceneTree?.diagnostics.contains { $0.message.contains("link \"A\" \"B\"") } == true,
+            "the link left without its item is reported until it is removed too")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
+        XCTAssertFalse(document.isDocumentEdited)
+    }
+
+    /// A classic item takes the links that name it, as GetRelatedItems, in the same undo step as the item.
+    func testClassicDeleteRemovesTheLinksThatNameTheItem() throws {
+        let document = try document(
+            """
+            element "Classic" {
+                item A { pos 0 0; width 80; height 40; title A }
+                item B { pos 200 0; width 80; height 40; title B }
+                link A B
+            }
+            element "Screen" { item "Root" { item "Child" { title "c" } } }
+            """)
+        let before = try XCTUnwrap(document.sceneText)
+        let canvas = try canvas(document)
+        XCTAssertEqual(canvas.screen?.classic, true)
+        let item = try XCTUnwrap(path(in: canvas) { $0.src?.name == "A" })
+        canvas.select(item)
+        canvas.delete(nil)
+
+        let after = try XCTUnwrap(document.sceneText)
+        XCTAssertFalse(after.contains("item A"), after)
+        XCTAssertFalse(after.contains("link A B"), "the link of the deleted classic item goes with it: \(after)")
+        XCTAssertTrue(after.contains("item B"))
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
+        XCTAssertFalse(document.isDocumentEdited)
+    }
+
+    /// A link names its ends by written name and an integer index only: the repeat it picks goes with the
+    /// item, a foreign index stays, and the last valid command wins over an invalid one after it.
+    func testDeleteUsesWrittenIntegerLinkIndexes() throws {
+        let document = try document(
+            """
+            element "Classic" {
+                item A { pos 0 0; title A1 }
+                item A { pos 0 50; title A2 }
+                item B { pos 100 0; title B1 }
+                item B { pos 100 50; title B2 }
+                link A B
+                link A B { source-index 1 }
+                link A B { source-index 1.5 }
+                link A B { source-index 1; source-index 1.5 }
+                link A B { source-index 1.5; source-index 0 }
+                link B A { target-index 1 }
+            }
+            element "Screen" { item "Root" { item "Child" { title "c" } } }
+            """)
+        let before = try XCTUnwrap(document.sceneText)
+        let canvas = try canvas(document)
+        XCTAssertEqual(canvas.screen?.classic, true)
+        let item = try XCTUnwrap(path(in: canvas) { $0.src?.name == "A" })
+        canvas.select(item)
+        canvas.delete(nil)
+
+        let after = try XCTUnwrap(document.sceneText)
+        XCTAssertTrue(after.contains("title A2"), "the other A stays")
+        XCTAssertTrue(after.contains("link A B { source-index 1 }"), "the link of the second A stays")
+        XCTAssertTrue(after.contains("link A B { source-index 1; source-index 1.5 }"), "the last valid index is 1")
+        XCTAssertTrue(after.contains("link B A { target-index 1 }"), "the link of the second A as a target stays")
+        XCTAssertFalse(after.contains("source-index 1.5;"), "the last valid index here is 0")
+        XCTAssertFalse(after.contains("link A B { source-index 1.5 }"), "1.5 alone is not an index")
+        XCTAssertEqual(after.components(separatedBy: "link ").count - 1, 3, "links with index 0 go with the first A")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
+    }
+
+    /// A written index is an integer, as Go's parseIndex: a fraction and a number outside Int are not one
+    /// and never trap the conversion.
+    func testALinkIndexIsAWrittenInteger() {
+        XCTAssertEqual(writtenLinkIndex("1"), 1)
+        XCTAssertEqual(writtenLinkIndex("+2"), 2)
+        XCTAssertEqual(writtenLinkIndex("-1"), -1)
+        XCTAssertNil(writtenLinkIndex("1.5"))
+        XCTAssertNil(writtenLinkIndex("999999999999999999999"))
+        XCTAssertNil(writtenLinkIndex(nil))
+    }
+
+    /// Two deletes whose ranges touch or overlap become one edit, so a one-line item and its link leave the
+    /// next line whole.
+    func testDeleteMergesTouchingRangesInOneLine() throws {
+        let document = try document(
+            """
+            element "Classic" { item A { pos 0 0 }; link A B
+            item B { pos 0 50 } }
+            element "Screen" { item "Root" { item "Child" { title "c" } } }
+            """)
+        let before = try XCTUnwrap(document.sceneText)
+        let canvas = try canvas(document)
+        XCTAssertEqual(canvas.screen?.classic, true)
+        let item = try XCTUnwrap(path(in: canvas) { $0.src?.name == "A" })
+        canvas.select(item)
+        canvas.delete(nil)
+
+        let after = try XCTUnwrap(document.sceneText)
+        XCTAssertNotNil(document.sceneTree, "the merged edit leaves a file that parses: \(after)")
+        XCTAssertFalse(after.contains("item A"))
+        XCTAssertFalse(after.contains("link A B"))
+        XCTAssertTrue(after.contains("\nitem B { pos 0 50 } }"), "the next line is whole: \(after)")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
+    }
+
+    /// A command between the item and its link keeps its text: the two deletes do not merge over it.
+    func testDeleteKeepsACommandBetweenTheItemAndItsLink() throws {
+        let document = try document(
+            """
+            element "Classic" { item A { pos 0 0 }; gap 1; link A B
+            item B { pos 0 50 } }
+            element "Screen" { item "Root" { item "Child" { title "c" } } }
+            """)
+        let before = try XCTUnwrap(document.sceneText)
+        let canvas = try canvas(document)
+        XCTAssertEqual(canvas.screen?.classic, true)
+        let item = try XCTUnwrap(path(in: canvas) { $0.src?.name == "A" })
+        canvas.select(item)
+        canvas.delete(nil)
+
+        let after = try XCTUnwrap(document.sceneText)
+        XCTAssertFalse(after.contains("item A"))
+        XCTAssertFalse(after.contains("link A B"))
+        XCTAssertTrue(after.contains("gap 1"), "the command between them stays: \(after)")
+        XCTAssertTrue(after.contains("\nitem B { pos 0 50 } }"))
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
+    }
+
     func testDeleteRejectsPartAndMountedNode() throws {
         let document = try document(copiesDoc)
         let before = try XCTUnwrap(document.sceneText)
@@ -378,6 +540,96 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         XCTAssertEqual(
             canvas.placed(at: path)?.r.prop("title")?.text(0), "Titled", "the old title is drawn again")
         XCTAssertEqual(canvas.selection, path)
+    }
+
+    /// A classic element of a mixed document is drawn by the classic profile of the scene canvas, and its
+    /// title edit is written into the file's text, not into a model that Save would drop.
+    func testAClassicElementOfAMixedDocumentKeepsItsEditInTheText() throws {
+        let document = try document(
+            """
+            element "Classic" {
+                item "A" {
+                    pos 10 10
+                    value 41
+                    title "value ${value}"
+                }
+                item "B" {
+                    pos 120 10
+                }
+                link "A" "B"
+            }
+
+            element "Screen" {
+                item "Root" {
+                    item "Child" {
+                        title "c"
+                    }
+                }
+            }
+            """)
+        let before = try XCTUnwrap(document.sceneText)
+        let canvas = try canvas(document)
+
+        XCTAssertEqual(canvas.screen?.classic, true, "\(canvas.message ?? "no screen")")
+        let path = try XCTUnwrap(path(in: canvas) { $0.r.name == "A" })
+        XCTAssertEqual(canvas.placed(at: path)?.r.prop("title")?.text(0), "value 41")
+        canvas.select(path)
+        canvas.beginTitleEdit()
+        canvas.editField?.stringValue = "changed"
+        canvas.endTitleEdit(commit: true)
+
+        let text = try XCTUnwrap(document.sceneText)
+        XCTAssertNotEqual(text, before)
+        XCTAssertTrue(text.contains("title changed"), "the classic half writes its own command, not a model copy")
+        XCTAssertFalse(text.contains(#"title "value ${value}""#))
+        XCTAssertTrue(document.isDocumentEdited)
+        XCTAssertEqual(canvas.placed(at: path)?.r.prop("title")?.text(0), "changed", "the hook is read from the new tree")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
+        XCTAssertFalse(document.isDocumentEdited)
+        canvas.show(document.sceneTree)
+        XCTAssertEqual(canvas.placed(at: path)?.r.prop("title")?.text(0), "value 41", "undo brings the old values back")
+    }
+
+    /// A title edited on the classic half of a page survives Save and Reopen as the text of the file.
+    func testAClassicTitleOfAMixedDocumentSurvivesReopen() throws {
+        let root = try workspace()
+        let url = root.appendingPathComponent("mixed.tenn")
+        try """
+        element "Classic" {
+            item "A" {
+                pos 10 10
+                value 41
+                title "value ${value}"
+            }
+        }
+
+        element "Screen" {
+            item "Root" {
+                item "Child" {
+                    title "c"
+                }
+            }
+        }
+        """.write(to: url, atomically: true, encoding: .utf8)
+
+        let first = try openTestDocument(url)
+        let view = try canvas(first)
+        let item = try XCTUnwrap(path(in: view) { $0.r.name == "A" })
+        view.select(item)
+        view.beginTitleEdit()
+        view.editField?.stringValue = "Saved title"
+        view.endTitleEdit(commit: true)
+        let changed = try XCTUnwrap(first.sceneText)
+        XCTAssertTrue(changed.contains("Saved title"))
+        try first.write(to: url, ofType: "tenn")
+
+        let reopened = try openTestDocument(url)
+        let again = try canvas(reopened)
+        XCTAssertEqual(reopened.sceneText, changed)
+        XCTAssertEqual(again.screen?.classic, true)
+        XCTAssertTrue(try XCTUnwrap(again.screen).boxes().contains { $0.lines == ["Saved title"] })
     }
 
     func testEscapeLeavesTheTitleAlone() throws {

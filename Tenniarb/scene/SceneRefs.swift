@@ -427,10 +427,15 @@ private final class RefFinder {
 
 /// The source-index or target-index of a link; the last one written wins, 0 when none.
 private func linkIndex(_ l: Scene.Node, _ prop: String) -> Int {
-    guard let v = l.prop(prop)?.num(0) else {
-        return 0
-    }
-    return Int(v)
+    safeIndex(l.prop(prop)?.num(0))
+}
+
+/// A number as an item index: truncated toward zero, 0 when it is not finite or does not fit Int.
+func safeIndex(_ value: Double?) -> Int {
+    guard let value, value.isFinite else { return 0 }
+    let limit = 9_223_372_036_854_775_808.0  // 2^63, the first value Int cannot hold
+    guard value >= -limit, value < limit else { return 0 }
+    return Int(value)
 }
 
 /// A node a path names from the root of an instance, with the place it holds in its parent.

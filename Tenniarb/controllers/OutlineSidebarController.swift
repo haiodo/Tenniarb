@@ -995,10 +995,10 @@ final class SceneItemsOutlineView: NSOutlineView {
 /// A component as the browser draws it: the piece fitted into the box, centered on a transparent
 /// background. An item is its part of the element it sits in, an element whole (go/app/component_preview.go).
 enum ComponentPreview {
-    /// Where the component is drawn in its own element; nil when everything in it draws nothing.
+    /// The screen the preview draws for node: the element or file it sits in built as the canvas builds it,
+    /// with no classic values, as go/app/component_preview.go.
     @MainActor
-    static func image(tree: Scene.Tree, node: Scene.Node, size: NSSize = NSSize(width: 160, height: 100)) -> NSImage? {
-        // The canvas builds elements, so an item is drawn as its part of the element it sits in.
+    static func previewScreen(tree: Scene.Tree, node: Scene.Node) -> Scene.Screen? {
         var build = node
         if node.kind != .element && node.kind != .file {
             for p in sequence(first: node.parent, next: { $0?.parent }) {
@@ -1008,8 +1008,13 @@ enum ComponentPreview {
                 }
             }
         }
-        guard let screen = tree.buildElement(build, measurer: Scene.TextMeasurer(), eval: sceneEvalVars),
-            let piece = placed(screen.placed(), of: node)
+        return tree.buildElement(build, measurer: Scene.TextMeasurer(), eval: sceneEvalVars)
+    }
+
+    /// Where the component is drawn in its own element; nil when everything in it draws nothing.
+    @MainActor
+    static func image(tree: Scene.Tree, node: Scene.Node, size: NSSize = NSSize(width: 160, height: 100)) -> NSImage? {
+        guard let screen = previewScreen(tree: tree, node: node), let piece = placed(screen.placed(), of: node)
         else { return nil }
         let box = bounds(piece)
         guard box.width > 0, box.height > 0 else { return nil }

@@ -312,6 +312,27 @@ final class SceneEditTests: SceneDocumentTestCase {
         XCTAssertFalse(document.isDocumentEdited)
     }
 
+    /// Edits of one text run from its end: one that reaches into an applied range is refused whole, so a
+    /// deletion cannot swallow the text another edit already changed.
+    func testEditsThatOverlapAreRefused() throws {
+        let root = try workspace()
+        let url = try copy("web/fixtures/scene/scene-text.tenn", to: root)
+        let document = try openTestDocument(url)
+
+        let text = try XCTUnwrap(document.sceneText)
+        let tree = try XCTUnwrap(document.sceneTree)
+        let leaf = try node(tree, "Rules.Stage.LeafTitle")
+        let inner = Scene.TextEdit(start: leaf.range.start + 1, end: leaf.range.start + 2, new: "")
+        let outer = Scene.TextEdit(start: leaf.range.start, end: leaf.range.start + 2, new: "")
+
+        XCTAssertThrowsError(try document.applySceneEdits([inner, outer], in: leaf.pos.file)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("overlap"), error.localizedDescription)
+        }
+        XCTAssertEqual(document.sceneText, text)
+        XCTAssertTrue(document.sceneTree === tree)
+        XCTAssertFalse(document.isDocumentEdited)
+    }
+
     func testAnEditOfAMountedFileIsRefused() throws {
         let root = try workspace()
         let url = try copy("web/fixtures/scene/library-screen.tenn", to: root)

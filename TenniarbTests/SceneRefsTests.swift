@@ -355,6 +355,15 @@ final class SceneRefsTests: XCTestCase {
         XCTAssertNil(refEdit(bad, "c"), "a path the format cannot read is left alone")
     }
 
+    func testAnIndexOutsideIntReadsAsZero() {
+        XCTAssertEqual(safeIndex(1.5), 1, "the renderer still truncates")
+        XCTAssertEqual(safeIndex(-1.5), -1)
+        XCTAssertEqual(safeIndex(1e300 * 1e300), 0, "a value that overflows Double")
+        XCTAssertEqual(safeIndex(Double.greatestFiniteMagnitude), 0)
+        XCTAssertEqual(safeIndex(.nan), 0)
+        XCTAssertEqual(safeIndex(nil), 0)
+    }
+
     func testApplyEditsAppliesFromTheEndAndRefusesOverlap() throws {
         let text = "abc"
         let edits = [

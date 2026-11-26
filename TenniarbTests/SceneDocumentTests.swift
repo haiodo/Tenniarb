@@ -98,6 +98,7 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         let document = try openTestDocument(url)
 
         XCTAssertNil(document.sceneTree)
+        XCTAssertEqual(document.documentKind, .diagram)
         let store = try XCTUnwrap(document.store)
         XCTAssertEqual(store.model.modelName, "Example.tenn")
         XCTAssertFalse(store.model.elements.isEmpty)
@@ -111,6 +112,7 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         let document = try openTestDocument(url)
 
         let tree = try XCTUnwrap(document.sceneTree)
+        XCTAssertEqual(document.documentKind, .scene)
         XCTAssertEqual(tree.main?.pos.file, "auto-layout-tour.tenn")
         XCTAssertEqual(tree.entry, "")
         XCTAssertEqual(tree.fatalCount, 0, "\(tree.diagnostics)")
@@ -261,6 +263,299 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         XCTAssertEqual(canvas.screen?.name, "Inbox")
         XCTAssertEqual(canvas.screen?.w, 640, "the screen of the document is drawn")
         XCTAssertNotNil(canvas.placed)
+    }
+
+    // MARK: - Mixed documents
+
+    private let mixedDocument = """
+        element "Classic" {
+            item "A" {
+                pos 10 10
+                value 41
+                title "value ${value}"
+            }
+            item "B" {
+                pos 120 10
+            }
+            link "A" "B"
+        }
+
+        element "Screen" {
+            item "Root" {
+                auto-layout row
+                item "Child" {
+                    title "c"
+                }
+            }
+        }
+        """
+
+    /// A mixed file keeps the scene tree and draws each element by its own profile: the classic one reads
+    /// the values of the element model, the scene one keeps the scene evaluator.
+    func testMixedDocumentDrawsEachElementByItsProfile() throws {
+        let root = try workspace(["mixed.tenn": mixedDocument])
+        let document = try openTestDocument(root.appendingPathComponent("mixed.tenn"))
+
+        XCTAssertEqual(document.documentKind, .mixed)
+        let tree = try XCTUnwrap(document.sceneTree)
+        XCTAssertEqual(tree.fatalCount, 0, "\(tree.diagnostics)")
+        let rows = try XCTUnwrap(document.store?.model.elements)
+        XCTAssertEqual(rows.map(\.name), ["Classic", "Screen"], "the outline lists the elements of the file")
+        XCTAssertEqual(document.sceneElementPath(of: rows[0]), [0])
+        XCTAssertEqual(document.sceneElementPath(of: rows[1]), [1])
+
+        let canvas = SceneCanvasView(frame: .zero)
+        canvas.document = document
+        canvas.show(tree)
+
+        canvas.showElement([0])
+        XCTAssertEqual(canvas.screen?.classic, true, "\(canvas.message ?? "no screen")")
+        let boxes = try XCTUnwrap(canvas.screen).boxes()
+        let a = try XCTUnwrap(boxes.first { $0.name == "A" })
+        XCTAssertEqual(a.lines, ["value 41"], "the classic element reads the value of its item, not scene scope")
+        XCTAssertTrue(boxes.contains { $0.name == "B" })
+        XCTAssertFalse(canvas.screen?.links().isEmpty ?? true, "the classic link is drawn")
+
+        canvas.showElement([1])
+        XCTAssertEqual(canvas.screen?.classic, false, "\(canvas.message ?? "no screen")")
+        XCTAssertEqual(canvas.screen?.boxes().map(\.name), ["Screen", "Root", "Child"])
+
+        canvas.showElement([0])
+        XCTAssertEqual(canvas.screen?.classic, true, "a step back shows the classic element again")
+    }
+
+    /// Open Link and the history name the element by its path, and both profiles are found: the classic
+    /// item and the scene node select in the picture of their own element.
+    func testMixedDocumentLinksAndHistoryResolveBothProfiles() throws {
+        let root = try workspace(["mixed.tenn": mixedDocument])
+        let document = try openTestDocument(root.appendingPathComponent("mixed.tenn"))
+        let tree = try XCTUnwrap(document.sceneTree)
+
+        let classicNode = try XCTUnwrap(tree.main?.elems.first)
+        let sceneNode = try XCTUnwrap(tree.main?.elems.last)
+        XCTAssertEqual(CommentPaths.elementPath(of: classicNode), ["Classic"])
+        XCTAssertEqual(CommentPaths.elementPath(of: sceneNode), ["Screen"])
+        XCTAssertEqual(CommentPaths.nodePath(of: try XCTUnwrap(CommentPaths.node(at: "A", from: classicNode)), from: classicNode), "A")
+        XCTAssertEqual(
+            CommentPaths.nodePath(
+                of: try XCTUnwrap(CommentPaths.node(at: "Root.Child", from: sceneNode)), from: sceneNode), "Root.Child")
+
+        let classic = try XCTUnwrap(LinkOpen.target(in: document, element: ["Classic"], node: "A"))
+        XCTAssertEqual(classic.elementPath, [0])
+        XCTAssertEqual(classic.nodePath, "A")
+        let scene = try XCTUnwrap(LinkOpen.target(in: document, element: ["Screen"], node: "Root.Child"))
+        XCTAssertEqual(scene.elementPath, [1])
+        XCTAssertEqual(scene.nodePath, "Root.Child")
+
+        let canvas = SceneCanvasView(frame: .zero)
+        canvas.document = document
+        canvas.show(tree)
+        canvas.showElement(classic.elementPath)
+        XCTAssertEqual(canvas.screen?.classic, true)
+        XCTAssertTrue(canvas.selectNode(try XCTUnwrap(classic.nodePath)))
+        XCTAssertEqual(canvas.placed(at: canvas.selection)?.r.name, "A", "the link selects the classic item")
+
+        canvas.showElement(scene.elementPath)
+        XCTAssertEqual(canvas.screen?.classic, false)
+        XCTAssertTrue(canvas.selectNode(try XCTUnwrap(scene.nodePath)))
+        XCTAssertEqual(canvas.placed(at: canvas.selection)?.r.name, "Child", "the link selects the scene node")
+
+        let entry = NavigationEntry(element: ["Classic"], nodes: ["A"])
+        let place = try XCTUnwrap(NavigateResolve.scene(entry, in: tree))
+        XCTAssertEqual(place.path, [0])
+        XCTAssertEqual(place.nodes.map(\.name), ["A"])
+        canvas.showElement(place.path)
+        XCTAssertEqual(canvas.screen?.classic, true, "Back shows the classic element with its profile")
+        let sceneEntry = NavigationEntry(element: ["Screen"], nodes: ["Root.Child"])
+        let scenePlace = try XCTUnwrap(NavigateResolve.scene(sceneEntry, in: tree))
+        XCTAssertEqual(scenePlace.path, [1])
+        XCTAssertEqual(scenePlace.nodes.map(\.name), ["Child"])
+    }
+
+    /// The values of a classic element follow the drawn node to its model element by written names and
+    /// repeats: a second A reads its own value, a name with a dot is not a path. A mount keeps its own
+    /// `--from-file` element with no items, as in Go, so the items of the mounted file get no values.
+    func testMixedClassicValuesFollowRepeatsAndDottedNamesButNotMounts() throws {
+        let root = try workspace([
+            "main.tenn": """
+            element "A" { item "A" { pos 0 0; value 1; title "one ${value}" } }
+            element "A" { item "A" { pos 0 0; value 2; title "two ${value}" } }
+            element "v1.0" { item "A" { pos 0 0; value 3; title "dot ${value}" } }
+            element "kit" --from-file "kit.tenn"
+            element "Screen" { item "Root" { item "Child" { title "c" } } }
+            """,
+            "kit.tenn": """
+            item "A" {
+                pos 0 0
+                value 41
+                title "v ${value}"
+            }
+            """,
+            "mount.tenn": """
+            element "kit" --from-file "kit.tenn"
+            """,
+        ])
+        let document = try openTestDocument(root.appendingPathComponent("main.tenn"))
+        let tree = try XCTUnwrap(document.sceneTree)
+        let rows = try XCTUnwrap(document.store?.model.elements)
+        XCTAssertEqual(rows.map(\.name), ["A", "A", "v1.0", "kit", "Screen"])
+
+        let canvas = SceneCanvasView(frame: .zero)
+        canvas.document = document
+        canvas.show(tree)
+
+        func shown(_ path: [Int], _ line: String) throws {
+            canvas.showElement(path)
+            XCTAssertEqual(canvas.screen?.classic, true, "\(canvas.message ?? "no screen")")
+            let item = try XCTUnwrap(canvas.screen?.boxes().first { $0.name == "A" && !$0.lines.isEmpty })
+            XCTAssertEqual(item.lines, [line])
+        }
+        try shown([0], "one 1")
+        try shown([1], "two 2")
+        try shown([2], "dot 3")
+        canvas.showElement([3])
+        XCTAssertEqual(canvas.screen?.classic, true, "\(canvas.message ?? "no screen")")
+        let mountA = try XCTUnwrap(canvas.screen?.boxes().first { $0.name == "A" })
+        XCTAssertEqual(mountA.lines, ["A"], "the title expression is not resolved and the item draws its name")
+        XCTAssertFalse(
+            canvas.screen?.boxes().flatMap(\.lines).contains("v 41") ?? true,
+            "a mount is the --from-file element of the main file, so the mounted items read no model values")
+        canvas.showElement([4])
+        XCTAssertEqual(canvas.screen?.classic, false)
+
+        // A document that only mounts a file is a scene; its row draws the mounted items without values and
+        // does not fail without a hook.
+        let mounted = try openTestDocument(root.appendingPathComponent("mount.tenn"))
+        XCTAssertEqual(mounted.documentKind, .scene)
+        let mountCanvas = SceneCanvasView(frame: .zero)
+        mountCanvas.document = mounted
+        mountCanvas.show(try XCTUnwrap(mounted.sceneTree))
+        mountCanvas.showElement([0])
+        XCTAssertEqual(mountCanvas.screen?.classic, true, "\(mountCanvas.message ?? "no screen")")
+        let onlyA = try XCTUnwrap(mountCanvas.screen?.boxes().first { $0.name == "A" })
+        XCTAssertEqual(onlyA.lines, ["A"], "the item is drawn; its title expression stays unresolved")
+        XCTAssertFalse(
+            mountCanvas.screen?.boxes().flatMap(\.lines).contains("v 41") ?? true,
+            "the scene still builds without a classic hook for the mount")
+    }
+
+    /// An element of a mounted file is outside the main file, as Go's classic.Hook: no model values reach
+    /// it, and a page or a component preview builds it without a hook.
+    func testAnElementInsideAMountGetsNoClassicValues() throws {
+        let root = try workspace([
+            "main.tenn": """
+            element "Classic" { item "A" { pos 0 0; value 41; title "v ${value}" } }
+            element "kit" --from-file "lib.tenn"
+            element "Screen" { item "Root" { item "Child" { title "c" } } }
+            """,
+            "lib.tenn": """
+            element "Card" {
+                item "A" { pos 0 0; value 41; title "v ${value}" }
+            }
+            """,
+        ])
+        let document = try openTestDocument(root.appendingPathComponent("main.tenn"))
+        let tree = try XCTUnwrap(document.sceneTree)
+        let main = try XCTUnwrap(tree.main?.elems.first)
+        let card = try XCTUnwrap(tree.file("lib.tenn")?.elems.first)
+        XCTAssertNotNil(document.classicValues(for: main, measurer: Scene.TextMeasurer()), "the main file keeps its hook")
+        XCTAssertNil(document.classicValues(for: card, measurer: Scene.TextMeasurer()), "a mounted element has no hook")
+
+        let measurer = Scene.TextMeasurer()
+        let page = try XCTUnwrap(
+            tree.buildElement(
+                card, measurer: measurer, eval: sceneEvalVars,
+                classic: document.classicValues(for: card, measurer: measurer)))
+        XCTAssertEqual(page.boxes().first { $0.name == "A" }?.lines, ["A"], "the title is not resolved")
+        XCTAssertFalse(page.boxes().flatMap(\.lines).contains("v 41"), "the page carries no classic value")
+
+        let preview = try XCTUnwrap(ComponentPreview.previewScreen(tree: tree, node: card))
+        XCTAssertEqual(preview.boxes().first { $0.name == "A" }?.lines, ["A"], "the preview has no classic value")
+        XCTAssertFalse(preview.boxes().flatMap(\.lines).contains("v 41"), "the preview carries no classic value")
+        XCTAssertFalse(preview.boxes().flatMap(\.lines).contains("v 41"), "the preview carries no classic value")
+        XCTAssertNotNil(ComponentPreview.image(tree: tree, node: card), "the preview draws without classic values")
+    }
+
+    /// The classic values are chosen per element, not by the kind read at open: a classic element added to a
+    /// scene by a text edit reads its model values at once.
+    func testAClassicElementAddedToASceneReadsValuesWithoutReopen() throws {
+        let root = try workspace([
+            "late.tenn": """
+            element "Screen" {
+                item "Root" { auto-layout row; item "Child" { title "c" } }
+            }
+            """
+        ])
+        let document = try openTestDocument(root.appendingPathComponent("late.tenn"))
+        XCTAssertEqual(document.documentKind, .scene)
+        let end = try XCTUnwrap(document.sceneText).utf8.count
+        try document.applySceneEdit(
+            Scene.TextEdit(
+                start: end, end: end,
+                new: "\nelement \"Late\" { item \"A\" { pos 0 0; value 7; title \"late ${value}\" } }\n"),
+            in: "late.tenn")
+        XCTAssertEqual(document.documentKind, .scene, "the kind read at open is stale")
+
+        let canvas = SceneCanvasView(frame: .zero)
+        canvas.document = document
+        canvas.show(try XCTUnwrap(document.sceneTree))
+        canvas.showElement([1])
+        XCTAssertEqual(canvas.screen?.classic, true, "\(canvas.message ?? "no screen")")
+        let item = try XCTUnwrap(canvas.screen?.boxes().first { $0.name == "A" })
+        XCTAssertEqual(item.lines, ["late 7"])
+    }
+
+    /// Only a document whose elements live in scene text is read-only in the outline: a diagram keeps the
+    /// model path, while scene and mixed files would drop an outline edit at Save.
+    func testOnlySceneTextDocumentsRefuseOutlineEdits() throws {
+        let root = try workspace(["mixed.tenn": mixedDocument])
+        let diagram = try openTestDocument(copy("web/fixtures/Example.tenn", to: root))
+        let scene = try openTestDocument(copy("web/fixtures/scene/auto-layout-tour.tenn", to: root))
+        let mixed = try openTestDocument(root.appendingPathComponent("mixed.tenn"))
+
+        for (document, expected) in [(diagram, false), (scene, true), (mixed, true)] {
+            let vc = ViewController()
+            vc.document = document
+            XCTAssertEqual(vc.isSceneTextDocument, expected, document.store?.model.modelName ?? "a document")
+        }
+    }
+
+    /// A mounted file stays one outline row without children, as in a scene, and its root items are drawn
+    /// on the row's element.
+    func testMixedDocumentOutlineKeepsAMountAsOneRow() throws {
+        let root = try workspace([
+            "mixed.tenn": """
+            element "Classic" {
+                item "A" {
+                    pos 0 0
+                }
+            }
+
+            element "kit" --from-file "kit.tenn"
+            """,
+            "kit.tenn": """
+            item "Root" {
+                item "Child" {
+                    title "c"
+                }
+            }
+            """,
+        ])
+        let document = try openTestDocument(root.appendingPathComponent("mixed.tenn"))
+        let tree = try XCTUnwrap(document.sceneTree)
+        let rows = try XCTUnwrap(document.store?.model.elements)
+
+        XCTAssertEqual(rows.map(\.name), ["Classic", "kit"])
+        XCTAssertTrue(rows[1].elements.isEmpty, "the mounted file is not parsed into the outline")
+        XCTAssertTrue(rows[1].items.isEmpty)
+        XCTAssertEqual(document.sceneElementPath(of: rows[1]), [1])
+
+        let canvas = SceneCanvasView(frame: .zero)
+        canvas.document = document
+        canvas.show(tree)
+        canvas.showElement([1])
+        XCTAssertEqual(canvas.screen?.classic, false, "\(canvas.message ?? "no screen")")
+        XCTAssertEqual(canvas.screen?.boxes().map(\.name), ["kit", "Root", "Child"])
     }
 
     /// The Items pane lists what the canvas draws: the rows of the shown element, and a row selects its
@@ -1581,6 +1876,69 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         let row = outline.row(forItem: d)
         XCTAssertEqual(row, outline.selectedRow)
         XCTAssertTrue(outline.visibleRect.intersects(outline.rect(ofRow: row)), "the row is in view")
+    }
+
+    /// Open Link opens a collapsed parent of the target's row before selecting it, as history does.
+    func testOpenLinkOpensACollapsedParentOfTheRow() throws {
+        let url = try workspace([
+            "nested.tenn": """
+            element C {
+                element D {
+                    item Row { auto-layout row }
+                }
+            }
+            """
+        ]).appendingPathComponent("nested.tenn")
+        let document = try openTestDocument(url)
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        vc.view.window?.contentView?.layoutSubtreeIfNeeded()
+        let outline = try XCTUnwrap(vc.worldTree)
+        outline.layoutSubtreeIfNeeded()
+        let rows = try XCTUnwrap(document.store?.model.elements)
+        let c = try XCTUnwrap(rows.first { $0.name == "C" })
+        let d = try XCTUnwrap(c.elements.first { $0.name == "D" })
+        outline.collapseItem(c)
+        XCTAssertLessThan(outline.row(forItem: d), 0, "the row of D is hidden under C")
+
+        vc.showLink(element: ["C", "D"], node: "Row")
+
+        XCTAssertTrue(outline.isItemExpanded(c), "Open Link opens the parent")
+        let row = outline.row(forItem: d)
+        XCTAssertEqual(row, outline.selectedRow)
+        XCTAssertTrue(outline.visibleRect.intersects(outline.rect(ofRow: row)), "the row is in view")
+    }
+
+    /// Open Link on a classic tree opens the collapsed parent of the target row as well.
+    func testOpenLinkOpensACollapsedParentOfAClassicRow() throws {
+        let url = try workspace([
+            "nested.tenn": """
+            element C {
+                element D {
+                    item Row { pos 0 0 }
+                }
+            }
+            """
+        ]).appendingPathComponent("nested.tenn")
+        let document = try openTestDocument(url)
+        XCTAssertNil(document.sceneTree)
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        vc.view.window?.contentView?.layoutSubtreeIfNeeded()
+        let outline = try XCTUnwrap(vc.worldTree)
+        outline.layoutSubtreeIfNeeded()
+        let rows = try XCTUnwrap(document.store?.model.elements)
+        let c = try XCTUnwrap(rows.first { $0.name == "C" })
+        let d = try XCTUnwrap(c.elements.first { $0.name == "D" })
+        outline.collapseItem(c)
+        XCTAssertLessThan(outline.row(forItem: d), 0, "the row of D is hidden under C")
+
+        vc.showLink(element: ["C", "D"], node: "Row")
+
+        XCTAssertTrue(outline.isItemExpanded(c), "Open Link opens the parent")
+        XCTAssertEqual(outline.row(forItem: d), outline.selectedRow)
     }
 
     /// An entry whose node the file lost is skipped for the older one, and it stays in the list.

@@ -44,15 +44,16 @@ class OutlineNSOutlineView: NSOutlineView, NSMenuItemValidation, NSMenuDelegate 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if let action = menuItem.action {
             let el = item(atRow: selectedRow) as? Element
+            let readOnly = (delegate as? OutlineViewControllerDelegate)?.controller.isSceneTextDocument == true
 
             if action == #selector(cut) {
-                return el != nil
+                return el != nil && !readOnly
             } else if action == #selector(copy(_:)) {
                 return el != nil
             } else if action == #selector(cut(_:)) {
-                return el != nil
+                return el != nil && !readOnly
             } else if action == #selector(paste(_:)) {
-                return ClipboardUtils.canPaste()
+                return ClipboardUtils.canPaste() && !readOnly
             }
         }
 
@@ -62,6 +63,11 @@ class OutlineNSOutlineView: NSOutlineView, NSMenuItemValidation, NSMenuDelegate 
         return true
     }
     @objc func cut(_ sender: NSObject) {
+        if let delegate = self.delegate as? OutlineViewControllerDelegate,
+            delegate.controller.refuseSceneTextEdit("cutting an element")
+        {
+            return
+        }
         self.copy(sender)
         if let delegate = self.delegate as? OutlineViewControllerDelegate {
             delegate.controller.handleRemoveElement()
@@ -76,6 +82,11 @@ class OutlineNSOutlineView: NSOutlineView, NSMenuItemValidation, NSMenuDelegate 
     }
 
     @objc func paste(_ sender: NSObject) {
+        if let delegate = self.delegate as? OutlineViewControllerDelegate,
+            delegate.controller.refuseSceneTextEdit("pasting an element")
+        {
+            return
+        }
         if let delegate = self.delegate as? OutlineViewControllerDelegate,
             let root = item(atRow: selectedRow) as? Element
         {
@@ -109,6 +120,11 @@ class OutlineNSOutlineView: NSOutlineView, NSMenuItemValidation, NSMenuDelegate 
     }
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 {
+            if let delegate = self.delegate as? OutlineViewControllerDelegate,
+                delegate.controller.refuseSceneTextEdit()
+            {
+                return
+            }
             editColumn(0, row: self.selectedRow, with: nil, select: true)
             return
         }
@@ -148,14 +164,17 @@ class OutlineViewControllerDelegate: NSObject, NSOutlineViewDataSource, NSOutlin
     }
 
     func outlineView(_ outlineView: NSOutlineView, shouldEdit tableColumn: NSTableColumn?, item: Any) -> Bool {
-        return true
+        return !controller.isSceneTextDocument
     }
 
     func control(_ control: NSControl, textShouldBeginEditing fieldEditor: NSText) -> Bool {
-        return true
+        return !controller.isSceneTextDocument
     }
 
     func keyDown(for event: NSEvent, _ outline: OutlineNSOutlineView) -> Bool {
+        if event.characters == "\t" || event.characters == "\u{0D}" {
+            if controller.refuseSceneTextEdit() { return true }
+        }
         if event.characters == "\t" {
             self.controller.scene?.addTopItem()
             self.controller.scene.window?.makeFirstResponder(self.controller.scene)
@@ -191,6 +210,12 @@ class OutlineViewControllerDelegate: NSObject, NSOutlineViewDataSource, NSOutlin
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         let selectedIndex = controller.worldTree.selectedRow
 
+        if controller.isSceneTextDocument,
+            menuItem.action == #selector(addElementAction) || menuItem.action == #selector(duplicateElementAction)
+                || menuItem.action == #selector(deleteElementAction)
+        {
+            return false
+        }
         if let el = controller.worldTree.item(atRow: selectedIndex) as? Element {
             if menuItem.action == #selector(renameElementAction) {
                 return el.kind != .Root  // the root element of a diagram has no name of its own
@@ -348,6 +373,8 @@ class OutlineViewControllerDelegate: NSObject, NSOutlineViewDataSource, NSOutlin
             // Populate cell content
             if let tf = cellView?.textField {
                 tf.stringValue = el.name
+                tf.isEditable = !controller.isSceneTextDocument
+                tf.isSelectable = !controller.isSceneTextDocument
             }
 
             if let imageField = cellView?.imageView {
@@ -376,6 +403,7 @@ class OutlineViewControllerDelegate: NSObject, NSOutlineViewDataSource, NSOutlin
     }
 
     func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> NSPasteboardWriting? {
+        if controller.isSceneTextDocument { return nil }
 
         let pp = NSPasteboardItem()
 
@@ -406,6 +434,7 @@ class OutlineViewControllerDelegate: NSObject, NSOutlineViewDataSource, NSOutlin
     func outlineView(
         _ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?, proposedChildIndex index: Int
     ) -> NSDragOperation {
+        if controller.isSceneTextDocument { return [] }
 
         if let element = item as? Element, let dragItem = self.draggingItem {
             // Check if not moving item into one of its parents.
@@ -420,6 +449,10 @@ class OutlineViewControllerDelegate: NSObject, NSOutlineViewDataSource, NSOutlin
     }
 
     func outlineView(_ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
+        if controller.isSceneTextDocument {
+            draggingItem = nil
+            return false
+        }
 
         if let dragItem = self.draggingItem {
             if let element = item as? Element {

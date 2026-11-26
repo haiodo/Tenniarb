@@ -63,6 +63,14 @@ final class SceneExport {
 
     // MARK: - SVG
 
+    /// Builds one element with the values its classic profile reads, as the canvas does.
+    private func buildScreen(_ node: Scene.Node, in tree: Scene.Tree) -> Scene.Screen? {
+        let measurer = Scene.TextMeasurer()
+        return tree.buildElement(
+            node, measurer: measurer, eval: sceneEvalVars,
+            classic: document.classicValues(for: node, measurer: measurer))
+    }
+
     /// The element an SVG export draws: the one the canvas shows, else the first element of the file.
     private var svgElement: Scene.Node? {
         if let node = canvas?.screenNode, node.kind == .element { return node }
@@ -82,7 +90,7 @@ final class SceneExport {
         guard let el = svgElement else {
             throw SceneExportError("the document has no element to export")
         }
-        guard let screen = tree.buildElement(el, measurer: Scene.TextMeasurer(), eval: sceneEvalVars) else {
+        guard let screen = buildScreen(el, in: tree) else {
             throw SceneExportError("the scene of \(el.name) does not build")
         }
         guard !screen.placed().kids.isEmpty else {
@@ -150,7 +158,7 @@ final class SceneExport {
             let pages = scenePages(tree)
             result.total = pages.count
             for (i, node) in pages.enumerated() {
-                guard let screen = tree.buildElement(node, measurer: Scene.TextMeasurer(), eval: sceneEvalVars),
+                guard let screen = buildScreen(node, in: tree),
                     (node.kind != .file || !screen.placed().kids.isEmpty), let data = Self.pagePNG(screen)
                 else {
                     result.skipped.append(node.kind == .file ? "Root" : node.name)
@@ -198,7 +206,7 @@ final class SceneExport {
             let pages = scenePages(tree)
             result.total = pages.count
             for node in pages {
-                guard let screen = tree.buildElement(node, measurer: Scene.TextMeasurer(), eval: sceneEvalVars),
+                guard let screen = buildScreen(node, in: tree),
                     (node.kind != .file || !screen.placed().kids.isEmpty)
                 else {
                     result.skipped.append(node.kind == .file ? "Root" : node.name)

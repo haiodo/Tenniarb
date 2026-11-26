@@ -27,6 +27,17 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     /// The tree of a scene document, read in on open; nil for a classic one.
     @MainActor private(set) var sceneTree: Scene.Tree?
 
+    /// What the file held when it was read, as `kindOfModel` classified it. Classic values are chosen per
+    /// element, so an edit can make this stale; nothing reads it as a behavior switch.
+    @MainActor private(set) var documentKind: DocKind = .diagram
+
+    /// The element models parsed for the classic values of the scene tree, by file, and the element each
+    /// drawn node stands for; both die with the tree they were read from.
+    @MainActor private var classicModels: [String: ElementModel] = [:]
+    @MainActor private var classicElements: [ObjectIdentifier: Element] = [:]
+    /// The values of a drawn classic element by node; estimated names the measurer they were built with.
+    @MainActor private var classicHooks: [ObjectIdentifier: (estimated: Bool, hook: Scene.ClassicFunc)] = [:]
+
     /// The text a scene document holds now: every edit goes through it, and a save writes it.
     @MainActor private(set) var sceneText: String?
 
@@ -266,10 +277,11 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
 
             // The kind reads the parsed model, as go/app does; a scene document then keeps the tree and
             // drops the model, so its file is never treated as a classic diagram.
-            if kindOfModel(elementModel) != .diagram {
+            let kind = kindOfModel(elementModel)
+            if kind != .diagram {
                 let openScene = {
                     MainActor.assumeIsolated {
-                        self.readScene(url, text: storedValue)
+                        self.readScene(url, text: storedValue, kind: kind)
                         self.setDiskStamp(stamp)
                     }
                 }
@@ -306,6 +318,8 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
 
     /// Puts a classic document in the window, dropping the scene of a document read before.
     @MainActor private func showClassic(_ elementModel: ElementModel) {
+        documentKind = .diagram
+        clearClassicValues()
         sceneTree = nil
         sceneText = nil
         savedSceneText = nil
@@ -318,7 +332,9 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
 
     /// Opens a scene document: the tree is kept, the outline stays empty, and the text is what an edit
     /// changes and a save writes.
-    @MainActor private func readScene(_ url: URL, text: String) {
+    @MainActor private func readScene(_ url: URL, text: String, kind: DocKind) {
+        documentKind = kind
+        clearClassicValues()
         let root = workspaceRoot(url)
         sceneRoot = root
         sceneText = text
@@ -354,6 +370,70 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     private func sceneProblems() -> String? {
         let reasons = sceneTree?.diagnostics.filter { !$0.warn }.prefix(5).map(\.message) ?? []
         return reasons.isEmpty ? nil : reasons.joined(separator: "\n")
+    }
+
+    /// The values an element reads in its classic profile, as go/app's sceneOptions: its properties come
+    /// from the element model, not from the scene scope. Only nodes of the main file get a hook: an element
+    /// of a mounted file keeps its own evaluator, as `classic.Hook` gives nil there. An element that is a
+    /// scene element gets no hook; a mount is the element `--from-file` of the main file, as in Go, so the
+    /// file's items get no values.
+    @MainActor
+    func classicValues(for node: Scene.Node, measurer: Scene.TextMeasurer) -> Scene.ClassicFunc? {
+        guard node.kind == .element, let tree = sceneTree, node.pos.file == tree.main?.pos.file else {
+            return nil
+        }
+        let key = ObjectIdentifier(node)
+        if let hit = classicHooks[key], hit.estimated == measurer.estimated { return hit.hook }
+        let element: Element
+        if let known = classicElements[key] {
+            element = known
+        } else {
+            guard let found = modelElement(for: node) else { return nil }
+            classicElements[key] = found
+            element = found
+        }
+        guard !Tenniarb.sceneElement(element) else { return nil }
+        let hook = Scene.classicValues(
+            element, Scene.classicContext(tree, node, measurer: measurer)(element))
+        classicHooks[key] = (measurer.estimated, hook)
+        return hook
+    }
+
+    /// Forgets the parsed models and hooks of a tree that is gone or changed.
+    @MainActor
+    private func clearClassicValues() {
+        classicModels = [:]
+        classicElements = [:]
+        classicHooks = [:]
+    }
+
+    /// The element model of file, parsed once per tree.
+    @MainActor
+    private func classicModel(of file: String) -> ElementModel? {
+        if let known = classicModels[file] { return known }
+        guard let tree = sceneTree, let text = tree.source(file) else { return nil }
+        let parser = TennParser()
+        let node = parser.parse(text)
+        guard !parser.errors.hasErrors() else { return nil }
+        let model = ElementModel.parseTenn(node: node)
+        classicModels[file] = model
+        return model
+    }
+
+    /// The model element a drawn node stands for: the ancestors of the node pick the child by written name
+    /// and repeat, without a dotted path to split. A mount pairs with its own `--from-file` element, as Go's
+    /// mount pass does, not with the root of the mounted file.
+    @MainActor
+    private func modelElement(for node: Scene.Node) -> Element? {
+        guard let model = classicModel(of: node.pos.file) else { return nil }
+        var segments: [String] = []
+        var current = node
+        while current.kind != .file {
+            guard let parent = current.parent else { return nil }
+            segments.append(CommentPaths.nameSegment(current, among: parent.elems))
+            current = parent
+        }
+        return classicElement(model, segments.reversed(), byKey: false)
     }
 
     /// Mounts a library file as an element at the end of the document, as Go's Element > Add Library
@@ -567,11 +647,19 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
             throw SceneEditError(message: "\(file) is a mounted file: open it to edit it")
         }
         var bytes = Array(text.utf8)
+        var limit = bytes.count
         for edit in edits {
             guard edit.start >= 0, edit.start <= edit.end, edit.end <= bytes.count else {
                 throw SceneEditError(message: "range \(edit.start)..\(edit.end) is outside the text of \(bytes.count) bytes")
             }
+            guard edit.end <= limit else {
+                throw SceneEditError(
+                    message:
+                        "edits overlap at \(edit.start)..\(edit.end): run them from the end of the text, without covering another edit"
+                )
+            }
             bytes.replaceSubrange(edit.start..<edit.end, with: edit.new.utf8)
+            limit = edit.start
         }
         let after = String(decoding: bytes, as: UTF8.self)
         let loader = SceneLoader(root: root)
@@ -599,6 +687,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     /// Puts the text and the tree of a scene in the document and in its window.
     @MainActor
     private func keepScene(_ text: String, _ tree: Scene.Tree) {
+        clearClassicValues()
         sceneText = text
         sceneTree = tree
         stampScene()
