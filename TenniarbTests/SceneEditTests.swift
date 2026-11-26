@@ -361,6 +361,245 @@ final class SceneEditTests: SceneDocumentTestCase {
         XCTAssertEqual(try Data(contentsOf: library), libraryBefore)
     }
 
+    /// The window that has the mounted file owns its edits, as go/app's peerOf: the master's edit lands in
+    /// the library's text with the library's undo, and the master reads the same text with no undo of its own.
+    func testAnEditOfAnOpenMountedFileGoesToItsWindow() throws {
+        let root = try workspace()
+        let masterURL = try copy("web/fixtures/scene/library-screen.tenn", to: root)
+        let libraryURL = try copy("web/fixtures/scene/design-kit.tenn", to: root)
+        let master = try openTestDocument(masterURL)
+        let library = try openTestDocument(libraryURL)
+        manage([master, library])
+
+        let masterText = try XCTUnwrap(master.sceneText)
+        let libraryText = try XCTUnwrap(library.sceneText)
+        let tree = try XCTUnwrap(master.sceneTree)
+        let button = try XCTUnwrap(tree.file("design-kit.tenn")?.elems.first { $0.key == "Button" })
+        let btn = try XCTUnwrap(button.content.first { $0.key == "Btn" })
+        let edit = try XCTUnwrap(setPropEdit(libraryText, btn, "corner-radius", "9"))
+        XCTAssertTrue(libraryText.contains("corner-radius 7"), "the fixture writes the old radius")
+        let wanted = libraryText.replacingOccurrences(of: "corner-radius 7", with: "corner-radius 9")
+
+        try master.applySceneEdit(edit, in: "design-kit.tenn")
+
+        XCTAssertEqual(master.sceneText, masterText, "the edit of the mounted file is not written into the master")
+        XCTAssertEqual(library.sceneText, wanted, "the window that has the file takes the edit")
+        XCTAssertEqual(master.sceneTree?.source("design-kit.tenn"), wanted, "the master reads that text")
+        let drawn = try XCTUnwrap(
+            master.sceneTree?.file("design-kit.tenn")?.elems.first { $0.key == "Button" }?
+                .content.first { $0.key == "Btn" })
+        XCTAssertEqual(drawn.prop("corner-radius")?.args.first?.getIdentText(), "9")
+        XCTAssertTrue(library.isDocumentEdited)
+        XCTAssertFalse(master.isDocumentEdited, "the master's own file is not changed")
+        XCTAssertTrue(library.undoManager?.canUndo ?? false)
+        XCTAssertFalse(master.undoManager?.canUndo ?? true, "the master keeps no second undo step")
+
+        // The undo and redo of the owner reach the screen that mounts it, as go/app's docChanged.
+        library.undoManager?.undo()
+        XCTAssertEqual(library.sceneText, libraryText)
+        XCTAssertEqual(master.sceneTree?.source("design-kit.tenn"), libraryText)
+        library.undoManager?.redo()
+        XCTAssertEqual(master.sceneTree?.source("design-kit.tenn"), wanted)
+
+        // A save of the library writes its file; the master keeps its --from-file line.
+        try library.write(to: libraryURL, ofType: "tenn")
+        XCTAssertEqual(try String(contentsOf: libraryURL, encoding: .utf8), wanted)
+        XCTAssertFalse(library.isDocumentEdited)
+        XCTAssertTrue(masterText.contains(#"--from-file "design-kit.tenn""#), masterText)
+        try master.write(to: masterURL, ofType: "tenn")
+        XCTAssertEqual(try String(contentsOf: masterURL, encoding: .utf8), masterText)
+        XCTAssertEqual(try String(contentsOf: libraryURL, encoding: .utf8), wanted, "the master's save leaves the library alone")
+    }
+
+    /// An undo reloads the master's tree; a second edit is built from that text and goes to the window
+    /// that has the file again.
+    func testAnEditOfAnOpenMountedFileRepeatsAfterUndo() throws {
+        let root = try workspace()
+        let master = try openTestDocument(copy("web/fixtures/scene/library-screen.tenn", to: root))
+        let library = try openTestDocument(copy("web/fixtures/scene/design-kit.tenn", to: root))
+        manage([master, library])
+
+        func button(_ tree: Scene.Tree) throws -> Scene.Node {
+            let element = try XCTUnwrap(tree.file("design-kit.tenn")?.elems.first { $0.key == "Button" })
+            return try XCTUnwrap(element.content.first { $0.key == "Btn" })
+        }
+        func edit(_ radius: String) throws -> Scene.TextEdit {
+            let tree = try XCTUnwrap(master.sceneTree)
+            let text = try XCTUnwrap(tree.source("design-kit.tenn"))
+            return try XCTUnwrap(setPropEdit(text, try button(tree), "corner-radius", radius))
+        }
+
+        try master.applySceneEdit(try edit("9"), in: "design-kit.tenn")
+        library.undoManager?.undo()
+        XCTAssertEqual(master.sceneTree?.source("design-kit.tenn"), try XCTUnwrap(library.sceneText))
+
+        try master.applySceneEdit(try edit("11"), in: "design-kit.tenn")
+        XCTAssertTrue(try XCTUnwrap(library.sceneText).contains("corner-radius 11"))
+        XCTAssertEqual(master.sceneTree?.source("design-kit.tenn"), try XCTUnwrap(library.sceneText))
+    }
+
+    /// Two files that mount each other: each load stops at the cycle one level down, so both documents
+    /// mount the other. An edit must reload each of them once and not recurse through the other.
+    func testAnEditOfMutuallyMountedFilesDoesNotRecurse() throws {
+        let root = try workspace([
+            "a.tenn": """
+            element "A" { item "T" { title "a" } }
+            element "fromB" --from-file "b.tenn"
+            """,
+            "b.tenn": """
+            element "B" { item "T" { title "b" } }
+            element "fromA" --from-file "a.tenn"
+            """,
+        ])
+        let a = try openTestDocument(root.appendingPathComponent("a.tenn"))
+        let b = try openTestDocument(root.appendingPathComponent("b.tenn"))
+        manage([a, b])
+        let treeB = try XCTUnwrap(b.sceneTree)
+        XCTAssertTrue(b.mountedFiles().contains("a.tenn"), "b mounts a, whose own mount of b is the cycle")
+        XCTAssertTrue(a.mountedFiles().contains("b.tenn"))
+
+        let text = try XCTUnwrap(b.sceneText)
+        let item = try XCTUnwrap(treeB.main?.elems.first?.content.first { $0.kind == .item })
+        try b.applySceneEdit(try XCTUnwrap(setPropEdit(text, item, "title", "b2")), in: "b.tenn")
+
+        XCTAssertTrue(try XCTUnwrap(b.sceneText).contains(#"title b2"#))
+        XCTAssertEqual(a.sceneTree?.source("b.tenn"), b.sceneText, "a reads the edited b")
+        XCTAssertEqual(a.importedReloads, 1, "a is read once, not around the cycle")
+        XCTAssertEqual(b.importedReloads, 0, "b keeps its own text")
+    }
+
+    /// A mounts B and C, and both mount D: editing D reads B, C and A, each once.
+    func testADiamondOfMountsReloadsEachDocumentOnce() throws {
+        let root = try workspace([
+            "d.tenn": "item \"Box\" { auto-layout abs; pos 0 0; title \"d\" }\n",
+            "b.tenn": "element \"D\" --from-file \"d.tenn\"\n",
+            "c.tenn": "element \"D\" --from-file \"d.tenn\"\n",
+            "a.tenn": """
+            element "B" --from-file "b.tenn"
+            element "C" --from-file "c.tenn"
+            """,
+        ])
+        let a = try openTestDocument(root.appendingPathComponent("a.tenn"))
+        let b = try openTestDocument(root.appendingPathComponent("b.tenn"))
+        let c = try openTestDocument(root.appendingPathComponent("c.tenn"))
+        let d = try openTestDocument(root.appendingPathComponent("d.tenn"))
+        manage([a, b, c, d])
+
+        let text = try XCTUnwrap(d.sceneText)
+        let item = try XCTUnwrap(d.sceneTree?.main?.content.first { $0.kind == .item })
+        try d.applySceneEdit(try XCTUnwrap(setPropEdit(text, item, "title", "d2")), in: "d.tenn")
+
+        XCTAssertEqual(a.sceneTree?.source("d.tenn"), d.sceneText)
+        XCTAssertEqual(b.sceneTree?.source("d.tenn"), d.sceneText)
+        XCTAssertEqual(c.sceneTree?.source("d.tenn"), d.sceneText)
+        XCTAssertEqual(a.importedReloads, 1, "the top of the diamond is read once")
+        XCTAssertEqual(b.importedReloads, 1)
+        XCTAssertEqual(c.importedReloads, 1)
+        XCTAssertEqual(d.importedReloads, 0)
+    }
+
+    /// The mounted file was changed in its own window while the master was not open: the offsets of the
+    /// master's tree are of the older text, so the edit is refused and neither text changes.
+    func testAnEditRefusesAnOwnerWithOtherText() throws {
+        let root = try workspace()
+        let masterURL = try copy("web/fixtures/scene/library-screen.tenn", to: root)
+        let libraryURL = try copy("web/fixtures/scene/design-kit.tenn", to: root)
+        let master = try openTestDocument(masterURL)
+        let library = try openTestDocument(libraryURL)
+        manage([library])
+
+        let tree = try XCTUnwrap(master.sceneTree)
+        let source = try XCTUnwrap(tree.source("design-kit.tenn"))
+        let button = try XCTUnwrap(tree.file("design-kit.tenn")?.elems.first)
+        try library.applySceneEdit(
+            try XCTUnwrap(setPropEdit(try XCTUnwrap(library.sceneText), button, "width", "10")), in: "design-kit.tenn")
+        let libraryText = try XCTUnwrap(library.sceneText)
+        XCTAssertNotEqual(source, libraryText)
+        manage([master])
+
+        let edit = try XCTUnwrap(setPropEdit(source, button, "width", "20"))
+        XCTAssertThrowsError(try master.applySceneEdit(edit, in: "design-kit.tenn")) { error in
+            XCTAssertTrue(error.localizedDescription.contains("stale"), error.localizedDescription)
+        }
+        XCTAssertEqual(library.sceneText, libraryText, "the library keeps the text its window has")
+        XCTAssertEqual(master.sceneTree?.source("design-kit.tenn"), source)
+    }
+
+    /// A classic file has no scene text of its own: a scene node of it is refused, and the owner keeps it.
+    func testAnEditRefusesAClassicOwner() throws {
+        let root = try workspace([
+            "main.tenn": "element \"Lib\" --from-file \"classic.tenn\"\n",
+            "classic.tenn": "element \"Card\" { item \"Box\" { title \"b\" } }\n",
+        ])
+        let master = try openTestDocument(root.appendingPathComponent("main.tenn"))
+        let owner = try openTestDocument(root.appendingPathComponent("classic.tenn"))
+        manage([master, owner])
+        XCTAssertNil(owner.sceneText, "the mounted file opens as a classic diagram")
+
+        let tree = try XCTUnwrap(master.sceneTree)
+        let source = try XCTUnwrap(tree.source("classic.tenn"))
+        let card = try XCTUnwrap(tree.file("classic.tenn")?.elems.first)
+        let box = try XCTUnwrap(card.content.first { $0.kind == .item })
+        let edit = try XCTUnwrap(setPropEdit(source, box, "width", "10"))
+
+        XCTAssertThrowsError(try master.applySceneEdit(edit, in: "classic.tenn")) { error in
+            XCTAssertTrue(error.localizedDescription.contains("classic diagram"), error.localizedDescription)
+        }
+        XCTAssertEqual(master.sceneTree?.source("classic.tenn"), source)
+    }
+
+    /// The same file opened twice: the edit goes to the window the controller holds, and a second copy of
+    /// the text that no window has is not touched.
+    func testAnEditPicksOneOfTwoOpenOwners() throws {
+        let root = try workspace()
+        let master = try openTestDocument(copy("web/fixtures/scene/library-screen.tenn", to: root))
+        let libraryURL = try copy("web/fixtures/scene/design-kit.tenn", to: root)
+        let first = try openTestDocument(libraryURL)
+        let second = try openTestDocument(libraryURL)
+        manage([master, first])
+
+        let tree = try XCTUnwrap(master.sceneTree)
+        let source = try XCTUnwrap(tree.source("design-kit.tenn"))
+        let button = try XCTUnwrap(tree.file("design-kit.tenn")?.elems.first)
+        try master.applySceneEdit(try XCTUnwrap(setPropEdit(source, button, "width", "10")), in: "design-kit.tenn")
+
+        XCTAssertTrue(try XCTUnwrap(first.sceneText).contains("width 10"), "the window the controller holds takes the edit")
+        XCTAssertEqual(second.sceneText, source, "a copy no window has is not edited")
+        XCTAssertEqual(master.sceneTree?.source("design-kit.tenn"), first.sceneText)
+    }
+
+    /// A library of the application has no file of the workspace to write: the node is refused and both
+    /// texts stay as they were.
+    func testAnEditOfABuiltInLibraryIsRefused() throws {
+        let libs = try workspace(["icons.tenn": "item \"zap\" { width 24; height 24; path \"M1 2 L3 4\" }\n"])
+        let config = try workspace()
+        let savedLibs = ProcessInfo.processInfo.environment[Library.envLibraries]
+        let savedConfig = ProcessInfo.processInfo.environment["TENNIARB_CONFIG_DIR"]
+        setenv(Library.envLibraries, libs.path, 1)
+        setenv("TENNIARB_CONFIG_DIR", config.path, 1)
+        addTeardownBlock { [savedLibs, savedConfig] in
+            if let savedLibs { setenv(Library.envLibraries, savedLibs, 1) } else { unsetenv(Library.envLibraries) }
+            if let savedConfig { setenv("TENNIARB_CONFIG_DIR", savedConfig, 1) } else { unsetenv("TENNIARB_CONFIG_DIR") }
+        }
+        let root = try workspace([
+            "main.tenn": "element \"icons\" --from-file \"tenniarb-library://icons\"\n"
+        ])
+        let document = try openTestDocument(root.appendingPathComponent("main.tenn"))
+        let text = try XCTUnwrap(document.sceneText)
+        let tree = try XCTUnwrap(document.sceneTree)
+        let file = try XCTUnwrap(tree.file("\(SceneLoader.libraryMountDir)/icons.tenn"))
+        let item = try XCTUnwrap(file.content.first { $0.kind == .item })
+        let libraryText = try XCTUnwrap(tree.source(item.pos.file))
+        let edit = try XCTUnwrap(setPropEdit(libraryText, item, "width", "30"))
+
+        XCTAssertThrowsError(try document.applySceneEdit(edit, in: item.pos.file)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("read-only"), error.localizedDescription)
+            XCTAssertTrue(error.localizedDescription.contains("library of Tenniarb"), error.localizedDescription)
+        }
+        XCTAssertEqual(document.sceneText, text)
+        XCTAssertFalse(document.isDocumentEdited)
+    }
+
     func testAnEditThatBreaksTheFileIsRejected() throws {
         let root = try workspace()
         let url = try copy("web/fixtures/scene/scene-text.tenn", to: root)

@@ -789,8 +789,8 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
             ])
         }
         if canvas.screenNode?.mount != nil {
-            // Go's insertFromMount leaves the mount and writes the use into the document element; a
-            // command here would write into the mounted file, which applySceneEdits refuses.
+            // Go's insertFromMount leaves the mount and writes the use into the document element; that
+            // route is not ported, so an insert here would land in the mounted file.
             groups.append([SceneItemsMenuEntry(title: "Insert Component", enabled: false)])
         }
         if editable, let text {

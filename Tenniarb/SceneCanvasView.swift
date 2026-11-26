@@ -413,7 +413,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     }
 
     /// Selects the drawn node written at a byte offset of the file, after an insert put it there.
-    func selectSource(at offset: Int) {
+    func selectSource(at offset: Int, file: String? = nil) {
         guard let root = placed else { return }
         var found: [Int]?
         func walk(_ pl: Scene.Placed, _ path: [Int]) {
@@ -421,7 +421,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
                 return
             }
             for (i, k) in pl.kids.enumerated() {
-                if k.src?.range.start == offset {
+                if k.src?.range.start == offset, file == nil || k.src?.pos.file == file {
                     found = path + [i]
                     return
                 }

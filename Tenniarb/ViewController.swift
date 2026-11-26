@@ -1218,7 +1218,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             do {
                 try document.applySceneEdits([edit], in: node.pos.file)
                 if canvas.selection == nil && node !== canvas.screenNode && node.kind != .element {
-                    canvas.selectSource(at: node.range.start)
+                    canvas.selectSource(at: node.range.start, file: node.pos.file)
                 }
                 guard let next = canvas.selectedNode ?? canvas.screenNode,
                     next.range.start == node.range.start && next.pos.file == node.pos.file else {
@@ -1401,7 +1401,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                 canvas?.selectLink(in: current.pos.file, at: current.range.start)
                 reloadSceneItems()
             } else {
-                canvas?.selectSource(at: current.range.start)
+                canvas?.selectSource(at: current.range.start, file: current.pos.file)
             }
             canvas?.revealSelection()
         }
@@ -1679,7 +1679,8 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                 path: component.path, name: component.name, into: into, slot: slot, canvas: canvasNode,
                 spot: canvas.freeSpot())
             canvas.setMessage(nil)
-            canvas.selectSource(at: offset)
+            let target = into ?? canvasNode
+            canvas.selectSource(at: offset, file: (target.mount ?? target).pos.file)
             reloadSceneItems()
         } catch {
             canvas.setMessage(error.localizedDescription)
@@ -1738,7 +1739,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             }
             canvas.setMessage(nil)
             reloadSceneItems()
-            canvas.selectSource(at: moved.at)
+            canvas.selectSource(at: moved.at, file: node.pos.file)
             return
         }
         if canvas.selectedNode != nil {
@@ -1821,7 +1822,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     /// them says, and the name and the references go in as one undo step.
     func renameSceneNode(_ node: Scene.Node, to name: String, row: Element? = nil) {
         guard let tree = sceneTree, let canvas = editorViewController?.sceneCanvas?.canvas else { return }
-        guard node.pos.file == tree.main?.pos.file else {
+        guard node.pos.file == tree.main?.pos.file || document?.hasOpenOwner(of: node.pos.file) == true else {
             canvas.setMessage("\(node.pos.file) is a mounted file: open it to edit it")
             return
         }
@@ -1911,16 +1912,19 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         return document?.sceneElement(at: path)
     }
 
-    /// Puts the plan in the text: its own name and, when update, the references, as one undo step. A
-    /// reference in a mounted file is refused whole, naming the file: this window has no undo for it.
+    /// Puts the plan in the text: its own name and, when update, the references, as one undo step. All
+    /// edits of the plan in one file go through the document, which routes a mounted file to its open
+    /// window; a name that references in several files hold is refused whole (11b).
     private func applyRename(_ plan: Scene.RenamePlan, update: Bool) throws {
-        guard let document, let main = sceneTree?.main?.pos.file else { return }
+        guard let document else { return }
         let edits = plan.edits(update: update)
-        if let file = edits.first(where: { $0.file != main })?.file {
-            throw Scene.RenameError(message: "\(file) is a mounted file: open it to edit it")
+        guard let file = edits.first?.file else { return }
+        if let other = edits.first(where: { $0.file != file }) {
+            throw Scene.RenameError(
+                message: "Not renamed: the name is used in \(file) and \(other.file); renaming across files is not ported")
         }
         // applySceneEdits edits the text from the end, so the offsets of the earlier edits stay valid.
-        try document.applySceneEdits(Array(edits.map(\.edit).reversed()), in: main)
+        try document.applySceneEdits(Array(edits.map(\.edit).reversed()), in: file)
     }
 
     /// Selects the node again at its new name's place in the text; a renamed element stays shown as it is.
@@ -1929,7 +1933,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         let cut = oldPath.lastIndex(of: ".")
         let parent = cut.map { String(oldPath[...$0]) } ?? ""
         guard let node = CommentPaths.node(at: parent + normalizeName(name), from: shown) else { return }
-        canvas.selectSource(at: node.range.start)
+        canvas.selectSource(at: node.range.start, file: node.pos.file)
     }
 
     /// The new name from a box, or nil when the dialog is cancelled.
@@ -2018,7 +2022,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                 path: component.path, name: component.name, into: nil, slot: "", canvas: canvasNode,
                 spot: (point.x, point.y))
             canvas.setMessage(nil)
-            canvas.selectSource(at: offset)
+            canvas.selectSource(at: offset, file: (canvasNode.mount ?? canvasNode).pos.file)
             reloadSceneItems()
             return true
         } catch {
@@ -2216,7 +2220,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                 if node.kind == .link {
                     canvas?.selectLink(node)
                 } else {
-                    canvas?.selectSource(at: node.range.start)
+                    canvas?.selectSource(at: node.range.start, file: node.pos.file)
                 }
             }
             canvas?.revealSelection()

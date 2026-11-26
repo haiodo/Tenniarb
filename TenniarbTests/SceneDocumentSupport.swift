@@ -43,6 +43,20 @@ class SceneDocumentTestCase: XCTestCase {
         return document
     }
 
+    /// Registers documents in the controller as app windows are, so a routed edit finds its owner;
+    /// teardown takes them out before the support closes them.
+    @MainActor
+    func manage(_ documents: [Document]) {
+        for document in documents {
+            NSDocumentController.shared.addDocument(document)
+        }
+        addTeardownBlock {
+            for document in documents {
+                NSDocumentController.shared.removeDocument(document)
+            }
+        }
+    }
+
     /// Runs after the teardown blocks, so every document opened by the test is already closed.
     override func tearDown() {
         let documents = opened  // a copy: the closure must not carry the test case to the main actor

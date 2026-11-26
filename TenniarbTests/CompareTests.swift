@@ -210,6 +210,42 @@ final class CompareTests: SceneDocumentTestCase {
         XCTAssertEqual(document.sceneText, editedScreen, "one undo step takes the revert back")
     }
 
+    /// A routed edit of a mounted file is visible in the master's comparison: the new side reads the open
+    /// window's text, and the revert goes to that window as one undo step there.
+    func testCompareSeesARoutedLibraryEditAndRevertsItInItsWindow() throws {
+        let libraryText = "item \"A\" { auto-layout abs; width 100 }\n"
+        let root = try workspace([
+            "Screen.tenn": "element \"Kit\" --from-file \"lib.tenn\"\n",
+            "lib.tenn": libraryText,
+        ])
+        try commit(root, "Screen.tenn")
+        try git(root, ["add", "lib.tenn"])
+        try git(root, ["commit", "-m", "the library"])
+        let master = try openTestDocument(root.appendingPathComponent("Screen.tenn"))
+        let library = try openTestDocument(root.appendingPathComponent("lib.tenn"))
+        manage([master, library])
+        let source = try XCTUnwrap(master.sceneTree?.source("lib.tenn"))
+        let item = try XCTUnwrap(master.sceneTree?.file("lib.tenn")?.content.first { $0.kind == .item })
+        try master.applySceneEdit(try XCTUnwrap(setPropEdit(source, item, "width", "150")), in: "lib.tenn")
+        let edited = try XCTUnwrap(library.sceneText)
+        XCTAssertTrue(edited.contains("width 150"))
+
+        let compare = CompareController(document: master)
+        XCTAssertTrue(compare.start())
+        XCTAssertEqual(compare.changedPaths(), ["Kit.A"], "the row of the mounted item is built from its own file")
+        let row = try XCTUnwrap(try XCTUnwrap(compare.report).node("Kit.A"))
+        XCTAssertEqual(row.props, [Diff.Prop(name: "width", old: "100", new: "150")])
+
+        XCTAssertNil(compare.revert(path: "Kit.A"), "the revert goes to the window that holds the library")
+        XCTAssertEqual(library.sceneText, libraryText)
+        XCTAssertEqual(master.sceneTree?.source("lib.tenn"), libraryText, "the master reads the reverted text")
+        XCTAssertEqual(compare.summary(), "No changes against HEAD")
+
+        library.undoManager?.undo()
+        XCTAssertEqual(library.sceneText, edited, "the revert is one undo step of the library")
+        XCTAssertEqual(master.sceneTree?.source("lib.tenn"), edited)
+    }
+
     // MARK: - Classic diagrams
 
     func testAClassicDiagramIsComparedWithTheLastCommit() throws {

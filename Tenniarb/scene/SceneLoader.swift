@@ -52,6 +52,7 @@ extension Scene {
         var files: [String: Node] = [:]  // file roots by slash path relative to the root
         var order: [Node] = []  // file roots in load order
         var texts: [String: String] = [:]  // text of every loaded file
+        var libraryMounts: Set<String> = []  // files whose text came from a tenniarb-library:// name
         var diagnostics: [Diagnostic] = []
         private var seen: Set<Diagnostic> = []
         var diagnosticSink: ((Diagnostic) -> Void)?
@@ -400,6 +401,7 @@ final class SceneLoader {
         }
         let rel = Self.libraryMountDir + "/" + p.rel
         overlay[rel] = text
+        tree.libraryMounts.insert(rel)
         return rel
     }
 

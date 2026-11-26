@@ -83,6 +83,10 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     /// The workspace root the scene mounts resolve in, kept so an edit loads the same tree.
     @MainActor private var sceneRoot: URL?
 
+    /// How many times a change in a file this document mounts has reloaded its tree; a test counts a
+    /// diamond of mounts once per document.
+    @MainActor private(set) var importedReloads = 0
+
     /// Where each row of the scene outline is: the index path of its element among the elements of the
     /// file the tree was loaded for.
     @MainActor private(set) var sceneElementPaths: [ObjectIdentifier: [Int]] = [:]
@@ -359,6 +363,12 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
             self.fileURL = url
             setDiskStamp(stamp)
             setSavedText(elementModel.toTennStr())
+            let tellImporters = { MainActor.assumeIsolated { self.notifyImporters() } }
+            if Thread.isMainThread {
+                tellImporters()
+            } else {
+                DispatchQueue.main.sync(execute: tellImporters)
+            }
         } catch {
             Swift.print("Failed to load file")
         }
@@ -390,7 +400,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         sceneText = text
         savedSceneText = text
         savedText = nil
-        let loader = SceneLoader(root: root)
+        let loader = sceneLoader(root: root)
         let source = url.resolvingSymlinksInPath().standardizedFileURL
         let rel = relativePath(from: root.resolvingSymlinksInPath().standardizedFileURL, to: source) ?? url.lastPathComponent
         loader.overlay[rel] = text
@@ -412,6 +422,8 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         self.fileURL = url
         stampScene()
         loadMessage = sceneProblems()
+        // Opening and File > Reload both land here: the windows that mount this file read its new text.
+        notifyImporters()
     }
 
     /// What the tree of the scene cannot load, as go/app's sceneErr: the first non-warn diagnostics,
@@ -725,16 +737,26 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     }
 
     /// Writes `use <path> as <name>` into node, in slot, or on the canvas at spot when node is nil.
-    /// Answers the byte offset of the use in the edited text, for the canvas to select it.
+    /// The command is written in the file that holds the target, so a node of a mounted file lands in
+    /// its own text and goes to its open window. Answers the byte offset of the use in that text.
     @MainActor
     func insertComponent(
         path: String, name: String, into node: Scene.Node?, slot: String, canvas: Scene.Node,
         spot: (x: Double, y: Double)
     ) throws -> Int {
-        guard let text = sceneText else {
+        guard let text = sceneText, let tree = sceneTree else {
             throw SceneEditError(message: "the document is not a scene")
         }
         let target = node ?? canvas
+        let file = (target.mount ?? target).pos.file
+        let source: String
+        if file == tree.main?.pos.file {
+            source = text
+        } else if let mounted = tree.source(file) {
+            source = mounted
+        } else {
+            throw SceneEditError(message: "\(file) is not a file of this document")
+        }
         let useName = freeName(target, name)
         var use = commandText("use", path, "as", useName)
         var cmd = slotCommand(slot, use)
@@ -742,11 +764,11 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
             use += " { " + commandText("pos", numText(spot.x), numText(spot.y)) + " }"
             cmd = use
         }
-        let edit = insertEdit(text, target, cmd)
+        let edit = insertEdit(source, target, cmd)
         guard let at = byteOffset(of: use, in: edit.new) else {
             throw SceneEditError(message: "cannot find the use in \(cmd)")
         }
-        try applySceneEdit(edit, in: (target.mount ?? target).pos.file)
+        try applySceneEdit(edit, in: file)
         return edit.start + at
     }
 
@@ -780,7 +802,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
 
     /// Applies one text edit of a scene document: the edited text is loaded again before it is kept, and
     /// an edit that does not parse or that adds an error is dropped whole, so a save never writes a
-    /// broken file. Only the main file can be edited: a mounted one has no window of its own yet.
+    /// broken file. An edit of a mounted file goes to the window that owns it.
     ///
     /// file is the file the offsets are in, as go/app's fileOf/ownFileOf choose it.
     @MainActor
@@ -789,7 +811,8 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     }
 
     /// Applies edits of one file as one undo step. A list from setShadowsEdit addresses one text, so its
-    /// edits come last-to-first and each one leaves the range of the next valid.
+    /// edits come last-to-first and each one leaves the range of the next valid. A mounted file is
+    /// edited in the window that owns it, as go/app's applyFileText: the step belongs to that window.
     @MainActor
     func applySceneEdits(
         _ edits: [Scene.TextEdit], in file: String, keep: [Int]? = nil, undoKeep: [Int]? = nil
@@ -797,8 +820,15 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         guard let text = sceneText, let tree = sceneTree, let root = sceneRoot else {
             throw SceneEditError(message: "the document is not a scene")
         }
-        guard let main = tree.main?.pos.file, file == main else {
+        guard let main = tree.main?.pos.file else {
             throw SceneEditError(message: "\(file) is a mounted file: open it to edit it")
+        }
+        guard file == main else {
+            guard tree.file(file) != nil else {
+                throw SceneEditError(message: "\(file) is not a file of this document")
+            }
+            try applyMountedSceneEdits(edits, in: file)
+            return
         }
         var bytes = Array(text.utf8)
         var limit = bytes.count
@@ -816,8 +846,8 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
             limit = edit.start
         }
         let after = String(decoding: bytes, as: UTF8.self)
-        let loader = SceneLoader(root: root)
-        loader.overlay = [main: after]
+        let loader = sceneLoader(root: root)
+        loader.overlay[main] = after
         let next: Scene.Tree
         do {
             next = try loader.loadAuto(main)
@@ -836,6 +866,42 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         }
         undoManager?.setActionName("Edit text")
         updateChangeCount(.changeDone)
+        notifyImporters()
+    }
+
+    /// Applies edits of a mounted file in the window that owns it, as go/app's applyLibText: its text,
+    /// its undo step, and this tree reads the result. A built-in library has no file to write.
+    @MainActor
+    private func applyMountedSceneEdits(_ edits: [Scene.TextEdit], in file: String) throws {
+        guard !isLibraryMount(file) else {
+            throw SceneEditError(
+                message:
+                    "\((file as NSString).lastPathComponent) is a library of Tenniarb, not a file of the workspace: read-only"
+            )
+        }
+        guard let url = workspaceURL(of: file) else {
+            throw SceneEditError(
+                message: "\(file) is outside the workspace root \(sceneRoot?.path ?? ""): open it to edit it")
+        }
+        guard let owner = openOwner(of: url) else {
+            throw SceneEditError(message: "\(file) is a mounted file: open it to edit it")
+        }
+        guard let ownerText = owner.sceneText else {
+            throw SceneEditError(
+                message: "\(file) is open as a classic diagram: a scene node is edited in a scene document")
+        }
+        guard let ownerMain = owner.sceneTree?.main?.pos.file else {
+            throw SceneEditError(message: "\(file) is open without a scene tree: reload it to edit it")
+        }
+        guard sceneTree?.source(file) == ownerText else {
+            throw SceneEditError(message: "\(file) changed in its window: the mounted node is stale")
+        }
+        try owner.applySceneEdits(edits, in: ownerMain)
+        // The owner's edit reloads the documents that mount it through notifyImporters; a master the
+        // controller does not hold is read here.
+        if sceneTree?.source(file) != owner.sceneText {
+            reloadImportedScene()
+        }
     }
 
     /// Puts the text and the tree of a scene in the document and in its window. The canvas sees the new
@@ -851,20 +917,130 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         syncSceneEdited()
     }
 
+    /// Reads the tree again in every open document that mounts this file, as go/app's docChanged. A
+    /// document mounts its files transitively, so the loop sees a diamond once and a cycle ends: the
+    /// reload itself does not notify. The changed document is read already: the callers keep its text.
+    @MainActor
+    private func notifyImporters() {
+        guard let url = fileURL else { return }
+        for case let other as Document in NSDocumentController.shared.documents where other !== self {
+            guard other.imports(url) else { continue }
+            other.reloadImportedScene()
+        }
+    }
+
+    /// Reads the tree again after a file it mounts changed in another window, as go/app's sceneReload:
+    /// the document's own text, edited mark and undo stay as they were. It does not notify in turn.
+    @MainActor
+    private func reloadImportedScene() {
+        guard let text = sceneText, let root = sceneRoot, let main = sceneTree?.main?.pos.file else { return }
+        let loader = sceneLoader(root: root)
+        loader.overlay[main] = text
+        let tree: Scene.Tree
+        do {
+            tree = try loader.loadAuto(main)
+        } catch {
+            loadMessage = "\(error)"
+            vc?.showBanner(loadMessage)
+            return
+        }
+        keepScene(text, tree)
+        importedReloads += 1
+        loadMessage = sceneProblems()
+        vc?.showBanner(loadMessage)
+    }
+
+    /// Whether the tree of this document reads the file at url from the workspace, as go/app's imports.
+    @MainActor
+    private func imports(_ url: URL) -> Bool {
+        guard let root = sceneRoot else { return false }
+        let base = root.resolvingSymlinksInPath().standardizedFileURL
+        let target = url.resolvingSymlinksInPath().standardizedFileURL
+        guard let rel = relPath(of: target, under: base) else { return false }
+        return mountedFiles().contains(rel)
+    }
+
+    /// The loader the document reads its scene with: the text of every open document under root stands
+    /// in for its file, as go/app's othersText, so a screen shows a library as it is being edited.
+    @MainActor
+    private func sceneLoader(root: URL) -> SceneLoader {
+        let loader = SceneLoader(root: root)
+        loader.overlay = openFileTexts(under: root)
+        return loader
+    }
+
+    /// The text of every open scene document under root, by slash path, as go/app's othersText.
+    @MainActor
+    func openFileTexts(under root: URL) -> [String: String] {
+        let base = root.resolvingSymlinksInPath().standardizedFileURL
+        var out: [String: String] = [:]
+        for case let doc as Document in NSDocumentController.shared.documents where doc !== self {
+            guard let url = doc.fileURL, let text = doc.sceneText else { continue }
+            let target = url.resolvingSymlinksInPath().standardizedFileURL
+            guard let rel = relPath(of: target, under: base) else { continue }
+            out[rel] = text
+        }
+        return out
+    }
+
+    /// The slash path of target under base; nil when target is outside base.
+    private func relPath(of target: URL, under base: URL) -> String? {
+        guard isInside(target, base) else { return nil }
+        return relativePath(from: base, to: target)
+    }
+
+    /// The file of the workspace a slash path of the tree names; nil when it leaves the root.
+    @MainActor
+    private func workspaceURL(of file: String) -> URL? {
+        guard let root = sceneRoot else { return nil }
+        let base = root.resolvingSymlinksInPath().standardizedFileURL
+        let target = base.appendingPathComponent(file).resolvingSymlinksInPath().standardizedFileURL
+        return isInside(target, base) ? target : nil
+    }
+
+    /// The open scene document whose file is url, as go/app's peerOf: nil when no window has it. A file
+    /// registered twice prefers a document that holds a scene tree.
+    @MainActor
+    private func openOwner(of url: URL) -> Document? {
+        let target = url.resolvingSymlinksInPath().standardizedFileURL
+        var first: Document?
+        for case let doc as Document in NSDocumentController.shared.documents where doc !== self {
+            guard let docURL = doc.fileURL?.resolvingSymlinksInPath().standardizedFileURL else { continue }
+            guard docURL.path == target.path else { continue }
+            if doc.sceneTree != nil { return doc }
+            if first == nil { first = doc }
+        }
+        return first
+    }
+
+    /// Whether a window holds file of this workspace, as the owner of a routed edit.
+    @MainActor
+    func hasOpenOwner(of file: String) -> Bool {
+        guard let url = workspaceURL(of: file) else { return false }
+        return openOwner(of: url) != nil
+    }
+
+    /// Whether file is where a `tenniarb-library://` mount puts its text: that lies outside the
+    /// workspace, so no window of the workspace may write it.
+    private func isLibraryMount(_ file: String) -> Bool {
+        sceneTree?.libraryMounts.contains(file) == true
+    }
+
     /// Puts back the text an undo returns to, and makes the undo that comes next its redo.
     @MainActor
     private func restoreScene(_ text: String, keep: [Int]? = nil, redoKeep: [Int]? = nil) {
         guard let tree = sceneTree, let root = sceneRoot, let main = tree.main?.pos.file, let current = sceneText else {
             return
         }
-        let loader = SceneLoader(root: root)
-        loader.overlay = [main: text]
+        let loader = sceneLoader(root: root)
+        loader.overlay[main] = text
         guard let next = try? loader.loadAuto(main) else { return }
         keepScene(text, next, keep: keep)
         undoManager?.registerUndo(withTarget: self) { doc in
             MainActor.assumeIsolated { doc.restoreScene(current, keep: redoKeep, redoKeep: keep) }
         }
         undoManager?.setActionName("Edit text")
+        notifyImporters()
     }
 
     /// Keeps the edited mark and the title in step with the text, so an undo back to the saved text
@@ -976,8 +1152,8 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     @MainActor
     private func reloadScene() {
         guard let text = sceneText, let root = sceneRoot, let main = sceneTree?.main?.pos.file else { return }
-        let loader = SceneLoader(root: root)
-        loader.overlay = [main: text]
+        let loader = sceneLoader(root: root)
+        loader.overlay[main] = text
         let tree: Scene.Tree
         do {
             tree = try loader.loadAuto(main)
@@ -994,6 +1170,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         vc?.showBanner(loadMessage)
         updateChangeCount(.changeCleared)
         syncSceneEdited()
+        notifyImporters()
     }
 
     /// Why the file at url does not load as this document, as go/app's Load; nil when it reads. The
@@ -1126,8 +1303,8 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
             guard let root = sceneRoot, let main = tree.main?.pos.file else {
                 throw SceneEditError(message: "the document is not a scene")
             }
-            let loader = SceneLoader(root: root)
-            loader.overlay = [main: text]
+            let loader = sceneLoader(root: root)
+            loader.overlay[main] = text
             let next: Scene.Tree
             do {
                 next = try loader.loadAuto(main)
@@ -1147,6 +1324,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
             }
             undoManager?.setActionName("Restore unsaved changes")
             updateChangeCount(.changeDone)
+            notifyImporters()
             return
         }
         guard let model = classicModel(text) else {
@@ -1163,6 +1341,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         undoManager?.setActionName("Restore unsaved changes")
         updateChangeCount(.changeDone)
         vc?.updateWindowTitle()
+        notifyImporters()
     }
 
     /// Applies one edit of a classic document, as compare mode reverts a node: the printed text is read
@@ -1191,6 +1370,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
                 self.vc?.restoreClassicView(view)
             })
         undoManager?.setActionName("Edit text")
+        notifyImporters()
     }
 
     /// Parses a classic document's text; nil when it does not parse.
@@ -1218,6 +1398,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         }
         undoManager?.setActionName("Restore unsaved changes")
         vc?.updateWindowTitle()
+        notifyImporters()
     }
 
     /// A save over another program's version asks first, as go/app's save. An autosave that would
@@ -1396,7 +1577,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         guard let rel = relativePath(from: root, to: source), rel != "..", !rel.hasPrefix("../") else {
             throw SceneEditError(message: "\(source.path) is outside the workspace root \(root.path)")
         }
-        let loader = SceneLoader(root: root)
+        let loader = sceneLoader(root: root)
         loader.overlay[rel] = text
         let tree = try loader.loadAuto(rel)
         let converted = try JSONCanvas.fromTree(tree)

@@ -1383,6 +1383,73 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         XCTAssertEqual(try? after.resolve(afterMain, "Screen.Frame.Chip_2").range.start, second)
     }
 
+    /// A use written into an item of a mounted file goes into that file's text and to its open window:
+    /// the ranges and the indent are of the library, not of the master.
+    func testInsertComponentWritesAUseIntoAMountedItem() throws {
+        let root = try workspace([
+            "main.tenn": "element \"kit\" --from-file \"kit.tenn\"\n",
+            "kit.tenn": """
+            item "Box" {
+                auto-layout column
+                width 200
+            }
+
+            item "Chip" { title c }
+            """,
+        ])
+        let master = try openTestDocument(root.appendingPathComponent("main.tenn"))
+        let library = try openTestDocument(root.appendingPathComponent("kit.tenn"))
+        manage([master, library])
+        let masterText = try XCTUnwrap(master.sceneText)
+        let libraryText = try XCTUnwrap(library.sceneText)
+        let tree = try XCTUnwrap(master.sceneTree)
+        let box = try XCTUnwrap(tree.file("kit.tenn")?.content.first { $0.kind == .item && $0.key == "Box" })
+
+        let offset = try master.insertComponent(
+            path: "Chip", name: "Chip", into: box, slot: "", canvas: box, spot: (0, 0))
+
+        XCTAssertEqual(master.sceneText, masterText, "the master's own text is not changed")
+        let written = try XCTUnwrap(library.sceneText)
+        XCTAssertTrue(written.contains("    use Chip as Chip\n}"), written)
+        let bytes = Array(written.utf8)
+        XCTAssertEqual(
+            String(decoding: bytes[offset...].prefix("use Chip as Chip".utf8.count), as: UTF8.self),
+            "use Chip as Chip", "the answer is in the library text")
+        XCTAssertEqual(master.sceneTree?.source("kit.tenn"), written, "the master reads the library text")
+        XCTAssertTrue(written.contains("width 200"), "the body of the item stays")
+
+        library.undoManager?.undo()
+        XCTAssertEqual(library.sceneText, libraryText)
+        XCTAssertEqual(master.sceneTree?.source("kit.tenn"), libraryText)
+    }
+
+    /// Without the window that holds the library the use cannot be written: the master refuses and both
+    /// texts stay as they were.
+    func testInsertComponentIntoAMountedItemWithoutItsWindowIsRefused() throws {
+        let root = try workspace([
+            "main.tenn": "element \"kit\" --from-file \"kit.tenn\"\n",
+            "kit.tenn": """
+            item "Box" { auto-layout column; width 200 }
+            item "Chip" { title c }
+            """,
+        ])
+        let master = try openTestDocument(root.appendingPathComponent("main.tenn"))
+        let masterText = try XCTUnwrap(master.sceneText)
+        let libraryText = try String(contentsOf: root.appendingPathComponent("kit.tenn"), encoding: .utf8)
+        let tree = try XCTUnwrap(master.sceneTree)
+        let box = try XCTUnwrap(tree.file("kit.tenn")?.content.first { $0.kind == .item })
+
+        XCTAssertThrowsError(
+            try master.insertComponent(path: "Chip", name: "Chip", into: box, slot: "", canvas: box, spot: (0, 0))
+        ) { error in
+            XCTAssertTrue(
+                error.localizedDescription.contains("is a mounted file: open it to edit it"), error.localizedDescription)
+        }
+        XCTAssertEqual(master.sceneText, masterText)
+        XCTAssertEqual(master.sceneTree?.source("kit.tenn"), libraryText)
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("kit.tenn"), encoding: .utf8), libraryText)
+    }
+
     /// Inserting into an instance puts the use into the slot its component defines.
     func testInsertComponentFillsTheSlotOfAnInstance() throws {
         let root = try workspace([
@@ -2261,7 +2328,8 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         XCTAssertEqual(document.sceneText, text)
     }
 
-    /// A reference in a mounted file is refused whole, naming the file: this window has no undo for it.
+    /// A reference in a mounted file makes the plan span two files: it is refused whole until a rename
+    /// can write both windows.
     func testRenameRefusesAReferenceInAMountedFile() throws {
         let main = "element Parts {\n  item Button { width 40 }\n}\n\nelement kit --from-file \"lib.tenn\"\n"
         let lib = "element Screen {\n  use Parts.Button as b\n}\n"
@@ -2274,9 +2342,87 @@ final class SceneDocumentTests: SceneDocumentTestCase {
 
         vc.renameSelection(nil)
 
-        XCTAssertEqual(canvas.message, "lib.tenn is a mounted file: open it to edit it")
+        XCTAssertEqual(
+            canvas.message, "Not renamed: the name is used in a.tenn and lib.tenn; renaming across files is not ported")
         XCTAssertEqual(document.sceneText, main, "nothing of the main file is written")
         XCTAssertEqual(document.sceneTree?.source("lib.tenn"), lib, "the mounted file keeps its text")
+    }
+
+    /// A library node that only its own file names is renamed through the window that has the file: one
+    /// undo there, and the master's own text stays.
+    func testRenameOfAMountedNodeGoesToItsOpenWindow() throws {
+        let root = try workspace([
+            "a.tenn": "element \"kit\" --from-file \"lib.tenn\"\n",
+            "lib.tenn": "item \"A\" { auto-layout abs; width 100 }\n",
+        ])
+        let document = try openTestDocument(root.appendingPathComponent("a.tenn"))
+        let library = try openTestDocument(root.appendingPathComponent("lib.tenn"))
+        manage([document, library])
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        vc.view.window?.contentView?.layoutSubtreeIfNeeded()
+        let canvas = try XCTUnwrap(vc.editorViewController?.sceneCanvas?.canvas)
+        canvas.select([0])
+        XCTAssertEqual(canvas.selectedNode?.pos.file, "lib.tenn")
+        vc.renamePrompt = { _ in "B" }
+        vc.renameConfirm = { _ in
+            XCTFail("a node nothing references does not ask about references")
+            return .cancel
+        }
+
+        vc.renameSelection(nil)
+
+        XCTAssertTrue(try XCTUnwrap(library.sceneText).contains("item B "), library.sceneText ?? "")
+        XCTAssertEqual(document.sceneText, #"element "kit" --from-file "lib.tenn""# + "\n")
+        XCTAssertEqual(document.sceneTree?.source("lib.tenn"), library.sceneText)
+        library.undoManager?.undo()
+        XCTAssertEqual(document.sceneTree?.source("lib.tenn"), library.sceneText)
+    }
+
+    /// A name its own file references is renamed through the window that has the file: the item and its
+    /// use in that file are one undo step there, not a refusal.
+    func testRenameOfAMountedNodeWithItsReferenceGoesToOneUndo() throws {
+        let root = try workspace([
+            "a.tenn": "element \"kit\" --from-file \"lib.tenn\"\n",
+            "lib.tenn": """
+            item "Chip" { title c }
+            item "Box" { auto-layout abs; width 100; use Chip as chip }
+            """,
+        ])
+        let document = try openTestDocument(root.appendingPathComponent("a.tenn"))
+        let library = try openTestDocument(root.appendingPathComponent("lib.tenn"))
+        manage([document, library])
+        document.makeWindowControllers()
+        let vc = try XCTUnwrap(document.vc)
+        _ = vc.view
+        vc.view.window?.contentView?.layoutSubtreeIfNeeded()
+        let canvas = try XCTUnwrap(vc.editorViewController?.sceneCanvas?.canvas)
+        canvas.select([0])
+        XCTAssertEqual(canvas.selectedNode?.name, "Chip")
+        XCTAssertEqual(canvas.selectedNode?.pos.file, "lib.tenn")
+        let before = try XCTUnwrap(library.sceneText)
+        vc.renamePrompt = { _ in "Chip2" }
+        var asked: Scene.RenamePlan?
+        vc.renameConfirm = { plan in
+            asked = plan
+            return .yes
+        }
+
+        vc.renameSelection(nil)
+
+        XCTAssertEqual(asked?.refs.count, 1, "the use in the same file is the one reference")
+        let wanted = """
+            item Chip2 { title c }
+            item "Box" { auto-layout abs; width 100; use Chip2 as chip }
+            """
+        XCTAssertEqual(library.sceneText, wanted)
+        XCTAssertEqual(document.sceneText, #"element "kit" --from-file "lib.tenn""# + "\n")
+        XCTAssertEqual(document.sceneTree?.source("lib.tenn"), library.sceneText)
+
+        library.undoManager?.undo()
+        XCTAssertEqual(library.sceneText, before, "one undo takes the name and its use back")
+        XCTAssertEqual(document.sceneTree?.source("lib.tenn"), before)
     }
 
     /// With no node selected, the element the canvas shows is renamed and the paths that name it follow.

@@ -102,7 +102,11 @@ final class CompareController {
             text = scene
         }
         do {
-            let report = try Diff.compare(root: root, rel: rel, old: old, new: text)
+            // The new side reads the text of the open windows in place of the mounted files: an edit of a
+            // mounted file is not on disk yet. The old side keeps the disk, as Go does: the committed text
+            // of a mounted file is not read from git.
+            let overlay = document.isClassicDiagram ? [:] : document.openFileTexts(under: root)
+            let report = try Diff.compare(root: root, rel: rel, old: old, new: text, overlay: overlay)
             self.report = report
             self.repo = repo
             self.oldText = old
@@ -129,13 +133,23 @@ final class CompareController {
         }
         // A revert installs the printed model and then asks for the report: if the text is the one the
         // report holds, comparing it again only parses it a second time.
-        if report?.new == text { return }
+        if let report, upToDate(report, text) { return }
         do {
-            report = try Diff.compare(root: root, rel: rel, old: oldText, new: text)
+            let overlay = document.isClassicDiagram ? [:] : document.openFileTexts(under: root)
+            report = try Diff.compare(root: root, rel: rel, old: oldText, new: text, overlay: overlay)
             message = nil
         } catch {
             message = "\(error)"
         }
+    }
+
+    /// Whether the report already holds the text of the document and of every mounted file it read.
+    private func upToDate(_ report: Diff.Report, _ text: String) -> Bool {
+        guard report.new == text else { return false }
+        for (file, read) in report.newTexts where file != report.file {
+            if document?.sceneTree?.source(file) != read { return false }
+        }
+        return true
     }
 
     func close() {
@@ -148,8 +162,9 @@ final class CompareController {
         comparedFile = nil
     }
 
-    /// Writes the node at path as the last commit has it, as one undo step. nil when the edit went in,
-    /// else the message to show; the report is compared again after an edit.
+    /// Writes the node at path as the last commit has it, as one undo step; a node of a mounted file goes
+    /// to the window that holds that file. nil when the edit went in, else the message to show; the report
+    /// is compared again after an edit.
     func revert(path: String) -> String? {
         guard let report else { return nil }
         guard let node = report.node(path), node.status != nil else {

@@ -504,6 +504,36 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         XCTAssertEqual(mountedCanvas.message, "design-kit.tenn is a mounted file: open it to edit it")
     }
 
+    /// A title typed into the canvas of the master goes to the window that has the mounted file: the
+    /// master's text stays, the library's text follows, and its undo reaches both.
+    func testATitleOfAMountedNodeGoesToItsOpenWindow() throws {
+        let root = try workspace()
+        let master = try openTestDocument(copy("web/fixtures/scene/library-screen.tenn", to: root))
+        let library = try openTestDocument(copy("web/fixtures/scene/design-kit.tenn", to: root))
+        manage([master, library])
+        let masterText = try XCTUnwrap(master.sceneText)
+        let libraryText = try XCTUnwrap(library.sceneText)
+        let canvas = try self.canvas(master)
+        let mounted = try XCTUnwrap(
+            path(in: canvas) {
+                $0.src?.key == "t" && $0.src?.pos.file == "design-kit.tenn" && $0.src?.kind == .item
+            })
+        canvas.select(mounted)
+        canvas.beginTitleEdit()
+        let field = try XCTUnwrap(canvas.editField)
+        field.stringValue = "Routed"
+        canvas.endTitleEdit(commit: true)
+
+        XCTAssertNil(canvas.message, canvas.message ?? "")
+        XCTAssertEqual(master.sceneText, masterText, "the master's own text is not changed")
+        XCTAssertTrue(try XCTUnwrap(library.sceneText).contains("title Routed"))
+        XCTAssertEqual(master.sceneTree?.source("design-kit.tenn"), library.sceneText)
+
+        library.undoManager?.undo()
+        XCTAssertEqual(library.sceneText, libraryText)
+        XCTAssertEqual(master.sceneTree?.source("design-kit.tenn"), libraryText)
+    }
+
     func testACommitWritesTheTitleAndUndoBringsItBack() throws {
         let root = try workspace()
         let url = try copy("web/fixtures/scene/scene-text.tenn", to: root)

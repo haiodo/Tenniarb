@@ -71,16 +71,26 @@ enum Diff {
         let root: Node
         let old: String
         let new: String
-        /// The file the ranges are in, as the scene tree names it and the document edits it.
+        /// The file of the compared text, as the scene tree names it and the document edits it. A node of
+        /// a mounted file is written in its own file: it carries that name in pos.file, and its text is in
+        /// oldTexts/newTexts.
         let file: String
+        /// The text each file had on each side; a node of a mounted file takes its ranges and its old
+        /// text from its own file, not from the compared one.
+        let oldTexts: [String: String]
+        let newTexts: [String: String]
         private var byPath: [String: Node] = [:]
         private var counts: [Status: Int] = [:]
 
-        fileprivate init(root: Node, old: String, new: String, file: String) {
+        fileprivate init(
+            root: Node, old: String, new: String, file: String, oldTexts: [String: String], newTexts: [String: String]
+        ) {
             self.root = root
             self.old = old
             self.new = new
             self.file = file
+            self.oldTexts = oldTexts
+            self.newTexts = newTexts
             index(root)
         }
 
@@ -111,57 +121,72 @@ enum Diff {
         // MARK: - Revert
 
         /// The edit that writes the node at path as the old version has it; nil for a node both
-        /// versions hold alike, or a removed node whose parent is gone too.
+        /// versions hold alike, or a removed node whose parent is gone too. The old text is taken from
+        /// the file the old node is written in, the range from the file the new one is: a node that moved
+        /// between files does not cut the other file's bytes. The file is the new node's own, so a
+        /// mounted file goes to its window.
         func revert(_ path: String) -> (edit: Scene.TextEdit, file: String)? {
             guard let n = byPath[path], n.status != nil else { return nil }
             if let old = n.old, let new = n.new {
-                let text = slice(self.old, old.range.start, old.range.end)
-                return (Scene.TextEdit(start: new.range.start, end: new.range.end, new: text), file)
+                guard let text = oldTexts[old.pos.file], old.range.end <= text.utf8.count else { return nil }
+                let src = slice(text, old.range.start, old.range.end)
+                return (Scene.TextEdit(start: new.range.start, end: new.range.end, new: src), new.pos.file)
             }
             if let new = n.new {
-                return (deleteEdit(new), file)
+                guard let text = newTexts[new.pos.file], new.range.end <= text.utf8.count else { return nil }
+                return (deleteEdit(new, text), new.pos.file)
             }
-            guard let edit = insertOld(n) else { return nil }
+            guard let old = n.old, let parent = byPath[n.parent], let parentNew = parent.new else { return nil }
+            let file = parentNew.mount?.pos.file ?? parentNew.pos.file
+            guard let oldText = oldTexts[old.pos.file], let newText = newTexts[file],
+                let edit = insertOld(n, parent: parent, parentNew: parentNew, newText: newText, oldText: oldText)
+            else {
+                return nil
+            }
             return (edit, file)
         }
 
         /// Writes a node the new text no longer has back after its old previous sibling, else at the end
-        /// of its parent, else at the end of the file.
-        private func insertOld(_ n: Node) -> Scene.TextEdit? {
-            guard let parent = byPath[n.parent], parent.new != nil, let old = n.old else {
-                return nil  // the parent is gone too: take it back first
-            }
-            let src = slice(self.old, old.range.start, old.range.end)
+        /// of its parent, else at the end of the file. The node goes where its parent is now, so a mount
+        /// command removed from the compared file is written back there, and a child of a mount into the
+        /// text the mount holds.
+        private func insertOld(
+            _ n: Node, parent: Node, parentNew: Scene.Node, newText: String, oldText: String
+        ) -> Scene.TextEdit? {
+            guard let old = n.old, old.range.end <= oldText.utf8.count else { return nil }
+            let src = slice(oldText, old.range.start, old.range.end)
             let olds = parent.kids.filter { $0.old != nil }
                 .sorted { ($0.old?.range.start ?? 0) < ($1.old?.range.start ?? 0) }
             if let i = olds.firstIndex(where: { $0.path == n.path }) {
                 for prev in olds[..<i].reversed() {
                     guard let new = prev.new else { continue }
                     let at = new.range.end
-                    return Scene.TextEdit(start: at, end: at, new: "\n" + indent(self.new, new.range.start) + src)
+                    let lead = indent(newText, new.range.start)
+                    return Scene.TextEdit(start: at, end: at, new: "\n" + lead + src)
                 }
             }
-            if parent.path.isEmpty {  // a top-level element: at the end of the file
-                let at = self.new.utf8.count
+            if parent.path.isEmpty || parentNew.mount != nil {  // at the end of the file that holds it
+                let at = newText.utf8.count
                 return Scene.TextEdit(start: at, end: at, new: "\n" + src)
             }
-            if let body = parent.new?.body, body.start > 0, body.start < self.new.utf8.count {
-                let text = "\n" + childIndent(self.new, parent) + src
+            let body = parentNew.body
+            if body.start > 0, body.start < newText.utf8.count {
+                let text = "\n" + childIndent(newText, parent) + src
                 return Scene.TextEdit(start: body.start + 1, end: body.start + 1, new: text)
             }
             return nil
         }
 
         /// Cuts the line a node is written on: the whole line when the node is alone on it.
-        private func deleteEdit(_ n: Scene.Node) -> Scene.TextEdit {
+        private func deleteEdit(_ n: Scene.Node, _ text: String) -> Scene.TextEdit {
             var start = n.range.start
             var end = n.range.end
-            let line = lineStart(new, start)
-            if spaceOnly(slice(new, line, start)) {
+            let line = lineStart(text, start)
+            if spaceOnly(slice(text, line, start)) {
                 start = line
             }
-            let b = Array(new.utf8)
-            if end <= b.count, let i = b[end...].firstIndex(of: 0x0A), spaceOnly(slice(new, end, i)) {
+            let b = Array(text.utf8)
+            if end <= b.count, let i = b[end...].firstIndex(of: 0x0A), spaceOnly(slice(text, end, i)) {
                 end = i + 1
             }
             return Scene.TextEdit(start: start, end: end, new: "")
@@ -210,33 +235,37 @@ enum Diff {
         }
     }
 
-    /// Compares old and new as two texts of the file rel under the workspace root. Both texts load the
-    /// way the document loads them, so a mount of the file is read as it is on disk.
-    static func compare(root: URL, rel: String, old: String, new: String) throws -> Report {
-        let oldFile: Scene.Node
+    /// Compares old and new as two texts of the file rel under the workspace root. The old side reads the
+    /// mounts as they are on disk; the new side reads overlay in place of them, as the open windows hold
+    /// the edited text. A mount whose own committed version differs from the disk is not compared here.
+    static func compare(
+        root: URL, rel: String, old: String, new: String, overlay: [String: String] = [:]
+    ) throws -> Report {
+        let oldLoad: (file: Scene.Node, texts: [String: String])
         do {
-            oldFile = try load(root, rel, old)
+            oldLoad = try load(root, rel, old)
         } catch {
             throw SceneLoadError(message: "the old version: \(error)")
         }
-        let newFile: Scene.Node
+        let newLoad: (file: Scene.Node, texts: [String: String])
         do {
-            newFile = try load(root, rel, new)
+            newLoad = try load(root, rel, new, overlay: overlay)
         } catch {
             throw SceneLoadError(message: "the new version: \(error)")
         }
-        let oldRoot = Entry(node: oldFile)
+        let oldRoot = Entry(node: oldLoad.file)
         oldRoot.kind = "file"
         oldRoot.name = baseName(rel)
-        oldRoot.kids = collect(oldFile, "", "")
-        let newRoot = Entry(node: newFile)
+        oldRoot.kids = collect(oldLoad.file, "", "")
+        let newRoot = Entry(node: newLoad.file)
         newRoot.kind = "file"
         newRoot.name = baseName(rel)
-        newRoot.kids = collect(newFile, "", "")
+        newRoot.kids = collect(newLoad.file, "", "")
         let builder = Builder(movedFrom: matchMoved(oldRoot, newRoot))
         let root = builder.node(oldRoot, newRoot)
         root.kids = builder.kids(oldRoot.kids, newRoot.kids)
-        return Report(root: root, old: old, new: new, file: rel)
+        return Report(
+            root: root, old: old, new: new, file: rel, oldTexts: oldLoad.texts, newTexts: newLoad.texts)
     }
 
     /// The name a row gives the file: its last component without the extension.
@@ -244,15 +273,25 @@ enum Diff {
         ((rel as NSString).lastPathComponent as NSString).deletingPathExtension
     }
 
-    /// Loads one text of the file as the document loader does: from an overlay at its own path.
-    private static func load(_ root: URL, _ rel: String, _ text: String) throws -> Scene.Node {
+    /// Loads one text of the file as the document loader does: from an overlay at its own path, with the
+    /// mounts read from overlay or disk. Answers the file and the text every file of the tree was read from.
+    private static func load(
+        _ root: URL, _ rel: String, _ text: String, overlay: [String: String] = [:]
+    ) throws -> (file: Scene.Node, texts: [String: String]) {
         let loader = SceneLoader(root: root)
+        loader.overlay = overlay
         loader.overlay[rel] = text
         let tree = try loader.loadAuto(rel)
         guard let file = tree.main ?? tree.file(rel) else {
             throw SceneLoadError(message: "\(rel) is not part of the tree")
         }
-        return file
+        var texts: [String: String] = [:]
+        for n in tree.order {
+            if let source = tree.source(n.pos.file) {
+                texts[n.pos.file] = source
+            }
+        }
+        return (file, texts)
     }
 
     // MARK: - The nodes of one version

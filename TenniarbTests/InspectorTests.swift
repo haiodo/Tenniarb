@@ -274,6 +274,31 @@ final class InspectorTests: SceneDocumentTestCase {
         XCTAssertEqual(try Data(contentsOf: library), libraryBefore)
     }
 
+    /// The same node with the library open: the field writes into the library's text through its window,
+    /// and the master keeps its own text and reads the new one.
+    func testANodeOfAMountedFileGoesToItsOpenWindow() throws {
+        let root = try workspace()
+        let libraryURL = try copy("web/fixtures/scene/design-kit.tenn", to: root)
+        let library = try openTestDocument(libraryURL)
+        let document = try openTestDocument(copy("web/fixtures/scene/library-screen.tenn", to: root))
+        manage([document, library])
+        let before = try XCTUnwrap(document.sceneText)
+        let canvas = try canvas(document)
+        let mounted = try XCTUnwrap(
+            path(in: canvas) { $0.src?.pos.file == "design-kit.tenn" && $0.src?.kind == .item })
+        canvas.select(mounted)
+        let inspector = inspector(document, canvas)
+
+        inspector.setText("200", for: "Size W")
+
+        XCTAssertNil(canvas.message, canvas.message ?? "")
+        XCTAssertEqual(document.sceneText, before, "the master's own text is not changed")
+        XCTAssertTrue(try XCTUnwrap(library.sceneText).contains("width 200"))
+        XCTAssertEqual(document.sceneTree?.source("design-kit.tenn"), library.sceneText)
+        library.undoManager?.undo()
+        XCTAssertEqual(document.sceneTree?.source("design-kit.tenn"), library.sceneText)
+    }
+
     // MARK: - Instances and the screen
 
     func testASelectedInstanceShowsItsComponentAndEditsTheUseBlock() throws {

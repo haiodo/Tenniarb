@@ -205,6 +205,37 @@ final class DiffTests: XCTestCase {
         XCTAssertEqual(try apply(report, "Card.Body", to: newText), card)
     }
 
+    /// A node of a mounted file takes its ranges and its old text from that file: the revert writes the
+    /// library, not the master's bytes.
+    func testRevertOfAMountedNodeIsInItsOwnFile() throws {
+        let root = try workspace()
+        let library = "item \"A\" { auto-layout abs; width 100 }\n"
+        try library.write(to: root.appendingPathComponent("lib.tenn"), atomically: true, encoding: .utf8)
+        let master = "element \"Kit\" --from-file \"lib.tenn\"\n"
+        let edited = try replace(library, "width 100", "width 150")
+        let report = try Diff.compare(
+            root: root, rel: "Screen.tenn", old: master, new: master, overlay: ["lib.tenn": edited])
+        XCTAssertEqual(statuses(report), ["Kit.A": .changed])
+        let revert = try XCTUnwrap(report.revert("Kit.A"))
+        XCTAssertEqual(revert.file, "lib.tenn", "the node is written in the mounted file")
+        XCTAssertEqual(try applyEdits(edited, [revert.edit]), library)
+    }
+
+    /// A removed node of a mounted file goes back into the text the mount holds, after its new sibling.
+    func testRevertOfARemovedMountedNodeWritesItIntoItsOwnFile() throws {
+        let root = try workspace()
+        let first = "item \"A\" { auto-layout abs; width 100 }\n"
+        let library = first + "item \"B\" { auto-layout abs; width 80 }\n"
+        try library.write(to: root.appendingPathComponent("lib.tenn"), atomically: true, encoding: .utf8)
+        let master = "element \"Kit\" --from-file \"lib.tenn\"\n"
+        let report = try Diff.compare(
+            root: root, rel: "Screen.tenn", old: master, new: master, overlay: ["lib.tenn": first])
+        XCTAssertEqual(statuses(report), ["Kit.B": .removed])
+        let revert = try XCTUnwrap(report.revert("Kit.B"))
+        XCTAssertEqual(revert.file, "lib.tenn")
+        XCTAssertEqual(try applyEdits(first, [revert.edit]), library)
+    }
+
     func testRevertOfAnUnchangedNodeHasNoEdit() throws {
         let report = try compare(card, card)
         XCTAssertNil(report.revert("Card"))

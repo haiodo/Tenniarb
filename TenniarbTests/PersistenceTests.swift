@@ -819,6 +819,34 @@ final class ExternalChangeTests: SceneDocumentTestCase {
         XCTAssertFalse(document.isDocumentEdited)
     }
 
+    /// The library window reads the external text after the master already reloaded with its old draft:
+    /// that read tells the master's document, so both hold the file's new text and a routed edit passes.
+    func testAReadOfALibraryReachesTheMasterWindow() throws {
+        let root = try workspace([
+            "screen.tenn": "element Kit --from-file \"kit.tenn\"\n",
+            "kit.tenn": "item Card { auto-layout abs; width 100; title \"Old\" }\n",
+        ])
+        let master = try openTestDocument(root.appendingPathComponent("screen.tenn"))
+        let library = try openTestDocument(root.appendingPathComponent("kit.tenn"))
+        manage([master, library])
+        let old = try XCTUnwrap(master.sceneTree?.source("kit.tenn"))
+
+        let next = "item Card { auto-layout abs; width 100; title \"New\" }\n"
+        try write(Data(next.utf8), to: root.appendingPathComponent("kit.tenn"))
+
+        master.pollExternalChanges()
+        XCTAssertEqual(master.sceneTree?.source("kit.tenn"), old, "the master reads the window's old draft first")
+
+        library.pollExternalChanges()
+        XCTAssertEqual(library.sceneText, next)
+        XCTAssertEqual(master.sceneTree?.source("kit.tenn"), next, "the library's read tells the master")
+
+        let item = try XCTUnwrap(master.sceneTree?.file("kit.tenn")?.content.first { $0.kind == .item })
+        try master.applySceneEdit(try XCTUnwrap(setPropEdit(next, item, "title", "Edited")), in: "kit.tenn")
+        XCTAssertTrue(try XCTUnwrap(library.sceneText).contains(#"title "Edited""#), library.sceneText ?? "")
+        XCTAssertEqual(master.sceneTree?.source("kit.tenn"), library.sceneText)
+    }
+
     func testAnEditedDocumentKeepsItsTextWhenALibraryChanges() throws {
         let root = try mountingWorkspace()
         let document = try openTestDocument(root.appendingPathComponent("screen.tenn"))
