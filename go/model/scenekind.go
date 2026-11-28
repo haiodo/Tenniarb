@@ -1,6 +1,10 @@
 package model
 
-import "github.com/haiodo/tenn/go"
+import (
+	"strings"
+
+	"github.com/haiodo/tenn/go"
+)
 
 // SceneElement picks the renderer of an element, the rule of spec 5a.17: go/scene when its own content
 // uses a scene feature, go/render (Swift parity) otherwise.
@@ -9,6 +13,10 @@ func SceneElement(e *Element) bool {
 		switch commandOf(p) {
 		case "use":
 			if useWithPath(p) {
+				return true
+			}
+		case "kind":
+			if sceneKind(p) {
 				return true
 			}
 		case "item": // the classic model keeps the items at the root of a file as properties
@@ -25,17 +33,32 @@ func SceneElement(e *Element) bool {
 	return false
 }
 
-// sceneBlock: the commands of an item give it child nodes or auto-layout.
+// sceneBlock: the commands of an item give it child nodes, auto-layout or a scene kind.
 func sceneBlock(cmds []*tenn.Node) bool {
 	for _, p := range cmds {
 		switch commandOf(p) {
 		case "item", "slot", "auto-layout":
 			return true
+		case "kind":
+			if sceneKind(p) {
+				return true
+			}
 		case "use":
 			if useWithPath(p) {
 				return true
 			}
 		}
+	}
+	return false
+}
+
+// sceneKind: only the kinds of spec 5c make a scene; classic diagrams keep their own, like `kind Task` in
+// docs/Example.tenn.
+func sceneKind(n *tenn.Node) bool {
+	s, _ := n.GetIdent(1)
+	switch strings.ToLower(s) {
+	case "screen", "component", "library", "application":
+		return true
 	}
 	return false
 }

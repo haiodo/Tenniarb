@@ -41,6 +41,8 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     private var sceneCodeTimer: DispatchWorkItem?
     private var sceneCodeNode: Scene.Node?
     private var sceneCodeSource = ""
+    /// The own text of the node the panel was filled from: a change of it is undo or redo, not an echo.
+    private var sceneCodeModelText = ""
     private var sceneCodeApplying = false
     private var sceneCodeSelection: [Int]?
 
@@ -546,6 +548,14 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         showOperationBox()
     }
 
+    /// Edit > Add in a scene: the node kinds and the lines each one starts as, as go/app's SceneKinds.
+    static let sceneAddKinds: [(title: String, body: String)] = [
+        ("Frame", "width 200; height 120; auto-layout column; gap 8; padding 8; color #ffffff"),
+        ("Row", "width 200; height 40; auto-layout row; gap 8; color #ffffff"),
+        ("Text", #"title "Text"; font-size 14"#),
+        ("Box", "width 100; height 100; color #ffffff"),
+    ]
+
     @IBAction func addLinkedItem(_ sender: NSMenuItem) {
         scene?.addNewItem()
     }
@@ -558,9 +568,60 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         scene?.addTopItem()
     }
 
+    /// Edit > Add of a scene: the kind of the menu item, by tag, as go/app's addEntries.
+    @objc func addSceneKind(_ sender: NSMenuItem) {
+        guard ViewController.sceneAddKinds.indices.contains(sender.tag) else { return }
+        let kind = ViewController.sceneAddKinds[sender.tag]
+        addSceneNode(kind: kind.title, body: kind.body)
+    }
+
+    /// The node a new item goes into: the selected item or use, else the element the canvas shows. A part
+    /// of an instance is not a target: its use defines the component for every instance.
+    static func sceneAddTarget(selected: Scene.Node?, isPart: Bool, screen: Scene.Node) -> Scene.Node {
+        guard !isPart, let selected, selected.kind == .item || selected.kind == .use else { return screen }
+        return selected
+    }
+
+    /// Writes a new item of kind as a child of the selected item, use or element, as go/app's addSceneItem:
+    /// only a child of the element gets a free place, one undo step.
+    private func addSceneNode(kind: String, body: String) {
+        guard let document, let canvas = editorViewController?.sceneCanvas?.canvas, let screen = canvas.screenNode
+        else { return }
+        guard screen.kind == .element else {
+            canvas.setMessage("Choose a scene element first.")
+            return
+        }
+        guard canvas.screen?.classic != true else {
+            canvas.setMessage("Screens and components go into a scene element: this element is classic.")
+            return
+        }
+        let target = ViewController.sceneAddTarget(
+            selected: canvas.selectedNode, isPart: canvas.part(at: canvas.selection) != nil, screen: screen)
+        let spot = target === screen ? canvas.freeSpot() : nil
+        do {
+            let offset = try document.insertSceneItem(kind, body: body, into: target, spot: spot)
+            canvas.setMessage(nil)
+            canvas.selectSource(at: offset, file: (target.mount ?? target).pos.file)
+            canvas.revealSelection()
+            reloadSceneItems()
+        } catch {
+            canvas.setMessage(error.localizedDescription)
+        }
+    }
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if let action = menuItem.action {
 
+            if action == #selector(addSceneKind(_:)) {
+                menuItem.isHidden = sceneTree == nil
+                return sceneTree != nil && editorViewController?.sceneCanvas?.canvas.screen?.classic != true
+            }
+            if action == #selector(addFreeItem(_:)) || action == #selector(addLinkedItem(_:))
+                || action == #selector(addLinkedStyledItem(_:))
+            {
+                menuItem.isHidden = sceneTree != nil
+                return sceneTree == nil
+            }
             if action == #selector(moveSceneNodeUp(_:)) || action == #selector(moveSceneNodeDown(_:)) {
                 return movableSceneNode != nil || selectedSceneElementNode != nil
             }
@@ -1163,17 +1224,29 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             sceneCodeTimer?.cancel()
             sceneCodeNode = nil
             sceneCodeSource = ""
+            sceneCodeModelText = ""
             textView.string = ""
             textView.isEditable = false
             return
         }
         let isPart = canvas.part(at: canvas.selection) != nil
+        // The panel with the keyboard keeps its draft while the model says what the panel was filled
+        // from: an echo does not replace it, an undo or redo (another own text) does.
+        if sceneCodeNode === node, textView.isEditable, sceneCodeSelection == canvas.selection,
+            textView.window?.firstResponder === textView, Scene.ownText(source, node: node) == sceneCodeModelText
+        {
+            return
+        }
         if sceneCodeNode === node && sceneCodeSelection == canvas.selection
-            && sceneCodeSource.utf8.elementsEqual(source.utf8) { return }
+            && sceneCodeSource.utf8.elementsEqual(source.utf8)
+        {
+            return
+        }
         sceneCodeTimer?.cancel()
         sceneCodeNode = node
         sceneCodeSelection = canvas.selection
         sceneCodeSource = source
+        sceneCodeModelText = Scene.ownText(source, node: node)
         if isPart, let placed = canvas.placed(at: canvas.selection) {
             let head = node.kind == .use ? commandText("use", node.path, "as", node.name) : commandText("item", node.name)
             let lines = placed.props().map { prop in
@@ -1183,13 +1256,15 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         } else {
             textView.string = Scene.ownText(source, node: node)
         }
-        textView.isEditable = node.kind != .file && node.pos.file == tree.main?.pos.file
+        textView.isEditable =
+            node.kind != .file && node.pos.file == tree.main?.pos.file
             && !isPart
     }
 
     func textDidChange(_ notification: Notification) {
         guard notification.object as? NSTextView === textView, sceneTree != nil, textView.isEditable,
-            let node = sceneCodeNode, let document else { return }
+            let node = sceneCodeNode, let document
+        else { return }
         sceneCodeTimer?.cancel()
         let source = sceneCodeSource
         let panel = textView.string
@@ -1201,9 +1276,11 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                 let canvas = self.editorViewController?.sceneCanvas?.canvas,
                 (canvas.selectedNode ?? canvas.screenNode) === node,
                 canvas.selection == selectionPath,
-                canvas.part(at: canvas.selection) == nil, node.pos.file == tree.main?.pos.file else { return }
+                canvas.part(at: canvas.selection) == nil, node.pos.file == tree.main?.pos.file
+            else { return }
             guard !panel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                let edit = Scene.replaceOwnEdit(source, node: node, panel: panel) else {
+                let edit = Scene.replaceOwnEdit(source, node: node, panel: panel)
+            else {
                 canvas.setMessage("Not applied: invalid or empty code")
                 return
             }
@@ -1221,14 +1298,17 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                     canvas.selectSource(at: node.range.start, file: node.pos.file)
                 }
                 guard let next = canvas.selectedNode ?? canvas.screenNode,
-                    next.range.start == node.range.start && next.pos.file == node.pos.file else {
+                    next.range.start == node.range.start && next.pos.file == node.pos.file
+                else {
                     self.sceneCodeNode = nil
                     refresh = true
                     return
                 }
                 self.sceneCodeNode = next
                 self.sceneCodeSelection = canvas.selection
-                self.sceneCodeSource = document.sceneText ?? ""
+                let nextSource = self.sceneTree?.source(next.pos.file) ?? ""
+                self.sceneCodeSource = nextSource
+                self.sceneCodeModelText = Scene.ownText(nextSource, node: next)
                 self.textView.string = panel
                 self.textView.setSelectedRange(selection)
                 canvas.setMessage(nil)

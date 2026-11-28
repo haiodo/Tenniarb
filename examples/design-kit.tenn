@@ -22,7 +22,9 @@ element "Button" {
         corner-radius 7
         use-style ${tone}
         item Label { title ${label}; font-size 13; font-weight 600 }
+        pos -240 175
     }
+    element "Unnamed element: 0" { }
 }
 
 item "Badge" {

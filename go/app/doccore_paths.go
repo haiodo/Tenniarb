@@ -21,21 +21,31 @@ func splitIndex(seg string) (string, int) {
 	return seg, 0
 }
 
+// nodePathKey is the key a node answers to in a path: a link has no name, so its ends stand for it.
+// The space and arrow keep it from every node key, which holds letters, marks and numbers only.
+func nodePathKey(n *scene.Node) string {
+	if n.Kind == scene.KLink {
+		return "link " + scene.NormalizeName(n.From) + " -> " + scene.NormalizeName(n.To)
+	}
+	return n.Key
+}
+
 // nodeSeg is the segment of n among the kids of its parent: its key, with "#n" for the n-th repeat.
 func nodeSeg(kids []*scene.Node, n *scene.Node) string {
+	key := nodePathKey(n)
 	k := 0
 	for _, c := range kids {
 		if c == n {
 			break
 		}
-		if c.Key == n.Key {
+		if nodePathKey(c) == key {
 			k++
 		}
 	}
 	if k > 0 {
-		return n.Key + "#" + strconv.Itoa(k)
+		return key + "#" + strconv.Itoa(k)
 	}
-	return n.Key
+	return key
 }
 
 // NodePath names n by the segments from the element el down, joined by dots; "" when n is not written
@@ -79,7 +89,7 @@ func NodeAt(el *scene.Node, path string) *scene.Node {
 		} else {
 			key, k := splitIndex(seg.Name)
 			for _, c := range editor.SceneKids(cur) {
-				if c.Key == key {
+				if nodePathKey(c) == key {
 					if k == 0 {
 						next = c
 						break
@@ -104,7 +114,7 @@ func nodeAtKeys(el *scene.Node, path string) *scene.Node {
 		key, k := splitIndex(seg)
 		var next *scene.Node
 		for _, c := range editor.SceneKids(cur) {
-			if c.Key == key {
+			if nodePathKey(c) == key {
 				if k == 0 {
 					next = c
 					break

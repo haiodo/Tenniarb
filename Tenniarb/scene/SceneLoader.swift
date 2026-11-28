@@ -322,6 +322,7 @@ final class SceneLoader {
             } else if name == "kind" {
                 let (args, _) = split(c)
                 setKind(owner, argText(args, 0), pos(c))
+                owner.props.append(prop(c))  // as go/scene: the command stays among the props too
             } else if name == "export" && (owner.kind == .element || owner.kind == .item) {
                 addParam(owner, c)
             } else if name == "template" && owner.kind == .element {
@@ -362,7 +363,8 @@ final class SceneLoader {
         }
         guard let file = loadFile(abs, at: n.pos) else { return }
         n.mount = file
-        n.props = file.props
+        // The kind of the mounted file is written in that file, not in the text of the element.
+        n.props = file.props.filter { $0.name != "kind" }
         n.content = file.content
         n.elems = file.elems
         if n.type.isEmpty {  // the kind of the mounted file, unless the mounting element says its own

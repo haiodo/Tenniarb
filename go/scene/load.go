@@ -417,6 +417,7 @@ func (l *loader) fill(owner *Node, cmds []*tenn.Node) {
 		case name == "kind": // kind Library in a file, kind Component in an element
 			args, _ := split(c)
 			l.setKind(owner, argText(args, 0), l.pos(c))
+			owner.Props = append(owner.Props, l.prop(c)) // the editor replaces or removes the command by its range
 		case name == "export" && (owner.Kind == KElement || owner.Kind == KItem):
 			l.addParam(owner, c)
 		case name == "template" && owner.Kind == KElement:
@@ -605,7 +606,8 @@ func (l *loader) mountFile(n *Node, rel string) {
 		return
 	}
 	n.Mount = file
-	n.Props, n.Content, n.Elems = file.Props, file.Content, file.Elems
+	// The kind of the mounted file is written in that file, not in the text of the element.
+	n.Props, n.Content, n.Elems = withoutProp(file.Props, "kind"), file.Content, file.Elems
 	if n.Type == "" { // the kind of the mounted file, unless the mounting element says its own
 		n.Type = file.Type
 	}

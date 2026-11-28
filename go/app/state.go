@@ -27,8 +27,15 @@ func NewState(doc *Document) *State {
 	return s
 }
 
-// InitialElement is what Swift shows on open: the root model itself, with no outline row selected.
-func InitialElement(m *model.ElementModel) *model.Element { return &m.Element }
+// InitialElement is what Swift shows on open: the root model itself, with no outline row selected. A
+// root that holds nothing and starts with a scene element opens on that element: the root draws no scene.
+func InitialElement(m *model.ElementModel) *model.Element {
+	root := &m.Element
+	if len(root.Items) == 0 && !model.SceneElement(root) && len(m.Elements) > 0 && model.SceneElement(m.Elements[0]) {
+		return m.Elements[0]
+	}
+	return root
+}
 
 // Open replaces the document with a different file: selection and viewports start over.
 func (s *State) Open(doc *Document) {

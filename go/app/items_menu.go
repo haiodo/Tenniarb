@@ -38,6 +38,10 @@ func (v *Viewer) itemsEntries() []editor.Entry {
 	if !ok {
 		return nil
 	}
+	if r.Kind == "link" && r.Item == nil {
+		// A link has no children and no name: the row offers what the format lets it do.
+		return []editor.Entry{{Label: "Delete", Run: v.deleteSceneNode}}
+	}
 	if entries, handled := rowEntries(r, v.session.Duplicate, v.session.DeleteSelection,
 		func() { v.activateItemRow(*r, nil) }, v.copyLink); handled {
 		return entries

@@ -141,6 +141,272 @@ extension Scene {
             return out
         }
 
+        /// The area the drawn tree under target covers in the coordinates of the screen: every box grown by
+        /// its screen shadow, turned with its ancestors and cut by their clips, and the links written inside
+        /// it, as gfx's SubtreeBounds over the scene nodes of Go. The box stands in for the ink of text and a
+        /// body, and for the icons and title of icons; either can be wider or narrower than Go's bounds.
+        func drawnBounds(of target: Placed) -> CGRect {
+            var chain: [Placed] = []
+            var node: Placed? = target
+            while let n = node {
+                chain.append(n)
+                node = n.parent
+            }
+            chain.reverse()
+            var world = CGAffineTransform.identity
+            var parent: Placed?
+            var path = ""
+            var clip: CGRect?
+            for pl in chain {
+                let up = parent
+                world = turned(world, dx: pl.x - (up?.x ?? 0), dy: pl.y - (up?.y ?? 0), pl: pl)
+                if up != nil {
+                    path = path.isEmpty ? pl.r.key : path + "." + pl.r.key
+                }
+                if let box = clipBox(pl, world) {
+                    clip = clip.map { $0.intersection(box) } ?? box
+                }
+                parent = pl
+            }
+            let drawn = links()
+            func subtree(_ pl: Placed, _ world: CGAffineTransform, _ path: String, _ clip: CGRect?) -> CGRect {
+                var r = CGRect.null
+                var childClip = clip
+                if let box = clipBox(pl, world) {
+                    childClip = childClip.map { $0.intersection(box) } ?? box
+                }
+                if let own = clipped(ownBounds(pl).applying(world), childClip) {
+                    r = own
+                }
+                for link in drawn where link.parent == path {
+                    if let box = clipped(linkBounds(link).applying(world), childClip) {
+                        r = r.union(box)
+                    }
+                }
+                for k in pl.kids {
+                    let kidWorld = turned(world, dx: k.x - pl.x, dy: k.y - pl.y, pl: k)
+                    let kidPath = path.isEmpty ? k.r.key : path + "." + k.r.key
+                    r = r.union(subtree(k, kidWorld, kidPath, childClip))
+                }
+                return r
+            }
+            return subtree(target, world, path, clip)
+        }
+
+        /// The box a node with `clip` cuts its children with, in the coordinates of the screen; gfx takes
+        /// the bounds of the clip shape, not the shape itself. The screen root cuts nothing.
+        private func clipBox(_ pl: Placed, _ world: CGAffineTransform) -> CGRect? {
+            guard pl.parent != nil, p.styles[ObjectIdentifier(pl.r)]?.clip == true else { return nil }
+            return CGRect(x: 0, y: 0, width: pl.w, height: pl.h).applying(world)
+        }
+
+        /// The part of a box inside a clip, or nil when nothing of it is left.
+        private func clipped(_ box: CGRect, _ clip: CGRect?) -> CGRect? {
+            guard !box.isNull else { return nil }
+            guard let clip else { return box.isEmpty ? nil : box }
+            let inside = box.intersection(clip)
+            return inside.isNull || inside.isEmpty ? nil : inside
+        }
+
+        /// The world of one more item, turned about the middle of its box as `rotate` means.
+        private func turned(_ world: CGAffineTransform, dx: Double, dy: Double, pl: Placed) -> CGAffineTransform {
+            var t = world.translatedBy(x: dx, y: dy)
+            let deg = p.rotation(pl.r)
+            guard deg != 0 else { return t }
+            t = t.translatedBy(x: pl.w / 2, y: pl.h / 2)
+            t = t.rotated(by: deg * .pi / 180)
+            return t.translatedBy(x: -pl.w / 2, y: -pl.h / 2)
+        }
+
+        /// The picture of one item in its own coordinates: the box grown by the shadows it paints. The screen
+        /// root draws only its image, never a box of its style. A node that paints nothing has no bounds, as
+        /// an item of no fill, border, image or text has none in gfx. The box stands in for ink: the glyphs
+        /// of a title-only item, a body and icons can draw less (or a body more) than the box, so the area
+        /// is a stand-in there, not gfx's exact bounds.
+        private func ownBounds(_ pl: Placed) -> CGRect {
+            let id = ObjectIdentifier(pl.r)
+            guard pl.parent != nil else {
+                // The screen root draws only its own picture, an image; its style is the layout's.
+                guard let im = p.images[id], pl.w > 0, pl.h > 0 else { return .null }
+                return Scene.imageBounds(im.fit, Double(im.w), Double(im.h), pl.w, pl.h)
+            }
+            let st = p.styles[id] ?? Scene.Look()
+            guard st.display != "none", pl.w > 0, pl.h > 0 else { return .null }
+            let icons = p.icons[id] ?? []
+            if !icons.isEmpty {
+                // Icons take the place of the box: the painter draws them and the title, no fill, border
+                // or shadow, so the box is the stand-in and no shadow margin is added.
+                return CGRect(x: 0, y: 0, width: pl.w, height: pl.h)
+            }
+            let fill = st.display != "text" && st.display != "no-fill" && st.fill.a > 0
+            let stack = st.display == "stack"
+            let border = st.display != "text" && st.lineW > 0 && st.border.a > 0
+            let image = p.images[id] != nil && (st.display.isEmpty || st.display == "rect")
+            let text = p.texts[id] != nil
+            let body = p.bodies[id] != nil
+            guard text || body || image || fill || stack || border else { return .null }
+            var r = CGRect(x: 0, y: 0, width: pl.w, height: pl.h)
+            if image, !text, !body, !fill, !stack, !border, let im = p.images[id] {
+                // The picture alone: contain paints its fitted rectangle, fill and cover the box.
+                return Scene.imageBounds(im.fit, Double(im.w), Double(im.h), pl.w, pl.h)
+            }
+            if stack {  // the sheets of display stack step out by 2 up and right, the last at 4
+                r = r.union(CGRect(x: 4, y: -4, width: pl.w, height: pl.h))
+            }
+            var reach = 0.0
+            if st.display == "text" {
+                reach = st.shadows.first.map(shadowReach) ?? 0  // the glyphs cast the first one only
+            } else if fill || border {
+                for sh in st.shadows { reach = max(reach, shadowReach(sh)) }
+            }
+            if stack { reach = max(reach, shadowReach(Scene.Shadow(dx: 1, dy: -1))) }
+            return r.insetBy(dx: -reach, dy: -reach)
+        }
+
+        /// How far a shadow can go past its shape, as gfx's Shadow.reach with Screen set: the Go canvas
+        /// builds every scene with ScreenShadows, and selectionPNG draws that scene, so the margin is
+        /// four times the picture-space one. Swift paints the shadow in picture units, so the area keeps
+        /// the wider margin Go reports rather than the ink.
+        private func shadowReach(_ sh: Scene.Shadow) -> Double {
+            (1.5 * sh.blur + max(abs(sh.dx), abs(sh.dy))) * 4
+        }
+
+        /// The stroke and the head of one link in the coordinates of the item that draws it, as gfx's
+        /// strokeBounds: the path bounds grown by half the width times its miter reach.
+        private func linkBounds(_ link: Scene.Link) -> CGRect {
+            var r = CGRect.null
+            var cur = CGPoint.zero
+            func point(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y) }
+            for step in link.path {
+                switch step {
+                case let .move(x, y):
+                    cur = point(x, y)
+                    r = r.union(CGRect(origin: cur, size: .zero))
+                case let .line(x, y):
+                    let p = point(x, y)
+                    r = r.union(segmentBounds(cur, p))
+                    cur = p
+                case let .quad(cx, cy, x, y):
+                    r = r.union(quadBounds(cur, point(cx, cy), point(x, y)))
+                    cur = point(x, y)
+                }
+            }
+            guard !r.isNull else { return .null }
+            let half = link.width / 2 * strokeReach(link.path, cap: link.cap, join: link.join)
+            r = r.insetBy(dx: -half, dy: -half)
+            if link.arrow, let head = arrowHead(link) {
+                r = r.union(head)
+            }
+            return r
+        }
+
+        /// gfx's strokeReach for a link: a square cap reaches sqrt2 half-widths past the end, a round or
+        /// bevel join one, and a miter join up to the limit of ten; the zero value is butt and miter.
+        private func strokeReach(_ path: [Scene.PathStep], cap: String, join: String) -> Double {
+            var reach = cap == "square" ? 2.0.squareRoot() : 1.0
+            guard join != "round", join != "bevel" else { return reach }
+            var cur = CGPoint.zero
+            var hasPrev = false
+            var prevT1 = CGPoint.zero
+            func unit(_ x: Double, _ y: Double) -> CGPoint {
+                let len = hypot(x, y)
+                return len == 0 ? .zero : CGPoint(x: x / len, y: y / len)
+            }
+            func miterJoin(_ t1: CGPoint, _ t0: CGPoint) {
+                let cos = -(t1.x * t0.x + t1.y * t0.y)
+                if cos >= 1 {
+                    reach = max(reach, 10)
+                    return
+                }
+                let s = ((1 - cos) / 2).squareRoot()
+                if s > 0 {
+                    reach = max(reach, min(1 / s, 10))
+                }
+            }
+            for step in path {
+                switch step {
+                case let .move(x, y):
+                    cur = CGPoint(x: x, y: y)
+                    hasPrev = false
+                case let .line(x, y):
+                    let p = CGPoint(x: x, y: y)
+                    let t = unit(p.x - cur.x, p.y - cur.y)
+                    if hasPrev { miterJoin(prevT1, t) }
+                    prevT1 = t
+                    hasPrev = true
+                    cur = p
+                case let .quad(cx, cy, x, y):
+                    let c = CGPoint(x: cx, y: cy)
+                    let p = CGPoint(x: x, y: y)
+                    let t0 = unit(c.x - cur.x, c.y - cur.y)
+                    if hasPrev { miterJoin(prevT1, t0) }
+                    prevT1 = unit(p.x - c.x, p.y - c.y)
+                    hasPrev = true
+                    cur = p
+                }
+            }
+            return reach
+        }
+
+        private func segmentBounds(_ a: CGPoint, _ c: CGPoint) -> CGRect {
+            CGRect(x: min(a.x, c.x), y: min(a.y, c.y), width: abs(c.x - a.x), height: abs(c.y - a.y))
+        }
+
+        /// The tight box of one quadratic: the ends and the extremum of each axis, as gfx's Path.Bounds.
+        private func quadBounds(_ start: CGPoint, _ control: CGPoint, _ end: CGPoint) -> CGRect {
+            var r = segmentBounds(start, end)
+            for (p0, p1, p2) in [(start.x, control.x, end.x), (start.y, control.y, end.y)] {
+                let d = p0 - 2 * p1 + p2
+                guard abs(d) > 1e-12 else { continue }
+                let t = (p0 - p1) / d
+                guard t > 0, t < 1 else { continue }
+                let u = 1 - t
+                let p = CGPoint(
+                    x: u * u * start.x + 2 * u * t * control.x + t * t * end.x,
+                    y: u * u * start.y + 2 * u * t * control.y + t * t * end.y)
+                r = r.union(CGRect(origin: p, size: .zero))
+            }
+            return r
+        }
+
+        /// The closed head of an arrow link, as ScenePainter draws it: the direction of the last stretch.
+        private func arrowHead(_ link: Scene.Link) -> CGRect? {
+            guard let last = link.path.last else { return nil }
+            var from = CGPoint.zero
+            var to = CGPoint.zero
+            func end(_ step: Scene.PathStep) -> CGPoint {
+                switch step {
+                case let .move(x, y): return CGPoint(x: x, y: y)
+                case let .line(x, y): return CGPoint(x: x, y: y)
+                case let .quad(_, _, x, y): return CGPoint(x: x, y: y)
+                }
+            }
+            switch last {
+            case let .quad(cx, cy, x, y):
+                from = CGPoint(x: cx, y: cy)
+                to = CGPoint(x: x, y: y)
+            case .line:
+                guard link.path.count >= 2 else { return nil }
+                to = end(last)
+                from = end(link.path[link.path.count - 2])
+            default:
+                return nil
+            }
+            let dx = to.x - from.x
+            let dy = to.y - from.y
+            let len = hypot(dx, dy)
+            guard len > 0 else { return nil }
+            let d = CGPoint(x: dx / len, y: dy / len)
+            let n = CGPoint(x: -d.y, y: d.x)
+            let size = 6 + link.width
+            let base = CGPoint(x: to.x - d.x * size, y: to.y - d.y * size)
+            let box = CGRect(origin: to, size: .zero).union(
+                CGRect(origin: CGPoint(x: base.x + n.x * size / 2, y: base.y + n.y * size / 2), size: .zero)
+            ).union(
+                CGRect(origin: CGPoint(x: base.x - n.x * size / 2, y: base.y - n.y * size / 2), size: .zero))
+            return box
+        }
+
         /// The tree of the drawn items, the screen itself at the root. Hidden items are not in it.
         func placed() -> Placed {
             func walk(_ rn: RNode, _ parent: Placed?, _ ox: Double, _ oy: Double, _ parentDir: Dir) -> Placed {

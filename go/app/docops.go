@@ -32,6 +32,7 @@ func (v *Viewer) save() bool {
 		return false
 	}
 	v.endInline(true)
+	v.flushDocDraft()
 	if !v.saveMounted() {
 		return false
 	}
@@ -51,6 +52,7 @@ func (v *Viewer) saveAs() bool {
 		return false
 	}
 	v.endInline(true)
+	v.flushDocDraft()
 	if !v.saveMounted() {
 		return false
 	}
@@ -214,6 +216,7 @@ func (v *Viewer) confirmDiscard() bool {
 		return true
 	}
 	v.endInline(true)
+	v.flushDocDraft()
 	if !v.saveMounted() {
 		return false
 	}

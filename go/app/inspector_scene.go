@@ -17,7 +17,7 @@ import (
 )
 
 // sceneSrc reads the property a scene node writes itself (an override, for a use) and writes it as a
-// text edit; eff is the value in effect, the component's or the default, shown as the hint.
+// text edit; nothing selected means the element itself. eff is the value in effect, shown as the hint.
 func (v *Viewer) sceneSrc() propSrc {
 	own := func(name string) *scene.Prop {
 		if ref, ok := v.selectedInst(); ok {
@@ -28,6 +28,9 @@ func (v *Viewer) sceneSrc() propSrc {
 		}
 		if n, _ := v.selectedScene(); n != nil {
 			return ownProp(n, name)
+		}
+		if v.sceneMode() && v.sv.node != nil {
+			return ownProp(v.sv.node, name)
 		}
 		return nil
 	}
@@ -47,6 +50,9 @@ func (v *Viewer) sceneSrc() propSrc {
 			return v.setInstProp(ref, name, args...)
 		}
 		n, _ := v.selectedScene()
+		if n == nil && v.sceneMode() {
+			n = v.sv.node
+		}
 		if n == nil {
 			return false
 		}
@@ -104,6 +110,13 @@ func (in *inspector) sceneSections() g.Option {
 		return node(k) && n != nil
 	}
 	scr := func(k selKind) bool { return k == kindScene }
+	// go/scene reads a link's own properties only: its item sections write commands the link has none of.
+	isLink := func(k selKind) bool {
+		n := v.shownNode()
+		return k == kindScene && n != nil && n.Kind == scene.KLink
+	}
+	nodeNotLink := func(k selKind) bool { return node(k) && !isLink(k) }
+	screenNotLink := func(k selKind) bool { return scr(k) && !isLink(k) }
 	t := func(id, name string) entryCfg { return entryCfg{id: id, name: name, src: src} }
 	num := func(id, name string, idx int) entryCfg {
 		return entryCfg{id: id, name: name, idx: idx, numeric: true, src: src}
@@ -114,6 +127,8 @@ func (in *inspector) sceneSections() g.Option {
 			return "Instance"
 		case scene.KSlot:
 			return "Slot"
+		case scene.KLink:
+			return "Link"
 		case scene.KItem:
 			if len(editor.SceneKids(n)) > 0 {
 				return "Frame"
@@ -152,19 +167,30 @@ func (in *inspector) sceneSections() g.Option {
 		return k == kindScene && n != nil && n.Kind == scene.KUse
 	}
 	hasStyles := func(k selKind) bool { return node(k) && len(v.styleGroups()) > 0 }
-	hasAnim := func(k selKind) bool { return node(k) && v.animOf() != nil }
+	hasAnim := func(k selKind) bool { return nodeNotLink(k) && v.animOf() != nil }
 	hasParams := func(k selKind) bool { return k == kindScene && v.paramNode() != nil }
+	elem := func(k selKind) bool { return k == kindScene && v.shownNode() == nil }
+	kindChoice := func(k selKind) bool {
+		if k != kindScene {
+			return false
+		}
+		if _, inst := v.selectedInst(); inst {
+			return false // a part of an instance: its kind belongs to the component
+		}
+		n := v.shownNode()
+		return n == nil || n.Kind == scene.KItem // the element, or an item; not a use
+	}
 	sceneCfg := nodeCfg{
 		prefix:  "scene",
 		src:     src,
 		words:   true,
-		layout:  node,
-		fill:    node,
-		text:    node,
-		border:  node,
-		shape:   node,
-		display: node,
-		layer:   node,
+		layout:  nodeNotLink,
+		fill:    nodeNotLink,
+		text:    nodeNotLink,
+		border:  nodeNotLink,
+		shape:   nodeNotLink,
+		display: nodeNotLink,
+		layer:   nodeNotLink,
 	}
 	// The component of an instance is a way to the place it is defined, not only a name. A button cannot
 	// wrap, so it shows the tail of the path and holds the whole one as a tooltip.
@@ -179,12 +205,24 @@ func (in *inspector) sceneSections() g.Option {
 	}
 	return g.VBox(g.GrowX(), g.Padding(0), g.Gap(g.Scaled(10)),
 		in.section(title, scr,
-			in.info("Name", scr, nameOf),
+			in.info("Name", screenNotLink, nameOf),
+			in.text("Label", isLink, entryCfg{id: "scene-link-label", name: "label", src: src}),
+			in.text("Title", elem, entryCfg{id: "scene-element-title", name: "title", src: src}),
+			in.combo("Kind", kindChoice, "scene-kind", "kind", []string{noneChoice, "Screen", "Component"}, noneChoice, src),
 			in.row("Component", isUse, compText,
 				g.Button("", g.Small(), g.GrowX(), g.Size(valueWidth(), 0), g.Ref(&comp), g.ID("insp-component"), g.Init(func(b *g.ButtonView) {
 					b.OnClick(v.goToComponent)
 				}))),
-			in.info("Size", scr, size)),
+			in.info("Size", screenNotLink, size)),
+		in.section(sectionTitle("Layout"), isLink,
+			in.pair("Position", "X", "Y", isLink,
+				entryCfg{id: "scene-link-pos-x", name: "pos", idx: 0, numeric: true, src: src},
+				entryCfg{id: "scene-link-pos-y", name: "pos", idx: 1, numeric: true, src: src})),
+		in.section(sectionTitle("Line"), isLink,
+			in.color("Color", isLink, entryCfg{id: "scene-link-color", name: "color", src: src}),
+			in.text("Width", isLink, num("scene-link-width", "line-width", 0)),
+			in.combo("Style", isLink, "scene-link-style", "line-style", []string{noneChoice, "solid", "dashed", "dotted"}, noneChoice, src),
+			in.combo("Display", isLink, "scene-link-display", "display", []string{"solid", "arrow"}, "solid", src)),
 		in.section(sectionTitle("Parameters"), hasParams,
 			in.sceneParams(hasParams)),
 		in.section(sectionTitle("Animation"), hasAnim,
@@ -208,7 +246,7 @@ func (in *inspector) sceneSections() g.Option {
 		}),
 		in.borderSection(sceneCfg, nil, nil),
 		in.shapeSection(sceneCfg, nil, nil),
-		in.section(sectionTitle("Effects"), node,
+		in.section(sectionTitle("Effects"), nodeNotLink,
 			in.text("Opacity", node, num("scene-opacity", "opacity", 0)),
 			in.combo("Preset", node, "scene-shadow", "shadow", []string{noneChoice, "soft", "floating", customShadow}, noneChoice, v.shadowSrc),
 			in.shadowList(own, "scene-shadow-list", v.sceneShadows, nil, v.setSceneShadows),

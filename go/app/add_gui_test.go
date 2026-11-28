@@ -80,8 +80,8 @@ func TestItemsAddClassic(t *testing.T) {
 	}
 }
 
-// TestItemsAddUntitled: the "+" of the Items pane on a fresh window, the way a reader meets it, adds a
-// row every time; the same window the report came from.
+// TestItemsAddUntitled: the "+" of the Items pane on a fresh window, the way a reader meets it: File > New
+// is a scene, and Frame lands as one row with a place of its own.
 func TestItemsAddUntitled(t *testing.T) {
 	if os.Getenv("GOWT_GUI_TEST") == "" {
 		t.Skip("set GOWT_GUI_TEST=1 to open windows")
@@ -92,18 +92,19 @@ func TestItemsAddUntitled(t *testing.T) {
 	a.Settle()
 	a.State("command", "name", "close-others")
 	a.Settle()
-	if h.state().SceneMode {
-		t.Fatal("File > New opened a scene, not a classic diagram")
+	if st := h.state(); !st.SceneMode || st.Kind != "scene" {
+		t.Fatalf("File > New is not a scene: %+v", st)
 	}
 	a.Find(qa.Text("Unnamed diagram").In(qa.ID("outline"))).Click()
 	a.Settle()
-	for i := 1; i <= 2; i++ {
-		a.Find(qa.ID("items-add")).Click()
-		a.Settle()
-		addEntry(t, a, "New Item")
-		if got := len(h.state().Items); got != i {
-			t.Fatalf("after %d clicks of New Item the list has %d rows: %v", i, got, h.state().Items)
-		}
+	a.Find(qa.ID("items-add")).Click()
+	a.Settle()
+	addEntry(t, a, "Frame")
+	if got := len(h.state().Items); got != 1 {
+		t.Fatalf("after Add > Frame the list has %d rows: %v", got, h.state().Items)
+	}
+	if got := h.text(); !strings.Contains(got, "item Frame") || !strings.Contains(got, "pos ") {
+		t.Fatalf("the frame has no line and place:\n%s", got)
 	}
 }
 

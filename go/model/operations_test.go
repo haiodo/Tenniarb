@@ -854,6 +854,15 @@ func TestStoreSetPropertiesOnItemAndElement(t *testing.T) {
 	eq(t, diagram.Name, "Diagram", "element undo")
 	must(t, um.Redo())
 	eq(t, diagram.Name, "Renamed", "element redo")
+
+	// an item typed into the properties of the element lands in the model and one undo takes it back
+	was = saved(store.Model)
+	must(t, store.SetProperties(diagram, parseProps("name Renamed\nitem \"Child\" { title \"Child\" }"), um, noop))
+	eq(t, len(diagram.Items), 2, "item added by the draft")
+	must(t, um.Undo())
+	eq(t, saved(store.Model), was, "item undone")
+	must(t, um.Redo())
+	eq(t, len(diagram.Items), 2, "item redone")
 }
 
 func TestCreatePropertiesBuildsUndoableOperation(t *testing.T) {

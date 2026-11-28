@@ -439,26 +439,7 @@ private struct SVGWriter {
         let iw = Double(im.w)
         let ih = Double(im.h)
         guard iw > 0, ih > 0 else { return }
-        var x = 0.0
-        var y = 0.0
-        var dw = w
-        var dh = h
-        switch im.fit {
-        case "cover":
-            let s = max(w / iw, h / ih)
-            dw = iw * s
-            dh = ih * s
-            x = (w - dw) / 2
-            y = (h - dh) / 2
-        case "contain":
-            let s = min(w / iw, h / ih)
-            dw = iw * s
-            dh = ih * s
-            x = (w - dw) / 2
-            y = (h - dh) / 2
-        default:
-            break
-        }
+        let rect = Scene.imageRect(im.fit, iw, ih, w, h)
         var closing = 0
         if let mask {
             body.append("<g clip-path=\"url(#\(mask))\">")
@@ -470,8 +451,8 @@ private struct SVGWriter {
             closing += 1
         }
         body.append(
-            "<image x=\"\(num(x))\" y=\"\(num(y))\" width=\"\(num(dw))\" height=\"\(num(dh))\""
-                + " preserveAspectRatio=\"none\" href=\"\(href)\"/>")
+            "<image x=\"\(num(rect.minX))\" y=\"\(num(rect.minY))\" width=\"\(num(rect.width))\""
+                + " height=\"\(num(rect.height))\" preserveAspectRatio=\"none\" href=\"\(href)\"/>")
         close(closing)
     }
 

@@ -15,9 +15,9 @@ import (
 
 // TestPropsKeepsInvalidDraft keeps text that does not parse in the props pane: the user fixes it there,
 // and it goes away only when the code changes the text.
-// TestPropsRejectsDocumentNodes keeps an item line out of the properties: applied, it would nest an
-// item and take the colour, the text and the place of the item it was typed into.
-func TestPropsRejectsDocumentNodes(t *testing.T) {
+// TestPropsDocumentNodeConvertsTheElement: an item line typed into the properties of a classic item waits
+// for the focus to leave, then lands in the Items tree and turns that element into a scene (5a.17).
+func TestPropsDocumentNodeConvertsTheElement(t *testing.T) {
 	if os.Getenv("GOWT_GUI_TEST") == "" {
 		t.Skip("set GOWT_GUI_TEST=1 to open windows")
 	}
@@ -44,22 +44,43 @@ func TestPropsRejectsDocumentNodes(t *testing.T) {
 		t.Fatal("nothing in the pane")
 	}
 
-	// a new item line: the pane keeps it, the item keeps its properties
-	draft := before + "\nitem\n"
+	// while the pane has the keyboard the draft stays: applied here it would replace the pane under the caret
+	draft := before + "\nitem \"Child\" {\n    title \"Child\"\n}"
 	a.Find(qa.ID("props")).Type(draft)
 	time.Sleep(500 * time.Millisecond)
-	a.Settle()
-	a.Find(qa.Text("Big yellow item").In(qa.ID("items"))).Click()
 	a.Settle()
 	if got := props(); got != draft {
 		t.Fatalf("the draft went away: %q", got)
 	}
+	if st := h.state(); st.SceneMode || st.Kind != "diagram" {
+		t.Fatalf("the draft was applied while the pane had the keyboard: %+v", st)
+	}
+
+	// the focus leaves: the item lands in the Items tree, the element is read as a scene, one undo
 	a.Find(qa.ID("canvas")).ClickAt(700, 700)
 	a.Settle()
-	a.Find(qa.Text("Big yellow item").In(qa.ID("items"))).Click()
+	if st := h.state(); !st.SceneMode {
+		t.Fatalf("the element did not turn into a scene: %+v", st)
+	}
+	// the kid of the item is a row under the item row, made when that row opens
+	a.Find(qa.Text("Big yellow item").In(qa.ID("items"))).Expand()
 	a.Settle()
-	if got := props(); got != before {
-		t.Fatalf("the item changed to %q, want %q", got, before)
+	found := false
+	for _, row := range h.state().Items {
+		if strings.HasSuffix(row, "Child") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no Child row in the Items tree: %v", h.state().Items)
+	}
+	if got := h.text(); !strings.Contains(got, `item "Child"`) {
+		t.Fatalf("the document has no item line:\n%s", got)
+	}
+	a.State("command", "name", "undo")
+	a.Settle()
+	if st := h.state(); st.Kind != "diagram" {
+		t.Fatalf("undo did not bring the classic diagram back: %+v", st)
 	}
 }
 

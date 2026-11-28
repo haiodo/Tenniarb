@@ -81,6 +81,10 @@ func TestSceneElementRuleCases(t *testing.T) {
 		`element "A" { item "X" { auto-layout column } }`:          true,
 		`element "A" { use kit.Button as ok }`:                     true,
 		`element "A" { item "X" { slot } }`:                        true,
+		`element "A" { kind Screen }`:                              true,
+		`element "A" { item "X" { kind Component } }`:              true,
+		`element "A" { kind Task }`:                                false,
+		`element "A" { item "X" { kind Task } }`:                   false,
 		`element "A" { item "X"; item "Y"; link "X" "Y" { use } }`: false,
 		`element "A" { item "X" { min-width 100 } }`:               false,
 	} {
@@ -109,7 +113,7 @@ func TestNodePathRoundTrip(t *testing.T) {
 				if got := NodeAt(el, p); got != k {
 					t.Errorf("%s: %q gives %v", f, p, got)
 				}
-				if cmd := strings.Fields(src[k.Range.Start:k.Range.End])[0]; cmd != map[scene.Kind]string{scene.KItem: "item", scene.KUse: "use", scene.KSlot: "slot"}[k.Kind] {
+				if cmd := strings.Fields(src[k.Range.Start:k.Range.End])[0]; cmd != map[scene.Kind]string{scene.KItem: "item", scene.KUse: "use", scene.KSlot: "slot", scene.KLink: "link"}[k.Kind] {
 					t.Errorf("%s: %q starts with %q", f, p, cmd)
 				}
 				count++

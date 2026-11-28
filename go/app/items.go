@@ -185,7 +185,7 @@ func (v *Viewer) rowAdds(row *g.Node) bool {
 		return false
 	}
 	n := NodeAt(v.sv.node, r.Path)
-	if n == nil {
+	if n == nil || n.Kind == scene.KLink {
 		return false
 	}
 	if n.Kind == scene.KUse {

@@ -157,7 +157,8 @@ class TextPropertiesDelegate: NSObject, NSTextViewDelegate, NSTextDelegate, IEle
 
     var element: Element?
     var diagramItem: DiagramItem?
-    var ourUpdate = false
+    /// The text the panel was filled from: an echo of it does not replace a draft, another value is undo.
+    private var shownValue = ""
 
     public init(_ controller: ViewController, _ textView: NSTextView) {
         self.controller = controller
@@ -208,16 +209,11 @@ class TextPropertiesDelegate: NSObject, NSTextViewDelegate, NSTextDelegate, IEle
 
     func notifyChanges(_ event: ModelEvent) {
         guard view.delegate === self else { return }
-        // We need to handle our element changes in case it is not called by us
-        if self.ourUpdate {
-            self.ourUpdate = false
-            updateAnnotations()
-        } else {
-            self.setTextValue(self.element, self.diagramItem)
-        }
+        self.setTextValue(self.element, self.diagramItem)
     }
 
     func setTextValue(_ element: Element?, _ diagramItem: DiagramItem?) {
+        let sameTarget = self.element === element && self.diagramItem === diagramItem
         self.element = element
         self.diagramItem = diagramItem
 
@@ -225,6 +221,13 @@ class TextPropertiesDelegate: NSObject, NSTextViewDelegate, NSTextDelegate, IEle
             return
         }
         let valueStr = tennContent.toStr()
+        // The panel with the keyboard keeps its draft while the model says what the panel was filled
+        // from: an echo does not replace it, an undo or redo (another value) does.
+        if sameTarget, view.window?.firstResponder === view, valueStr == shownValue {
+            updateAnnotations()
+            return
+        }
+        shownValue = valueStr
 
         let attrStr = tennContent.toAttributedStr(NSFont.systemFont(ofSize: defaultFontSize), NSColor.textColor)
 
@@ -402,8 +405,11 @@ class TextPropertiesDelegate: NSObject, NSTextViewDelegate, NSTextDelegate, IEle
                 } else {
                     self.updateAnnotations()
                     self.highlight()
-                    self.ourUpdate = true
                     self.controller.mergeProperties(node)
+                    // The merge is synchronous; its notification comes later and finds this text, not the draft.
+                    let applied =
+                        (self.diagramItem != nil) ? self.diagramItem?.toTennAsProps() : self.element?.toTennAsProps()
+                    if let applied { self.shownValue = applied.toStr() }
                 }
                 self.view.needsDisplay = true
             }

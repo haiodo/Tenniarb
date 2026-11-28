@@ -32,6 +32,7 @@ type props struct {
 	applied  int           // the edit the last timer applied: the user is typing while changes differs
 	loading  bool          // the text is being set by code
 	applying bool          // the session is applying the text of the pane: its redraw is the echo of it
+	flushing bool          // flushDocDraft is applying the pane: a redraw it causes must not apply it again
 	want     string        // the text the code last put in: a draft that does not parse stays until this changes
 	// menuSelection is the selection before the code context menu opened.
 	menuSelection *swt.Point
@@ -58,6 +59,7 @@ func (v *Viewer) initProps(t *g.StyledTextView) {
 	t.Unwrap().AddMenuDetectListener(menuDetectFunc(func(*swt.MenuDetectEvent) {
 		v.props.menuSelection = t.Unwrap().GetSelection()
 	}))
+	t.Unwrap().AddFocusListener(swt.FocusListenerFocusLostAdapter(func(*swt.FocusEvent) { v.flushDocDraft() }))
 }
 
 type menuDetectFunc func(*swt.MenuDetectEvent)
@@ -72,8 +74,14 @@ func (v *Viewer) onPropsChange(text string) {
 	if v.props.loading || v.session == nil {
 		return
 	}
-	v.props.changes++
-	n, target, key, scene := v.props.changes, v.props.target, v.props.sceneKey, v.sceneMode()
+	scene := v.sceneMode()
+	v.props.changes++ // makes a pending timer of the older text stale
+	// A document node in the properties of a classic element waits for the focus to leave: applied at once
+	// it would replace the pane under the caret with the scene Code.
+	if !scene && docNodes(text) {
+		return
+	}
+	n, target, key := v.props.changes, v.props.target, v.props.sceneKey
 	v.app.After(propsDelay, func() {
 		if n != v.props.changes {
 			return
@@ -87,18 +95,18 @@ func (v *Viewer) onPropsChange(text string) {
 	})
 }
 
-// propsOnly says text holds properties: a document node typed here would nest an item instead of
-// setting a value once the element is written back.
-func propsOnly(text string) bool {
+// docNodes says text holds document commands: an item, a link or an element typed here adds a node
+// rather than setting a value of the target.
+func docNodes(text string) bool {
 	node, _ := tenn.Parse(text)
-	only := true
+	found := false
 	model.TraverseBlock(node, func(name string, _ *tenn.Node) {
 		switch name {
 		case "item", "link", "element", "model", "annotation":
-			only = false
+			found = true
 		}
 	})
-	return only
+	return found
 }
 
 // applyProps marks the text, evaluates it and, when it parses, hands it to the session.
@@ -111,12 +119,53 @@ func (v *Viewer) applyProps(target editor.Target, text string) {
 		v.props.values = v.session.PropsValues(target, text)
 		v.props.text.Unwrap().Redraw()
 	}
-	if len(editor.ParseDiagnostics(text)) == 0 && propsOnly(text) {
+	if len(editor.ParseDiagnostics(text)) == 0 {
 		// The pane shows a stub in place of the data of a classic image: the document gets it whole.
 		if v.propsApply(target, editor.RestoreImageData(text, v.session.PropsText(target))) {
 			v.props.want = editor.HideImageData(v.session.PropsText(target))
 		}
 	}
+}
+
+// flushDocDraft applies a document node typed into the properties of a classic target: the item lands in
+// the Items tree and the element turns into a scene, one undo step.
+func (v *Viewer) flushDocDraft() {
+	if v.props.text == nil {
+		return
+	}
+	v.flushDraft(v.props.text.Text())
+}
+
+// flushDraft is flushDocDraft for a text: false when the target is not classic or the text is not a
+// valid document node.
+func (v *Viewer) flushDraft(text string) bool {
+	if v.props.flushing || v.session == nil || v.props.applying || v.sceneMode() {
+		return false
+	}
+	if v.props.target.Item == nil && v.props.target.Element == nil {
+		return false // the pane holds the scene Code: no classic target was typed into
+	}
+	if text == v.props.want {
+		return false // the pane shows what the code holds: nothing to apply
+	}
+	if !docNodes(text) || len(editor.ParseDiagnostics(text)) > 0 {
+		return false
+	}
+	v.props.flushing = true
+	defer func() { v.props.flushing = false }()
+	target := v.props.target
+	if !v.propsApply(target, editor.RestoreImageData(text, v.session.PropsText(target))) {
+		return false
+	}
+	v.props.want = editor.HideImageData(v.session.PropsText(target))
+	if v.sceneMode() {
+		return true // the scene Code pane shows the element now
+	}
+	// The pane shows the text the code holds, not the draft it applied.
+	if want := v.props.want; v.props.text != nil && !v.propsFocused() && v.props.text.Text() != want {
+		v.setPropsText(want, target)
+	}
+	return true
 }
 
 // propsApply hands the text of the pane to the session with props.applying set: the session redraws
@@ -154,6 +203,13 @@ func (v *Viewer) refreshProps() {
 	}
 	v.props.sceneKey = ""
 	target := v.session.PropsTarget()
+	if target != v.props.target {
+		v.flushDocDraft()
+		if v.sceneMode() { // the element the draft wrote is a scene now
+			v.refreshSceneCode()
+			return
+		}
+	}
 	want := editor.HideImageData(v.session.PropsText(target))
 	if propsKeepDraft(v.propsFocused(), target == v.props.target, v.props.applying, want, v.props.want) {
 		return

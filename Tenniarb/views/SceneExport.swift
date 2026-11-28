@@ -114,16 +114,9 @@ final class SceneExport {
 
     func selectionPNGData(scale: Int) -> Data? {
         guard let screen = canvas?.screen, let placed = canvas?.placed else { return nil }
-        let area: CGRect
-        let painted: Scene.Placed
-        if let path = canvas?.selection, let pl = canvas?.placed(at: path) {
-            area = CGRect(x: pl.x, y: pl.y, width: pl.w, height: pl.h)
-            painted = subtreeRoot(pl, screen: screen)
-        } else {
-            area = CGRect(x: 0, y: 0, width: screen.w, height: screen.h)
-            painted = placed
-        }
-        guard area.width > 0, area.height > 0 else { return nil }
+        let selected = canvas.flatMap { c in c.selection.flatMap { c.placed(at: $0) } }
+        let area = screen.drawnBounds(of: selected ?? placed)
+        guard !area.isNull, area.width > 0, area.height > 0 else { return nil }
         let factor = CGFloat(Self.clampScale(scale))
         let w = Int(ceil(area.width * factor))
         let h = Int(ceil(area.height * factor))
@@ -134,19 +127,10 @@ final class SceneExport {
         ctx.scaleBy(x: factor, y: factor)
         ctx.translateBy(x: -area.minX, y: -area.minY)
         ctx.clip(to: area)
-        ScenePainter(screen: screen).paint(painted, ctx)
+        // From the screen root, as go/app's renderNodesPNG: the selection names the area, not the picture.
+        ScenePainter(screen: screen).paint(placed, ctx)
         guard let image = ctx.makeImage() else { return nil }
         return Self.pngData(image)
-    }
-
-    /// The selected item as a picture of its own: ScenePainter paints its argument as a screen root and
-    /// skips that root's own picture, so the item goes under a stand-in that draws nothing.
-    private func subtreeRoot(_ pl: Scene.Placed, screen: Scene.Screen) -> Scene.Placed {
-        let r = Scene.RNode(kind: .item)
-        screen.p.frames[ObjectIdentifier(r)] = Scene.LayoutNode()
-        let root = Scene.Placed(src: nil, inst: false, free: true, parent: nil, x: 0, y: 0, w: pl.w, h: pl.h, r: r)
-        root.kids = [pl]
-        return root
     }
 
     // MARK: - Pages
@@ -159,7 +143,7 @@ final class SceneExport {
             result.total = pages.count
             for (i, node) in pages.enumerated() {
                 guard let screen = buildScreen(node, in: tree),
-                    (node.kind != .file || !screen.placed().kids.isEmpty), let data = Self.pagePNG(screen)
+                    node.kind != .file || !screen.placed().kids.isEmpty, let data = Self.pagePNG(screen)
                 else {
                     result.skipped.append(node.kind == .file ? "Root" : node.name)
                     continue
@@ -207,7 +191,7 @@ final class SceneExport {
             result.total = pages.count
             for node in pages {
                 guard let screen = buildScreen(node, in: tree),
-                    (node.kind != .file || !screen.placed().kids.isEmpty)
+                    node.kind != .file || !screen.placed().kids.isEmpty
                 else {
                     result.skipped.append(node.kind == .file ? "Root" : node.name)
                     continue

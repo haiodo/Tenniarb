@@ -470,4 +470,12 @@ func TestMoveNodeEdits(t *testing.T) {
 	if _, _, ok := MoveNodeIntoEdit(text, nodeOf(t, text, "P.A"), -1); ok {
 		t.Error("a node moved before the first of its siblings")
 	}
+	// a link is no container: an item in its block is dropped from the tree and the canvas
+	linkDoc := "item P {\n  item A\n  link A B\n  item B\n}\n"
+	if _, _, ok := MoveNodeIntoEdit(linkDoc, nodeOf(t, linkDoc, "P.A"), 1); ok {
+		t.Error("a node moved into the link after it")
+	}
+	if _, _, ok := MoveNodeIntoEdit(linkDoc, nodeOf(t, linkDoc, "P.B"), -1); ok {
+		t.Error("a node moved into the link before it")
+	}
 }

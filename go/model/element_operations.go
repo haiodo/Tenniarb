@@ -531,13 +531,28 @@ func (u *ComplexUpdateItem) Name() string { return "UpdateItem" }
 
 type ComplexUpdateElement struct {
 	updateElementValue[*tenn.Node]
+	oldItems    []*DiagramItem
+	oldElements []*Element
 }
 
 func NewComplexUpdateElement(store *ElementModelStore, element *Element, old, newValue *tenn.Node) *ComplexUpdateElement {
-	return &ComplexUpdateElement{updateElementValue[*tenn.Node]{
-		OpBase: newOpBase(store), Element: element, OldValue: old, NewValue: newValue,
-		set: func(n *tenn.Node) { ElementFromTennProps(element, n) },
-	}}
+	return &ComplexUpdateElement{
+		updateElementValue: updateElementValue[*tenn.Node]{
+			OpBase: newOpBase(store), Element: element, OldValue: old, NewValue: newValue,
+			set: func(n *tenn.Node) { ElementFromTennProps(element, n) },
+		},
+		oldItems: slices.Clone(element.Items), oldElements: slices.Clone(element.Elements),
+	}
+}
+
+// The properties text of an element names neither its items nor its sub-elements: a draft that types one
+// adds it by parsing, so the slices around that parse are what an undo puts back. A redo parses again.
+func (u *ComplexUpdateElement) Undo() error {
+	if err := u.updateElementValue.Undo(); err != nil {
+		return err
+	}
+	u.Element.Items, u.Element.Elements = slices.Clone(u.oldItems), slices.Clone(u.oldElements)
+	return nil
 }
 
 func (u *ComplexUpdateElement) Name() string { return "UpdateElement" }

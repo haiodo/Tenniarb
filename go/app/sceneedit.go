@@ -42,12 +42,12 @@ func argNode(a string) *tenn.Node {
 	return tenn.NewStrNode(a)
 }
 
-// ownProp is the command of name written on n itself: in the block of an item, or among the overrides
-// of a use. The last one wins, as in go/scene.
+// ownProp is the command of name written on n itself: in the block of an item or an element, in the
+// file, or among the overrides of a use. The last one wins, as in go/scene.
 func ownProp(n *scene.Node, name string) *scene.Prop {
 	var found *scene.Prop
 	switch n.Kind {
-	case scene.KItem, scene.KElement, scene.KLink:
+	case scene.KItem, scene.KElement, scene.KLink, scene.KFile:
 		for _, p := range n.Props {
 			if p.Name == name {
 				found = p
@@ -475,6 +475,9 @@ func MoveNodeIntoEdit(text string, n *scene.Node, delta int) (e TextEdit, at int
 		return TextEdit{}, 0, false
 	}
 	into := sibs[j]
+	if into.Kind == scene.KLink {
+		return TextEdit{}, 0, false // a link holds no kids: an item in its block is dropped
+	}
 	moved := movedText(text, n, into)
 	ins := InsertEdit(text, into, moved)
 	if delta > 0 {
@@ -546,16 +549,22 @@ func kidHead(text string, k *scene.Node) string {
 	return strings.TrimRight(text[k.Range.Start:end], " \t\n")
 }
 
+// codeKids are the kids the Code section stubs: a link is written whole in the pane, so it stays as typed.
+func codeKids(n *scene.Node) []*scene.Node {
+	return slices.DeleteFunc(editor.SceneKids(n), func(k *scene.Node) bool { return k.Kind == scene.KLink })
+}
+
 // OwnText is NodeText with every kid the item tree lists (items, uses, slots) cut down to its head
 // line, so the Code section holds what n itself writes, not the thousands of lines below it. A kid
-// without kids of its own is written in full: there is no subtree to hide behind a link.
+// without kids of its own is written in full: there is no subtree to hide behind a stub. A scene link
+// stays written in full.
 func OwnText(text string, n *scene.Node) string {
 	if n == nil || text == "" || n.Range.End > len(text) {
 		return "" // a node of a file whose text is not here: better empty than a slice of another file
 	}
 	var b strings.Builder
 	at := n.Range.Start
-	for _, k := range editor.SceneKids(n) {
+	for _, k := range codeKids(n) {
 		if k.Range.Start < at || k.Range.End > n.Range.End {
 			continue
 		}
@@ -641,7 +650,7 @@ func findStubs(n *scene.Node, code string) ([]Stub, *tenn.Node) {
 	if p.Errors.HasErrors() || len(ast.Children) == 0 || ast.Children[0].Token == nil {
 		return nil, nil
 	}
-	root, kids := ast.Children[0], editor.SceneKids(n)
+	root, kids := ast.Children[0], codeKids(n)
 	type name struct {
 		kind scene.Kind
 		key  string
@@ -713,7 +722,7 @@ func ReplaceOwnEdit(text string, n *scene.Node, panel string) TextEdit {
 		// The pane shows a stub in place of the data of a classic image: the document gets it whole.
 		code = editor.RestoreImageData(code, text[n.Range.Start:n.Range.End])
 	}
-	kids := editor.SceneKids(n)
+	kids := codeKids(n)
 	stubs, root := findStubs(n, code)
 	if root == nil || len(kids) == 0 {
 		return ReplaceNodeEdit(text, n, code)

@@ -568,6 +568,38 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         return path
     }
 
+    /// Edit > Add of a scene document: `item <kind> { body }` goes at the end of node, one undo step. A
+    /// child of the element starts from pos; a child of an item or a use takes no place of its own.
+    @MainActor
+    @discardableResult
+    func insertSceneItem(_ kind: String, body: String, into node: Scene.Node, spot: (x: Double, y: Double)? = nil) throws -> Int {
+        guard let text = sceneText, let tree = sceneTree, let main = tree.main else {
+            throw SceneEditError(message: "the document is not a scene")
+        }
+        try checkMainFile(node, main)
+        // A mount element has the main file as its pos.file, so checkMainFile passes: its content is the
+        // mounted file, and the window of this document has no undo for it.
+        guard node.mount == nil else {
+            throw SceneEditError(message: "\(node.mount?.pos.file ?? node.from) is a mounted file: open it to edit it")
+        }
+        guard node.kind == .element || node.kind == .item || node.kind == .use else {
+            throw SceneEditError(message: "a new item can go only into an element, an item or a use")
+        }
+        let name = freeName(node, kind)
+        let head = commandText("item", name)
+        var inner = body
+        if node.kind == .element, let spot {
+            inner = commandText("pos", numText(spot.x), numText(spot.y)) + "; " + body
+        }
+        let cmd = head + " { " + inner + " }"
+        let edit = insertEdit(text, node, cmd)
+        guard let at = byteOffset(of: head, in: edit.new) else {
+            throw SceneEditError(message: "cannot find the item in \(cmd)")
+        }
+        try applySceneEdit(edit, in: main.pos.file)
+        return edit.start + at
+    }
+
     /// Element > Delete of a scene document: removes the element with the children and items it wrote, as
     /// one undo step, and answers the path of its parent row; nil when it was at the top of the file.
     @MainActor

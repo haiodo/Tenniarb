@@ -2,7 +2,10 @@
 
 package app
 
-import "github.com/haiodo/tenniarb/go/editor"
+import (
+	"github.com/haiodo/tenniarb/go/editor"
+	"github.com/haiodo/tenniarb/go/scene"
+)
 
 // SceneKinds are the nodes Add offers for a scene, with the lines each one starts as. A container
 // takes a colour: an empty one with no fill draws nothing, and nothing on the canvas takes a drag.
@@ -39,7 +42,8 @@ func (v *Viewer) addSceneItem(kind string) {
 		return
 	}
 	target := v.sv.node
-	if n, _ := v.selectedScene(); n != nil {
+	// A link has no children: an item written into its block is dropped from the tree and the canvas.
+	if n, _ := v.selectedScene(); n != nil && n.Kind != scene.KLink {
 		target = n
 	}
 	name := FreeName(target, kind)

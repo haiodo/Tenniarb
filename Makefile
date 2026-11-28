@@ -21,13 +21,17 @@ EMBED_SRC := $(shell find web/packages/core/src web/packages/markdown/src web/pa
 .DEFAULT_GOAL := help
 N ?= 2000
 BLOG ?= ../haiodo.blog
-.PHONY: help build test test-only golden swift-png perf lint lint-fix format format-check ci clean web web-test go-test examples-check icons app go-mcp go-mcp-install go-cli-install opencode-mcp codex-mcp claude-mcp agent-install skill-install kill-running install go-fuzz go-pkg-mac go-pkg-win go-pkg-linux go-pkg tenn-bench embed view render tenn-fuzz md-fuzz blog web-demo
+.PHONY: help build run swift-run test test-only golden swift-png perf lint lint-fix format format-check ci clean web web-test go-test examples-check icons app go-mcp go-mcp-install go-cli-install opencode-mcp codex-mcp claude-mcp agent-install skill-install kill-running install go-fuzz go-pkg-mac go-pkg-win go-pkg-linux go-pkg tenn-bench embed view render tenn-fuzz md-fuzz blog web-demo
 
 help: ## Show available targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
 
 build: $(EMBED) ## Build the app (Debug)
 	$(XCB) -scheme $(SCHEME) build
+
+# The binary runs directly, not via `open`: LaunchServices would register the .tenn document types.
+swift-run: build ## Build and run the Swift app without registering .tenn with LaunchServices
+	$(DERIVED)/Build/Products/$(CONFIG)/Tenniarb.app/Contents/MacOS/Tenniarb
 
 test: $(EMBED) ## Run unit tests (performance tests excluded)
 	$(XCB) -scheme $(SCHEME) test
@@ -148,6 +152,9 @@ else
 GO_CGO := 0
 GO_TAGS :=
 endif
+
+run: ## Run the Go app from the checkout, no install
+	cd go && CGO_ENABLED=$(GO_CGO) go run $(GO_TAGS) -ldflags '$(GO_LDFLAGS)' ./cmd/tenniarb
 
 app: $(EMBED) ## Go app for this machine: build/go/app/Tenniarb.app on macOS, build/go/app/tenniarb elsewhere (unsigned); CGO=0 for purego
 	rm -rf $(GOPKG)/app && mkdir -p $(GOPKG)/app

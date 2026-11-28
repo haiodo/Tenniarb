@@ -241,6 +241,11 @@ public class TenniarbApplication: NSApplication {
             title: "Linked styled item", action: #selector(ViewController.addLinkedStyledItem(_:)), keyEquivalent: "\t")
         linkedStyledItem.keyEquivalentModifierMask = [.option]
         addSubmenu.addItem(linkedStyledItem)
+        for (index, kind) in ViewController.sceneAddKinds.enumerated() {
+            let item = NSMenuItem(title: kind.title, action: #selector(ViewController.addSceneKind(_:)), keyEquivalent: "")
+            item.tag = index
+            addSubmenu.addItem(item)
+        }
         editMenu.addItem(addSubmenuItem)
 
         editMenu.addItem(NSMenuItem(title: "Duplicate", action: #selector(ViewController.duplicateItem(_:)), keyEquivalent: "d"))

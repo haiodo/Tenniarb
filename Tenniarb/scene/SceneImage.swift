@@ -29,6 +29,29 @@ extension Scene {
         var fit = "fill"
     }
 
+    /// The rectangle a picture of iw by ih is drawn in a box of w by h with fit, as go/scene's drawImage:
+    /// fill takes the box, cover fills it and reaches past the sides, contain keeps its aspect inside it.
+    static func imageRect(_ fit: String, _ iw: Double, _ ih: Double, _ w: Double, _ h: Double) -> CGRect {
+        guard iw > 0, ih > 0 else { return CGRect(x: 0, y: 0, width: w, height: h) }
+        var scale = 1.0
+        switch fit {
+        case "cover": scale = max(w / iw, h / ih)
+        case "contain": scale = min(w / iw, h / ih)
+        default: return CGRect(x: 0, y: 0, width: w, height: h)
+        }
+        let dw = iw * scale
+        let dh = ih * scale
+        return CGRect(x: (w - dw) / 2, y: (h - dh) / 2, width: dw, height: dh)
+    }
+
+    /// The area a picture alone covers for the bounds of its node, as go/scene's SubtreeBounds: fill and
+    /// cover fill the box, and the clip keeps cover's overflow out of gfx's bounds; contain is the
+    /// fitted rectangle, so the bounds leave the bands out.
+    static func imageBounds(_ fit: String, _ iw: Double, _ ih: Double, _ w: Double, _ h: Double) -> CGRect {
+        guard fit == "contain" else { return CGRect(x: 0, y: 0, width: w, height: h) }
+        return imageRect(fit, iw, ih, w, h)
+    }
+
     /// An inline picture drawn inside a title or a body: the box the reference @(name|width) asks for.
     struct TextImage: Equatable {
         var w = 0.0

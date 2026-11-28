@@ -627,6 +627,143 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         XCTAssertFalse(document.isDocumentEdited)
     }
 
+    /// Edit > Add under the element writes the Go body with a place of its own, the new node starts at the
+    /// offset the canvas selects, and one undo takes it back.
+    func testAddFrameUnderTheElementWritesPositionAndUndoes() throws {
+        let root = try workspace([
+            "scene.tenn": "element Holder { item Plate { auto-layout row } }\nelement Screen { }\n"
+        ])
+        let document = try openTestDocument(root.appendingPathComponent("scene.tenn"))
+        let before = try XCTUnwrap(document.sceneText)
+        let screen = try XCTUnwrap(document.sceneNode(at: [1]))
+
+        let offset = try document.insertSceneItem(
+            "Frame",
+            body: "width 200; height 120; auto-layout column; gap 8; padding 8; color #ffffff",
+            into: screen, spot: (10, 20))
+
+        let text = try XCTUnwrap(document.sceneText)
+        XCTAssertTrue(text.contains("item Frame"), text)
+        XCTAssertTrue(text.contains("pos 10 20"), text)
+        let shown = try XCTUnwrap(document.sceneNode(at: [1]))
+        let frame = try XCTUnwrap(shown.content.first)
+        XCTAssertEqual(frame.name, "Frame")
+        XCTAssertEqual(frame.range.start, offset)
+        XCTAssertEqual(document.sceneTree?.fatalCount, 0, "\(document.sceneTree?.diagnostics ?? [])")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before, "one undo takes the item back")
+        XCTAssertFalse(try XCTUnwrap(document.sceneNode(at: [1])).content.contains { $0.name == "Frame" })
+    }
+
+    /// A child of an item takes a free name and no pos: its place comes from the layout of the parent.
+    func testAddRowUnderAnItemTakesAFreeNameAndNoPos() throws {
+        let root = try workspace(["scene.tenn": "element Screen { item A { auto-layout row } }\n"])
+        let document = try openTestDocument(root.appendingPathComponent("scene.tenn"))
+        let before = try XCTUnwrap(document.sceneText)
+        let body = "width 200; height 40; auto-layout row; gap 8; color #ffffff"
+        let firstAdd = try XCTUnwrap(document.sceneNode(at: [0]))
+        let a = try XCTUnwrap(firstAdd.content.first { $0.name == "A" })
+
+        // A test body is one event for the undo manager: each Add is a nested group of its own.
+        document.undoManager?.beginUndoGrouping()
+        try document.insertSceneItem("Row", body: body, into: a)
+        document.undoManager?.endUndoGrouping()
+        let secondAdd = try XCTUnwrap(document.sceneNode(at: [0]))
+        let grown = try XCTUnwrap(secondAdd.content.first { $0.name == "A" })
+        document.undoManager?.beginUndoGrouping()
+        try document.insertSceneItem("Row", body: body, into: grown)
+        document.undoManager?.endUndoGrouping()
+
+        let screen = try XCTUnwrap(document.sceneNode(at: [0]))
+        let parent = try XCTUnwrap(screen.content.first { $0.name == "A" })
+        XCTAssertEqual(parent.content.map(\.name), ["Row", "Row_2"])
+        let text = try XCTUnwrap(document.sceneText)
+        XCTAssertFalse(Scene.ownText(text, node: parent.content[0]).contains("pos"), "an item child takes no pos")
+
+        document.undoManager?.undoNestedGroup()
+        XCTAssertEqual(
+            try XCTUnwrap(document.sceneNode(at: [0])).content.first?.content.map(\.name), ["Row"],
+            "one undo takes the second row back")
+        document.undoManager?.undoNestedGroup()
+        XCTAssertEqual(document.sceneText, before, "the second undo takes the first")
+    }
+
+    /// A use is a target too: the item goes into its block, and the use owns no place for its children.
+    func testAddBoxIntoAUseWritesIntoItsBlock() throws {
+        let root = try workspace([
+            "scene.tenn": "element Chip { item Plate { slot { } } }\n"
+                + "element Screen { item A { use Chip as chip } }\n"
+        ])
+        let document = try openTestDocument(root.appendingPathComponent("scene.tenn"))
+        let before = try XCTUnwrap(document.sceneText)
+        let screen = try XCTUnwrap(document.sceneNode(at: [1]))
+        let a = try XCTUnwrap(screen.content.first)
+        let use = try XCTUnwrap(a.content.first { $0.kind == .use })
+
+        let offset = try document.insertSceneItem("Box", body: "width 100; height 100", into: use)
+
+        let text = try XCTUnwrap(document.sceneText)
+        let shown = try XCTUnwrap(document.sceneNode(at: [1])?.content.first?.content.first { $0.kind == .use })
+        let box = try XCTUnwrap(shown.content.first)
+        XCTAssertEqual(box.name, "Box")
+        XCTAssertEqual(box.range.start, offset)
+        XCTAssertFalse(Scene.ownText(text, node: box).contains("pos"), "a use child takes no pos")
+        XCTAssertEqual(document.sceneTree?.fatalCount, 0, "\(document.sceneTree?.diagnostics ?? [])")
+
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
+    }
+
+    /// The target of Add: an item or a use, never a part of an instance, a link or nothing.
+    func testSceneAddTargetTakesAnItemOrAUseOnly() {
+        let screen = Scene.Node(kind: .element, name: "Screen")
+        let item = Scene.Node(kind: .item, name: "A", parent: screen)
+        let use = Scene.Node(kind: .use, name: "chip", parent: item)
+        let link = Scene.Node(kind: .link, name: "", parent: screen)
+
+        XCTAssertTrue(ViewController.sceneAddTarget(selected: item, isPart: false, screen: screen) === item)
+        XCTAssertTrue(ViewController.sceneAddTarget(selected: use, isPart: false, screen: screen) === use)
+        XCTAssertTrue(ViewController.sceneAddTarget(selected: use, isPart: true, screen: screen) === screen)
+        XCTAssertTrue(ViewController.sceneAddTarget(selected: link, isPart: false, screen: screen) === screen)
+        XCTAssertTrue(ViewController.sceneAddTarget(selected: nil, isPart: false, screen: screen) === screen)
+    }
+
+    /// A mount and the nodes written in its file refuse a new item: this window has no undo for that file.
+    func testAddSceneItemRefusesAMount() throws {
+        let root = try workspace([
+            "a.tenn": "element \"kit\" --from-file \"kit.tenn\"\n",
+            "kit.tenn": "element \"Inner\" { item \"A\" { } }\n",
+        ])
+        let document = try openTestDocument(root.appendingPathComponent("a.tenn"))
+        let text = try XCTUnwrap(document.sceneText)
+        let tree = try XCTUnwrap(document.sceneTree)
+        let mount = try XCTUnwrap(tree.main?.elems.last)
+        let inner = try XCTUnwrap(tree.file("kit.tenn")?.elems.first)
+
+        XCTAssertThrowsError(try document.insertSceneItem("Box", body: "width 100; height 100", into: mount)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("kit.tenn is a mounted file"), error.localizedDescription)
+        }
+        XCTAssertThrowsError(try document.insertSceneItem("Box", body: "width 100; height 100", into: inner)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("kit.tenn is a mounted file"), error.localizedDescription)
+        }
+        XCTAssertEqual(document.sceneText, text)
+        XCTAssertFalse(document.isDocumentEdited)
+    }
+
+    /// The menu and the lines a new node starts as stay the ones of go/app's SceneKinds.
+    func testSceneAddKindsMatchGo() {
+        XCTAssertEqual(ViewController.sceneAddKinds.map(\.title), ["Frame", "Row", "Text", "Box"])
+        XCTAssertEqual(
+            ViewController.sceneAddKinds.map(\.body),
+            [
+                "width 200; height 120; auto-layout column; gap 8; padding 8; color #ffffff",
+                "width 200; height 40; auto-layout row; gap 8; color #ffffff",
+                #"title "Text"; font-size 14"#,
+                "width 100; height 100; color #ffffff",
+            ])
+    }
+
     /// Delete takes the element's text with the children it wrote, one undo puts it back; the mount row is
     /// an element of the main file and goes too.
     func testDeleteElementRemovesTheTextAndOneUndoRestoresIt() throws {

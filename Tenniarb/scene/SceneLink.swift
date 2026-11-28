@@ -58,6 +58,8 @@ extension Scene {
         var path: [PathStep] = []
         var color = Scene.Color.black
         var width = 1.0
+        var cap = ""  // butt when empty, else round or square
+        var join = ""  // miter when empty, else round or bevel
         var dash: [Double]?
         var dashPhase = 0.0
         var arrow = false
@@ -66,6 +68,8 @@ extension Scene {
     /// The stroke of a link, as the part of gfx.StrokeStyle a line reads.
     struct LinkStyle {
         var width = 1.0
+        var cap = ""
+        var join = ""
         var dash: [Double]?
         var dashPhase = 0.0
     }
@@ -309,6 +313,12 @@ extension Scene.Prep {
         if let v = num(lk, "line-width") {
             st.width = v
         }
+        if let v = word(lk, "line-cap", ["butt", "round", "square"]), v != "butt" {
+            st.cap = v
+        }
+        if let v = word(lk, "line-join", ["miter", "round", "bevel"]), v != "miter" {
+            st.join = v
+        }
         (st.dash, st.dashPhase) = dash(lk)
         return (color(lk, "color", .black), st)
     }
@@ -363,6 +373,8 @@ extension Scene.Prep {
         out.path = path
         out.color = color
         out.width = stroke.width
+        out.cap = stroke.cap
+        out.join = stroke.join
         out.dash = stroke.dash
         out.dashPhase = stroke.dashPhase
         // The flag stands for the closed head the canvas paints; the dump records it, not the triangle.

@@ -29,6 +29,15 @@ func TestInitialElementIsRoot(t *testing.T) {
 	}
 }
 
+// A scene document whose root holds nothing opens on its first element: File > New starts as a scene.
+func TestInitialElementSceneOpensFirst(t *testing.T) {
+	s := NewState(ParseText(NewDocumentText))
+	p := PathOf(s.Current)
+	if len(p) != 1 || p[0] != "Unnamed diagram" {
+		t.Fatalf("current=%v", p)
+	}
+}
+
 func TestPathRoundTrip(t *testing.T) {
 	doc := ParseText(sample)
 	a := doc.Model.Elements[0]

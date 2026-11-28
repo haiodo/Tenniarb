@@ -220,3 +220,86 @@ func TestInspector(t *testing.T) {
 	app.State("command", "name", "appearance", "mode", "light")
 	app.Settle()
 }
+
+// TestInspectorSceneLink: a selected scene link shows its label, place and line, and none of the item
+// sections or the element size.
+func TestInspectorSceneLink(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	file := filepath.Join(t.TempDir(), "link.tenn")
+	text := "element \"E\" {\n" +
+		"    item Frame { auto-layout column; item A; item B; link A B { label yes; color #e0684b; line-width 2 } }\n" +
+		"}\n"
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		h.open(fixture)
+		a.State("command", "name", "close-others")
+	})
+	h.open(file)
+	a.State("command", "name", "close-others")
+	a.Settle()
+	visible := func(id string) bool {
+		f := a.Find(qa.ID(id))
+		return f.Exists() && f.Node().Visible
+	}
+	// the link is written under the item that holds it: its row exists once that row opens
+	a.Find(qa.Text("Frame").In(qa.ID("items"))).Expand()
+	a.Settle()
+	a.Find(qa.Text("A -> B").In(qa.ID("items"))).Click()
+	time.Sleep(300 * time.Millisecond)
+	a.Settle()
+	for _, id := range []string{"scene-link-label", "scene-link-pos-x", "scene-link-color", "scene-link-width",
+		"scene-link-style", "scene-link-display"} {
+		if !visible(id) {
+			t.Errorf("link inspector lacks %s", id)
+		}
+	}
+	for _, id := range []string{"scene-width", "scene-text-color", "scene-border-color", "scene-display", "scene-opacity"} {
+		if visible(id) {
+			t.Errorf("link inspector shows the item field %s", id)
+		}
+	}
+}
+
+// TestInspectorElementKind: with nothing selected the inspector edits the element itself - its title and
+// its kind - and removing the kind of an element with no content makes it a classic diagram again.
+func TestInspectorElementKind(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	menu(a, "New")
+	a.Settle()
+	a.State("command", "name", "close-others")
+	a.Settle()
+	for _, id := range []string{"scene-element-title", "scene-kind"} {
+		if !a.Find(qa.ID(id)).Exists() {
+			t.Fatalf("%s is missing on the element", id)
+		}
+	}
+	h.enterIn("scene-element-title", "My Screen")
+	if got := h.text(); !strings.Contains(got, `title "My Screen"`) {
+		t.Fatalf("title after the edit:\n%s", got)
+	}
+	a.Find(qa.ID("scene-kind")).Select(1)
+	if got := h.text(); strings.Count(got, "kind ") != 1 || !strings.Contains(got, "kind Screen") {
+		t.Fatalf("screen kind:\n%s", got)
+	}
+	a.Find(qa.ID("scene-kind")).Select(2)
+	if got := h.text(); strings.Count(got, "kind ") != 1 || !strings.Contains(got, "kind Component") {
+		t.Fatalf("component kind:\n%s", got)
+	}
+	a.Find(qa.ID("scene-kind")).Select(0)
+	if got := h.text(); strings.Contains(got, "kind") {
+		t.Fatalf("kind after removing it:\n%s", got)
+	}
+	if st := h.state(); st.SceneMode || st.Kind != "diagram" {
+		t.Fatalf("the element is still a scene: %+v", st)
+	}
+}

@@ -345,36 +345,75 @@ final class ScenePainter {
             }
         }
         index(root, "")
+        // The order of screen.links is the paint order of Go; the chain of the parent is what a link
+        // hangs under, so each one is drawn where its item would draw it.
         for link in screen.links() {
             guard let parent = byPath[link.parent] else { continue }
+            var chain: [Scene.Placed] = []
+            var node: Scene.Placed? = parent
+            while let n = node {
+                chain.append(n)
+                node = n.parent
+            }
+            chain.reverse()
             c.saveGState()
-            c.translateBy(x: parent.x, y: parent.y)
-            setTransform(parent, frames[ObjectIdentifier(parent.r)], c)
-            let path = CGMutablePath()
-            for step in link.path {
-                switch step {
-                case let .move(x, y):
-                    path.move(to: CGPoint(x: x, y: y))
-                case let .line(x, y):
-                    path.addLine(to: CGPoint(x: x, y: y))
-                case let .quad(cx, cy, x, y):
-                    path.addQuadCurve(to: CGPoint(x: x, y: y), control: CGPoint(x: cx, y: cy))
+            var ox = 0.0
+            var oy = 0.0
+            var alpha = 1.0
+            for pl in chain {
+                let id = ObjectIdentifier(pl.r)
+                let st = p.styles[id] ?? Scene.Look()
+                let frame = frames[id]
+                c.translateBy(x: pl.x - ox, y: pl.y - oy)
+                setTransform(pl, frame, c)
+                let isRoot = pl.parent == nil
+                if !isRoot || frame != nil {
+                    alpha *= st.opacity * (frame?.opacity ?? 1)
+                    if alpha < 1 {
+                        c.setAlpha(alpha)
+                    }
                 }
+                if !isRoot, st.clip {
+                    clipToBox(st, pl.w, pl.h, c)
+                }
+                ox = pl.x
+                oy = pl.y
             }
-            c.setStrokeColor(link.color.cgColor)
-            c.setLineWidth(link.width)
-            if let dash = link.dash {
-                c.setLineDash(phase: link.dashPhase, lengths: dash.map { CGFloat($0) })
-            }
-            c.addPath(path)
-            c.strokePath()
-            if link.arrow, let head = arrowHead(link) {
-                c.addPath(head)
-                c.setFillColor(link.color.cgColor)
-                c.fillPath()
-            }
+            drawLink(link, c)
             c.restoreGState()
         }
+    }
+
+    /// One link in the coordinates of the item it hangs under; the caller holds the transform, clip and
+    /// opacity of the whole chain.
+    private func drawLink(_ link: Scene.Link, _ c: CGContext) {
+        c.saveGState()
+        let path = CGMutablePath()
+        for step in link.path {
+            switch step {
+            case let .move(x, y):
+                path.move(to: CGPoint(x: x, y: y))
+            case let .line(x, y):
+                path.addLine(to: CGPoint(x: x, y: y))
+            case let .quad(cx, cy, x, y):
+                path.addQuadCurve(to: CGPoint(x: x, y: y), control: CGPoint(x: cx, y: cy))
+            }
+        }
+        c.setStrokeColor(link.color.cgColor)
+        c.setLineWidth(link.width)
+        c.setLineCap(lineCap(link.cap))
+        c.setLineJoin(lineJoin(link.join))
+        c.setMiterLimit(10)
+        // A nil dash is written as no dash: a link after a dashed one must not stay dotted.
+        c.setLineDash(phase: link.dashPhase, lengths: (link.dash ?? []).map { CGFloat($0) })
+        c.addPath(path)
+        c.strokePath()
+        if link.arrow, let head = arrowHead(link) {
+            c.addPath(head)
+            c.setFillColor(link.color.cgColor)
+            c.fillPath()
+        }
+        c.restoreGState()
     }
 
     /// The closed head of an arrow link, as arrowHead of build.go: the direction of the last stretch.
@@ -419,26 +458,7 @@ final class ScenePainter {
         let iw = Double(img.width)
         let ih = Double(img.height)
         guard iw > 0, ih > 0 else { return }
-        var x = 0.0
-        var y = 0.0
-        var dw = w
-        var dh = h
-        switch im.fit {
-        case "cover":
-            let s = max(w / iw, h / ih)
-            dw = iw * s
-            dh = ih * s
-            x = (w - dw) / 2
-            y = (h - dh) / 2
-        case "contain":
-            let s = min(w / iw, h / ih)
-            dw = iw * s
-            dh = ih * s
-            x = (w - dw) / 2
-            y = (h - dh) / 2
-        default:
-            break
-        }
+        let rect = Scene.imageRect(im.fit, iw, ih, w, h)
         c.saveGState()
         if let mask {
             c.addPath(mask)
@@ -451,9 +471,9 @@ final class ScenePainter {
                     : roundedPath(CGRect(x: 0, y: 0, width: w, height: h), radius))
             c.clip()
         }
-        c.translateBy(x: x, y: y + dh)
+        c.translateBy(x: rect.minX, y: rect.minY + rect.height)
         c.scaleBy(x: 1, y: -1)
-        c.draw(img, in: CGRect(x: 0, y: 0, width: dw, height: dh))
+        c.draw(img, in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height))
         c.restoreGState()
     }
 

@@ -23,9 +23,11 @@ type ItemRow struct {
 	Component bool
 }
 
-// nodeLabel is how a node is named in a list: its name, the kind of an unnamed one.
+// nodeLabel is how a node is named in a list: its name, the ends of a link, the kind of an unnamed one.
 func nodeLabel(n *scene.Node) string {
 	switch {
+	case n.Kind == scene.KLink:
+		return n.From + " -> " + n.To
 	case n.Kind == scene.KSlot && n.Name == "":
 		return "slot"
 	case n.Kind == scene.KSlot:
@@ -47,11 +49,12 @@ func sceneRows(n *scene.Node, prefix string) ([]ItemRow, []*scene.Node) {
 	out := make([]ItemRow, 0, len(kids))
 	seen := map[string]int{}
 	for _, k := range kids {
-		seg := k.Key
-		if i := seen[k.Key]; i > 0 {
+		key := nodePathKey(k)
+		seg := key
+		if i := seen[key]; i > 0 {
 			seg += "#" + strconv.Itoa(i)
 		}
-		seen[k.Key]++
+		seen[key]++
 		if prefix != "" {
 			seg = prefix + "." + seg
 		}
