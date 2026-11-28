@@ -28,6 +28,8 @@ func sceneElement(_ e: Element) -> Bool {
         switch commandOf(p) {
         case "use":
             if useWithPath(p) { return true }
+        case "kind":
+            if sceneKind(p) { return true }
         case "item":
             // The classic model keeps the items at the root of a file as properties.
             if let b = lastBlock(p), sceneBlock(b.children ?? []) { return true }
@@ -41,12 +43,14 @@ func sceneElement(_ e: Element) -> Bool {
     return false
 }
 
-/// The commands of an item that give it child nodes or auto-layout.
+/// The commands of an item that give it child nodes, auto-layout or a scene kind.
 private func sceneBlock(_ cmds: [TennNode]) -> Bool {
     for p in cmds {
         switch commandOf(p) {
         case "item", "slot", "auto-layout":
             return true
+        case "kind":
+            if sceneKind(p) { return true }
         case "use":
             if useWithPath(p) { return true }
         default:
@@ -54,6 +58,15 @@ private func sceneBlock(_ cmds: [TennNode]) -> Bool {
         }
     }
     return false
+}
+
+private func sceneKind(_ n: TennNode) -> Bool {
+    switch n.getIdent(1)?.lowercased() {
+    case "screen", "component", "library", "application":
+        return true
+    default:
+        return false
+    }
 }
 
 private func commandOf(_ n: TennNode) -> String {

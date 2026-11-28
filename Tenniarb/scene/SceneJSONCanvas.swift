@@ -667,8 +667,8 @@ extension JSONCanvas {
 
         func build(_ el: Scene.Node) throws -> Scene.Screen {
             // go/jsoncanvas builds with scene.Options{}: gfx.EstimateText, the metrics of the stand, not
-            // the CoreText the window draws with.
-            if let screen = tree.buildElement(el, measurer: Scene.TextMeasurer(estimated: true)) {
+            // the CoreText the window draws with. Its sceneRoot also keeps a kind-only element classic.
+            if let screen = tree.buildElement(el, measurer: Scene.TextMeasurer(estimated: true), kindSelectsScene: false) {
                 return screen
             }
             let message = tree.lastBuildDiagnostics.map { d in

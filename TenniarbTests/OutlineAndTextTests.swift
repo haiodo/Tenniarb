@@ -322,6 +322,7 @@ class TextPropertiesDelegateTests: XCTestCase {
         // Only the bookkeeping is checked here: the deferred half of sheduleUpdate ends in
         // ViewController.mergeProperties, which force-unwraps undoManager and so needs a
         // key window to run.
+        textDelegate.view.string += "\nwidth 140"
         textDelegate.textDidChange(Notification(name: NSText.didChangeNotification))
         XCTAssertEqual(textDelegate.changes, before + 1)
     }

@@ -73,6 +73,19 @@ final class SceneDocumentTests: SceneDocumentTestCase {
 
         let link = try model("element A { item B {} item C {} link B C { auto-layout row } }")
         XCTAssertFalse(sceneElement(try XCTUnwrap(link.elements.first)), "a link gives no child nodes")
+
+        for kind in ["Screen", "Component", "Library", "Application"] {
+            let element = try model("element A { kind \(kind) }")
+            XCTAssertTrue(sceneElement(try XCTUnwrap(element.elements.first)), "element kind \(kind)")
+            let item = try model("element A { item B { kind \(kind) } }")
+            XCTAssertTrue(sceneElement(try XCTUnwrap(item.elements.first)), "item kind \(kind)")
+        }
+        for kind in ["Task", "Person", "Unknown"] {
+            let element = try model("element A { kind \(kind) }")
+            XCTAssertFalse(sceneElement(try XCTUnwrap(element.elements.first)), "classic element kind \(kind)")
+            let item = try model("element A { item B { kind \(kind) } }")
+            XCTAssertFalse(sceneElement(try XCTUnwrap(item.elements.first)), "classic item kind \(kind)")
+        }
     }
 
     func testKindOfModelClassifiesADocument() throws {
@@ -82,6 +95,9 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         XCTAssertEqual(
             try kindOfModel(model("element Kit --from-file 'kit.tenn'")), .scene,
             "a mounted file makes a document a scene when nothing else decides")
+        XCTAssertEqual(try kindOfModel(model("kind Library")), .scene)
+        XCTAssertEqual(try kindOfModel(model("kind Application")), .scene)
+        XCTAssertEqual(try kindOfModel(model("kind Task")), .diagram)
     }
 
     func testFromFileIsReadFromTheElementArguments() throws {
@@ -135,6 +151,19 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         XCTAssertEqual(rows.map(\.name), ["kit", "Inbox"], "a mount is one row, its file is not parsed")
         XCTAssertTrue(rows[0].elements.isEmpty)
         XCTAssertTrue(rows[0].items.isEmpty, "the components of the mounted file stay out of the model")
+    }
+
+    func testAMountKeepsTheFileKindOutOfItsOwnProps() throws {
+        let root = try workspace([
+            "main.tenn": "element kit --from-file \"kit.tenn\"\n",
+            "kit.tenn": "kind Library\ncolor red\nitem Root { auto-layout row }\n",
+        ])
+        let document = try openTestDocument(root.appendingPathComponent("main.tenn"))
+        let mount = try XCTUnwrap(document.sceneTree?.main?.elems.first)
+        XCTAssertEqual(mount.type, "library")
+        XCTAssertNil(ownProp(mount, "kind"))
+        XCTAssertEqual(ownProp(mount, "color")?.text(0), "red")
+        XCTAssertEqual(try XCTUnwrap(mount.mount).prop("kind")?.text(0), "Library")
     }
 
     func testSceneEntryPropertyIsLoadedInItsContext() throws {
@@ -3012,6 +3041,218 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         vc.navigateBack(nil)
         XCTAssertEqual(canvas.screenNode?.name, "A")
         XCTAssertEqual(canvas.selectedNode?.name, "Crate", "the rewritten entry resolves")
+    }
+
+    // MARK: - Classic properties document drafts
+
+    private func classicPropertiesDraft() throws -> (
+        root: URL, controller: ViewController, document: Document, element: Element, item: DiagramItem
+    ) {
+        let root = try workspace([
+            "classic.tenn": """
+            element Screen {
+                item Box { pos 10 20; width 100; height 40 }
+                item Other { pos 150 20 }
+            }
+            """
+        ])
+        let document = try openTestDocument(root.appendingPathComponent("classic.tenn"))
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.vc)
+        _ = controller.view
+        let element = try XCTUnwrap(document.store?.model.elements.first)
+        let item = try XCTUnwrap(element.items.first { $0.name == "Box" })
+        controller.onElementSelected(element)
+        controller.scene.setActiveItem(item)
+        controller.textViewDelegate?.setTextValue(element, item)
+        return (root, controller, document, element, item)
+    }
+
+    private let childDocumentCommand = #"item "Child" { kind Component }"#
+
+    private func typeDocumentDraft(_ controller: ViewController, _ item: DiagramItem, invalid: Bool = false) -> String {
+        let draft = item.toTennAsProps().toStr() + (invalid ? "\nitem Broken {" : "\n" + childDocumentCommand)
+        controller.textView.string = draft
+        controller.textViewDelegate?.textDidChange(Notification(name: NSText.didChangeNotification))
+        return draft
+    }
+
+    private func settleProperties(_ delay: TimeInterval = 0.1) {
+        let done = expectation(description: "properties settled")
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { done.fulfill() }
+        wait(for: [done], timeout: 5)
+    }
+
+    private func singleLine(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    func testClassicDocumentDraftWaitsForFocusLossAndConvertsWithOneUndo() throws {
+        let (_, controller, document, element, item) = try classicPropertiesDraft()
+        let draft = typeDocumentDraft(controller, item)
+        controller.view.window?.makeFirstResponder(controller.textView)
+
+        settleProperties(0.6)
+        XCTAssertNil(document.sceneTree, "the debounce must not apply a document command")
+        XCTAssertNil(item.properties.get("item"))
+        XCTAssertEqual(controller.textView.string, draft)
+
+        controller.textViewDelegate?.textDidEndEditing(Notification(name: NSText.didEndEditingNotification))
+        XCTAssertNotNil(document.sceneTree)
+        XCTAssertEqual(item.properties.get("item")?.getIdent(1), "Child")
+        XCTAssertTrue(singleLine(document.sceneText ?? "").contains(childDocumentCommand), document.sceneText ?? "")
+        XCTAssertTrue(document.isDocumentEdited, "dirty is synchronous before the store's background notification")
+        XCTAssertTrue(document.sceneElementPath(of: element) == [0])
+        XCTAssertEqual(controller.editorViewController?.sceneCanvas?.canvas.screen?.classic, false, "scene defaults apply after conversion")
+
+        document.undoManager?.undo()
+        settleProperties()
+        XCTAssertNil(document.sceneTree, "one undo restores the classic renderer")
+        XCTAssertNil(item.properties.get("item"))
+        XCTAssertEqual(kindOfModel(try XCTUnwrap(document.store).model), .diagram)
+
+        XCTAssertTrue(document.undoManager?.canRedo ?? false, "the document edit leaves one redo")
+        document.undoManager?.redo()
+        XCTAssertEqual(item.properties.get("item")?.getIdent(1), "Child")
+        settleProperties()
+        XCTAssertNotNil(document.sceneTree)
+        XCTAssertEqual(item.properties.get("item")?.getIdent(1), "Child")
+        document.undoManager?.undo()
+    }
+
+    func testClassicDocumentDraftFlushesOnTargetChangeWithoutWritingTheNewTarget() throws {
+        let (_, controller, document, element, item) = try classicPropertiesDraft()
+        _ = typeDocumentDraft(controller, item)
+        let other = try XCTUnwrap(element.items.first { $0.name == "Other" })
+
+        controller.textViewDelegate?.setTextValue(element, other)
+
+        XCTAssertNotNil(document.sceneTree)
+        XCTAssertEqual(item.properties.get("item")?.getIdent(1), "Child")
+        XCTAssertNil(other.properties.get("item"))
+        document.undoManager?.undo()
+    }
+
+    func testSaveAndSaveAsFlushAValidClassicDocumentDraft() throws {
+        for operation in [NSDocument.SaveOperationType.saveOperation, .saveAsOperation] {
+            let (root, controller, document, _, item) = try classicPropertiesDraft()
+            _ = typeDocumentDraft(controller, item)
+            let url = root.appendingPathComponent(operation == .saveOperation ? "classic.tenn" : "saved.tenn")
+            let saved = expectation(description: "saved \(operation.rawValue)")
+            document.save(to: url, ofType: "tenn", for: operation) { error in
+                XCTAssertNil(error)
+                saved.fulfill()
+            }
+            wait(for: [saved], timeout: 5)
+
+            let text = try String(contentsOf: url, encoding: .utf8)
+            XCTAssertTrue(singleLine(text).contains(childDocumentCommand), text)
+            XCTAssertNotNil(document.sceneTree)
+        }
+    }
+
+    func testInvalidDocumentDraftSurvivesTargetChangeAndBlocksAutomaticClose() throws {
+        let (_, controller, document, element, item) = try classicPropertiesDraft()
+        let draft = typeDocumentDraft(controller, item, invalid: true)
+        let other = try XCTUnwrap(element.items.first { $0.name == "Other" })
+        let delegate = try XCTUnwrap(controller.textViewDelegate)
+
+        delegate.setTextValue(element, other)
+
+        XCTAssertTrue(delegate.element === element)
+        XCTAssertTrue(delegate.diagramItem === item)
+        XCTAssertEqual(controller.textView.string, draft)
+        XCTAssertNil(other.properties.get("item"))
+        XCTAssertNil(document.sceneTree)
+        XCTAssertTrue(document.isDocumentEdited)
+        XCTAssertTrue(document.hasUnautosavedChanges)
+
+        controller.textView.string = item.toTennAsProps().toStr()
+        delegate.setTextValue(element, item)
+        _ = delegate.flushDocumentDraft()
+        XCTAssertFalse(document.isDocumentEdited)
+    }
+
+    func testSavedConvertedSceneKeepsUndoAndRedoDirtyAgainstTheWrittenText() throws {
+        let (root, controller, document, _, item) = try classicPropertiesDraft()
+        _ = typeDocumentDraft(controller, item)
+        let url = root.appendingPathComponent("classic.tenn")
+        let saved = expectation(description: "converted scene saved")
+        document.save(to: url, ofType: "tenn", for: .saveOperation) { error in
+            XCTAssertNil(error)
+            saved.fulfill()
+        }
+        wait(for: [saved], timeout: 5)
+        settleProperties()
+        let written = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertFalse(document.isDocumentEdited)
+
+        document.undoManager?.undo()
+        settleProperties()
+        XCTAssertNil(document.sceneTree)
+        XCTAssertTrue(document.isDocumentEdited, "classic A differs from scene B on disk")
+        XCTAssertTrue(document.hasUnautosavedChanges)
+
+        document.undoManager?.redo()
+        settleProperties()
+        XCTAssertNotNil(document.sceneTree)
+        XCTAssertEqual(document.sceneText, written)
+        XCTAssertFalse(document.isDocumentEdited, "redo returns the scene B on disk")
+        XCTAssertFalse(document.hasUnautosavedChanges)
+    }
+
+    func testTargetChangeDuringConversionEditsTheNewItemAfterUndo() throws {
+        let (_, controller, document, element, item) = try classicPropertiesDraft()
+        _ = typeDocumentDraft(controller, item)
+        let other = try XCTUnwrap(element.items.first { $0.name == "Other" })
+        let delegate = try XCTUnwrap(controller.textViewDelegate)
+
+        controller.scene.setActiveItem(other)
+        settleProperties()
+        XCTAssertTrue(delegate.diagramItem === other)
+        document.undoManager?.undo()
+        settleProperties()
+        XCTAssertNil(document.sceneTree)
+        XCTAssertTrue(delegate.diagramItem === other)
+
+        controller.textView.string = other.toTennAsProps().toStr() + "\npos 200 30"
+        delegate.textDidChange(Notification(name: NSText.didChangeNotification))
+        settleProperties(0.6)
+
+        XCTAssertEqual(other.x, 200)
+        XCTAssertEqual(other.y, 30)
+        XCTAssertNil(item.properties.get("item"))
+        document.undoManager?.undo()
+    }
+
+    func testDelayedPropertiesDoNotCrossATargetChange() throws {
+        let (_, controller, _, element, item) = try classicPropertiesDraft()
+        let other = try XCTUnwrap(element.items.first { $0.name == "Other" })
+        let delegate = try XCTUnwrap(controller.textViewDelegate)
+        controller.textView.string = item.toTennAsProps().toStr() + "\nwidth 140"
+        delegate.textDidChange(Notification(name: NSText.didChangeNotification))
+
+        delegate.setTextValue(element, other)
+        settleProperties(0.6)
+
+        XCTAssertEqual(item.properties.get("width")?.getFloat(1), 100)
+        XCTAssertNil(other.properties.get("width"))
+    }
+
+    func testCloseDirtyCheckFlushesValidDraftButKeepsInvalidDraft() throws {
+        let (_, controller, document, _, item) = try classicPropertiesDraft()
+        let draft = typeDocumentDraft(controller, item, invalid: true)
+        controller.textViewDelegate?.textDidEndEditing(Notification(name: NSText.didEndEditingNotification))
+        XCTAssertFalse(controller.textViewDelegate?.flushDocumentDraft() ?? true)
+        XCTAssertEqual(controller.textView.string, draft)
+        XCTAssertNil(document.sceneTree)
+
+        controller.textView.string = item.toTennAsProps().toStr() + "\nitem \"Child\" { kind Component }"
+        controller.textViewDelegate?.textDidChange(Notification(name: NSText.didChangeNotification))
+        _ = document.hasUnautosavedChanges
+        XCTAssertNotNil(document.sceneTree)
+        XCTAssertTrue(document.sceneText?.contains(#"item "Child""#) ?? false)
+        document.undoManager?.undo()
     }
 
 }

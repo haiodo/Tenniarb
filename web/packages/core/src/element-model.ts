@@ -1,5 +1,5 @@
 // Port of ElementModel.swift. Identity (Swift Hashable by id) is object identity here; ids are kept for parity.
-import { TennNode, newBlockExpr } from "./model.ts";
+import { TennNode, newBlockExpr, newCommand, newIdent } from "./model.ts";
 
 export type ElementKind = "Root" | "Element";
 export type ItemKind = "Item" | "Link" | "Annontation";
@@ -336,6 +336,7 @@ export class ElementModelFactory {
     this.elementModel = new ElementModel();
 
     const pl = new Element("Unnamed diagram");
+    pl.properties.append(newCommand("kind", newIdent("Screen")));
     this.elementModel.add(pl);
   }
 }

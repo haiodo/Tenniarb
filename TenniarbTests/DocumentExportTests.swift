@@ -132,6 +132,22 @@ class DocumentTests: XCTestCase {
         XCTAssertFalse(document.isDocumentEdited)
     }
 
+    func testANewDocumentIsAnEmptySceneAndOpensItsFirstElement() throws {
+        let document = Document()
+        XCTAssertEqual(document.sceneText, Document.newDocumentText)
+        XCTAssertEqual(document.documentKind, .scene)
+        XCTAssertEqual(document.sceneNode(at: [0])?.name, "Unnamed diagram")
+        XCTAssertEqual(ownProp(try XCTUnwrap(document.sceneNode(at: [0])), "kind")?.text(0), "Screen")
+        XCTAssertNil(document.fileURL)
+
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.vc)
+        _ = controller.view
+        let canvas = try XCTUnwrap(controller.editorViewController?.sceneCanvas?.canvas)
+        XCTAssertTrue(canvas.screenNode === document.sceneNode(at: [0]))
+        XCTAssertEqual(canvas.screen?.classic, false)
+    }
+
     func testFreshlyReadDocumentIsNotEdited() throws {
         let url = try writeTempFile(docSource)
         let document = Document()

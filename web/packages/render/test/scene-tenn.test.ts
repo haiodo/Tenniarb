@@ -181,6 +181,24 @@ test("a scene element is told apart from a classic diagram", () => {
   assert.equal(isSceneElement(withAutoLayout), true);
 });
 
+test("scene kinds select the scene profile in an element or item block", () => {
+  for (const kind of ["Screen", "Component", "Library", "Application", "screen"]) {
+    for (const body of [`kind ${kind}`, `item A { kind ${kind} }`]) {
+      const { element } = scene(`element "Screen" { ${body} }`);
+      assert.equal(isSceneElement(element), true, body);
+    }
+  }
+});
+
+test("classic and unknown kinds do not select the scene profile", () => {
+  for (const kind of ["Task", "Person", "Unknown"]) {
+    for (const body of [`kind ${kind}`, `item A { kind ${kind} }`]) {
+      const { element } = scene(`element "Screen" { ${body} }`);
+      assert.equal(isSceneElement(element), false, body);
+    }
+  }
+});
+
 // An 8x4 PNG and a 40x20 one, the payload of a classic `image "name" @(...)`.
 const png8x4 = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAAVSURBVAiZYzROO/OfAQ9gwidJHQUANtQCbKJNLnwAAAAASUVORK5CYII=";
 const png40x20 = "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAYAAAD/Rn+7AAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAA3SURBVEiJ7c4xAQAgCABBpBKdTGsnicDwgw5/CW7VPjc+lq8DE4OUQcogZZAySBmkDFIGKYNUAxRmAowWRmlIAAAAAElFTkSuQmCC";

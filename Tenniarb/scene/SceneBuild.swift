@@ -80,7 +80,6 @@ extension Scene {
 
         /// The layout of an element: its content at their own positions.
         func root(_ rn: RNode) -> LayoutNode {
-            classic = !sceneRoot(rn)
             animations(rn, nil)  // before the layout: the first frame of an animation is part of the picture
             let n = LayoutNode()
             n.dir = .abs
@@ -502,10 +501,15 @@ func holdsItems(_ rn: Scene.RNode) -> Bool {
     rn.kids.contains { $0.kind == .item }
 }
 
-/// Model.SceneElement on the expanded tree: an instance, an item with child nodes or auto-layout. Other elements
-/// are classic diagrams, which go/render draws with their expressions.
-func sceneRoot(_ rn: Scene.RNode) -> Bool {
-    rn.kids.contains { $0.kind == .item && ($0.inst || !$0.kids.isEmpty || $0.prop("auto-layout") != nil) }
+/// Model.SceneElement on the expanded tree: a scene kind, an instance, an item with child nodes or
+/// auto-layout. Other elements are classic diagrams, which go/render draws with their expressions.
+func sceneRoot(_ rn: Scene.RNode, kindSelectsScene: Bool = true) -> Bool {
+    if kindSelectsScene, let src = rn.src, let kind = ownProp(src, "kind")?.text(0)?.lowercased(),
+        [SceneType.screen, SceneType.component, SceneType.library, SceneType.application].contains(kind)
+    {
+        return true
+    }
+    return rn.kids.contains { $0.kind == .item && ($0.inst || !$0.kids.isEmpty || $0.prop("auto-layout") != nil) }
 }
 
 extension Scene.Tree {

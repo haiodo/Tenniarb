@@ -234,6 +234,39 @@ class OperationsTests: XCTestCase {
         XCTAssertEqual(diagram.name, "Diagram")
     }
 
+    func testComplexUpdateElementUndoAndRedoRestoreItemsAndSubelements() {
+        let (store, diagram) = makeStore()
+        let originalItem = makeItem("Original")
+        let originalChild = Element(name: "Child")
+        diagram.add(originalItem)
+        diagram.add(originalChild)
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        let after = TennParser().parse(
+            "name Diagram\nkind Screen\nitem Added { kind Component }\nelement Nested { item Leaf { auto-layout row } }")
+
+        undoManager.beginUndoGrouping()
+        store.setProperties(diagram, after, undoManager: undoManager, refresh: {})
+        undoManager.endUndoGrouping()
+        XCTAssertEqual(diagram.items.map(\.name), ["Original", "Added"])
+        XCTAssertEqual(diagram.elements.map(\.name), ["Child", "Nested"])
+        XCTAssertTrue(sceneElement(diagram))
+
+        undoManager.undo()
+        XCTAssertEqual(diagram.items.count, 1)
+        XCTAssertTrue(diagram.items.first === originalItem)
+        XCTAssertEqual(diagram.elements.count, 1)
+        XCTAssertTrue(diagram.elements.first === originalChild)
+        XCTAssertFalse(sceneElement(diagram))
+
+        undoManager.redo()
+        XCTAssertEqual(diagram.items.map(\.name), ["Original", "Added"])
+        XCTAssertEqual(diagram.elements.map(\.name), ["Child", "Nested"])
+        XCTAssertTrue(diagram.items.first === originalItem)
+        XCTAssertTrue(diagram.elements.first === originalChild)
+        XCTAssertTrue(sceneElement(diagram))
+    }
+
     // MARK: 4. CompositeOperation
 
     func testCompositeAppliesInOrderAndUndoesInReverse() {

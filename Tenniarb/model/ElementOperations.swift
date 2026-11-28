@@ -490,10 +490,25 @@ class ComplexUpdateItem: AbstractUpdateValue<TennNode>, @unchecked Sendable {
 }
 
 class ComplexUpdateElement: AbstractUpdateElementValue<TennNode>, @unchecked Sendable {
+    private let oldItems: [DiagramItem]
+    private let oldElements: [Element]
+
+    override init(_ store: ElementModelStore, _ element: Element, old: TennNode, new: TennNode) {
+        oldItems = element.items
+        oldElements = element.elements
+        super.init(store, element, old: old, new: new)
+    }
+
     override var name: String { get { return "UpdateElement" } }
 
     override func apply(_ value: TennNode) {
         self.element.fromTennProps(value)
+    }
+
+    override func undo() {
+        super.undo()
+        element.items = oldItems
+        element.elements = oldElements
     }
 }
 

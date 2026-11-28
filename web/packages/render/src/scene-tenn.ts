@@ -4470,24 +4470,26 @@ export interface TennScene {
   boxes: { name: string; path: string; x: number; y: number; width: number; height: number; depth: number }[];
 }
 
-/** model.SceneElement: an element with a use or an item that holds nodes or auto-layout is a scene (5a.17). */
+/** model.SceneElement: scene kinds and scene syntax select the scene renderer (5a.17). */
 export function isSceneElement(element: Element): boolean {
   const isUse = (c: TennNode): boolean => c.getIdent(0) === "use" && c.count > 2;
-  for (const c of element.properties) {
-    if (isUse(c)) {
-      return true;
-    }
-  }
-  // The commands of an item block: a nested item, a use, a slot or auto-layout makes the element a scene.
-  for (const item of element.items) {
-    for (const c of item.properties) {
+  const isSceneKind = (c: TennNode): boolean =>
+    c.getIdent(0) === "kind" && ["screen", "component", "library", "application"].includes(c.getIdent(1)?.toLowerCase() ?? "");
+  const sceneBlock = (properties: Iterable<TennNode>): boolean => {
+    for (const c of properties) {
       const name = c.getIdent(0);
-      if (name === "auto-layout" || name === "slot" || name === "item" || isUse(c)) {
+      if (name === "auto-layout" || name === "slot" || name === "item" || isUse(c) || isSceneKind(c)) {
         return true;
       }
     }
+    return false;
+  };
+  for (const c of element.properties) {
+    if (isUse(c) || isSceneKind(c) || (c.getIdent(0) === "item" && sceneBlock(c.getBlock(c.count - 1)))) {
+      return true;
+    }
   }
-  return false;
+  return element.items.some((item) => item.kind !== "Link" && sceneBlock(item.properties));
 }
 
 /** The file tree of the element: its own element, its ancestors and the elements beside them. */

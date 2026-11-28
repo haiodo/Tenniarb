@@ -58,6 +58,27 @@ func TestClassicDefaultRadius(t *testing.T) {
 	}
 }
 
+func TestNestedItemUsesSceneDefaults(t *testing.T) {
+	sc := buildScreen(t, `element "E" {
+  item A { title A; item B { width 1; height 1 } }
+}`, Options{})
+	if sc.Classic() {
+		t.Fatal("a nested item turns the element into a scene")
+	}
+	a := sc.tree.Kids[0]
+	st := sc.p.styles[a]
+	if st.radius != [4]float64{} {
+		t.Errorf("scene radius = %v, want square corners", st.radius)
+	}
+	if st.border != black {
+		t.Errorf("scene border = %+v, want the scene default black", st.border)
+	}
+	text := sc.p.texts[a]
+	if text == nil || text.padX != textPadX || text.padY != textPadY {
+		t.Errorf("scene text padding = %+v, want %v x %v", text, textPadX, textPadY)
+	}
+}
+
 // TestClassicLinkLabel draws the label of a link as text at the midpoint of its ends, in the border
 // colour, when the link writes one; the arrow is still drawn.
 func TestClassicLinkLabel(t *testing.T) {

@@ -455,18 +455,18 @@ extension Scene.Tree {
     /// The error holds what is wrong with the element; the screen is nil then.
     func build(
         _ path: String = "", measurer: Scene.TextMeasurer = Scene.TextMeasurer(), eval: Scene.EvalFunc? = nil,
-        classic: Scene.ClassicFunc? = nil
+        classic: Scene.ClassicFunc? = nil, kindSelectsScene: Bool = true
     ) -> Scene.Screen? {
-        build(measurer, eval, classic) { self.element(path, eval: eval) }
+        build(measurer, eval, classic, kindSelectsScene) { self.element(path, eval: eval) }
     }
 
     /// buildElement is build of an element or file root of the tree, for a caller that holds the node:
     /// a path of names cannot tell elements with one name apart.
     func buildElement(
         _ el: Scene.Node, measurer: Scene.TextMeasurer = Scene.TextMeasurer(), eval: Scene.EvalFunc? = nil,
-        classic: Scene.ClassicFunc? = nil
+        classic: Scene.ClassicFunc? = nil, kindSelectsScene: Bool = true
     ) -> Scene.Screen? {
-        build(measurer, eval, classic) {
+        build(measurer, eval, classic, kindSelectsScene) {
             guard el.isContainer() else {
                 self.fail(el.pos, "a \(el.kind.description) is not an element")
                 return nil
@@ -476,7 +476,8 @@ extension Scene.Tree {
     }
 
     private func build(
-        _ measurer: Scene.TextMeasurer, _ eval: Scene.EvalFunc?, _ classic: Scene.ClassicFunc?, _ expand: () -> Scene.RNode?
+        _ measurer: Scene.TextMeasurer, _ eval: Scene.EvalFunc?, _ classic: Scene.ClassicFunc?,
+        _ kindSelectsScene: Bool, _ expand: () -> Scene.RNode?
     ) -> Scene.Screen? {
         var local: [Scene.Diagnostic] = []
         let previousSink = diagnosticSink
@@ -487,7 +488,7 @@ extension Scene.Tree {
         }
         guard let rn = expand() else { return nil }
         let p = Scene.Prep(self, measurer: measurer, eval: eval, classic: classic)
-        p.classic = !sceneRoot(rn)
+        p.classic = !sceneRoot(rn, kindSelectsScene: kindSelectsScene)
         // The default look of a classic diagram is settled before the styles: a node may still name its own.
         if p.classic {
             classicDefaults(rn)

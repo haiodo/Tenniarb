@@ -159,6 +159,8 @@ class TextPropertiesDelegate: NSObject, NSTextViewDelegate, NSTextDelegate, IEle
     var diagramItem: DiagramItem?
     /// The text the panel was filled from: an echo of it does not replace a draft, another value is undo.
     private var shownValue = ""
+    private var applyingDocumentDraft = false
+    private(set) var hasInvalidDocumentDraft = false
 
     public init(_ controller: ViewController, _ textView: NSTextView) {
         self.controller = controller
@@ -212,8 +214,13 @@ class TextPropertiesDelegate: NSObject, NSTextViewDelegate, NSTextDelegate, IEle
         self.setTextValue(self.element, self.diagramItem)
     }
 
-    func setTextValue(_ element: Element?, _ diagramItem: DiagramItem?) {
+    func setTextValue(_ element: Element?, _ diagramItem: DiagramItem?, force: Bool = false) {
         let sameTarget = self.element === element && self.diagramItem === diagramItem
+        if !sameTarget {
+            flushDocumentDraft()
+            guard !hasInvalidDocumentDraft else { return }
+            changes += 1
+        }
         self.element = element
         self.diagramItem = diagramItem
 
@@ -221,18 +228,18 @@ class TextPropertiesDelegate: NSObject, NSTextViewDelegate, NSTextDelegate, IEle
             return
         }
         let valueStr = tennContent.toStr()
+        let p = TennParser()
+        let minified = p.parse(view.string).toStr()
         // The panel with the keyboard keeps its draft while the model says what the panel was filled
         // from: an echo does not replace it, an undo or redo (another value) does.
-        if sameTarget, view.window?.firstResponder === view, valueStr == shownValue {
+        if !force, sameTarget, view.window?.firstResponder === view, valueStr == shownValue {
             updateAnnotations()
             return
         }
         shownValue = valueStr
+        hasInvalidDocumentDraft = false
 
         let attrStr = tennContent.toAttributedStr(NSFont.systemFont(ofSize: defaultFontSize), NSColor.textColor)
-
-        let p = TennParser()
-        let minified = p.parse(view.string).toStr()
 
         if minified == valueStr {
             // Annotation could be different
@@ -254,6 +261,7 @@ class TextPropertiesDelegate: NSObject, NSTextViewDelegate, NSTextDelegate, IEle
     }
 
     func textDidChange(_ notification: Notification) {
+        guard view.string != shownValue else { return }
         changes += 1
         sheduleUpdate()
     }
@@ -347,7 +355,9 @@ class TextPropertiesDelegate: NSObject, NSTextViewDelegate, NSTextDelegate, IEle
     }
 
     func textDidEndEditing(_ notification: Notification) {
-        sheduleUpdate()
+        if !flushDocumentDraft() {
+            sheduleUpdate()
+        }
     }
 
     func generateTextContent(_ parser: TennParser) -> TennNode {
@@ -392,11 +402,67 @@ class TextPropertiesDelegate: NSObject, NSTextViewDelegate, NSTextDelegate, IEle
         return node
     }
 
+    private func documentNodes(_ node: TennNode) -> Bool {
+        var found = false
+        Element.traverseBlock(node) { name, _ in
+            if ["item", "link", "element", "model", "annotation"].contains(name) {
+                found = true
+            }
+        }
+        return found
+    }
+
+    private func applyProperties(_ node: TennNode, element: Element?, item: DiagramItem?) {
+        guard let store = controller.elementStore else { return }
+        controller.updatingProperties = true
+        defer { controller.updatingProperties = false }
+        if let item, let element {
+            store.setProperties(element, item, node, undoManager: controller.undoManager, refresh: {})
+        } else if let element {
+            store.setProperties(element, node, undoManager: controller.undoManager, refresh: {})
+        }
+    }
+
+    /// A document command typed into classic properties waits for focus or target to change. Invalid text
+    /// stays in the pane; a valid command becomes one model operation and may turn the element into a scene.
+    @discardableResult
+    func flushDocumentDraft() -> Bool {
+        guard !applyingDocumentDraft, controller.document?.sceneTree == nil,
+            element != nil || diagramItem != nil
+        else { return false }
+        let parser = TennParser()
+        let node = generateTextContent(parser)
+        if parser.errors.hasErrors() {
+            hasInvalidDocumentDraft = view.string != shownValue && documentNodes(node)
+            return false
+        }
+        hasInvalidDocumentDraft = false
+        guard documentNodes(node) else { return false }
+        let current = (diagramItem != nil ? diagramItem?.toTennAsProps() : element?.toTennAsProps())?.toStr() ?? ""
+        guard node.toStr() != current else { return false }
+        let targetElement = element
+        let targetItem = diagramItem
+        changes += 1
+        applyingDocumentDraft = true
+        defer { applyingDocumentDraft = false }
+        applyProperties(node, element: targetElement, item: targetItem)
+        if self.element === targetElement, self.diagramItem === targetItem {
+            let applied = (targetItem != nil ? targetItem?.toTennAsProps() : targetElement?.toTennAsProps())?.toStr()
+            if let applied { shownValue = applied }
+        }
+        controller.document?.synchronizeClassicScene()
+        return true
+    }
+
     public func sheduleUpdate() {
         let curChanges = self.changes
+        let targetElement = element
+        let targetItem = diagramItem
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 300_000_000)
-            if curChanges == self.changes && self.view.delegate === self {
+            if curChanges == self.changes && self.element === targetElement && self.diagramItem === targetItem
+                && self.view.delegate === self
+            {
                 let parser = TennParser()
                 let node = self.generateTextContent(parser)
 
@@ -405,11 +471,16 @@ class TextPropertiesDelegate: NSObject, NSTextViewDelegate, NSTextDelegate, IEle
                 } else {
                     self.updateAnnotations()
                     self.highlight()
-                    self.controller.mergeProperties(node)
-                    // The merge is synchronous; its notification comes later and finds this text, not the draft.
-                    let applied =
-                        (self.diagramItem != nil) ? self.diagramItem?.toTennAsProps() : self.element?.toTennAsProps()
-                    if let applied { self.shownValue = applied.toStr() }
+                    if !self.documentNodes(node) {
+                        self.hasInvalidDocumentDraft = false
+                        self.applyProperties(node, element: targetElement, item: targetItem)
+                        // The merge is synchronous; its notification comes later and finds this text, not the draft.
+                        if self.element === targetElement, self.diagramItem === targetItem {
+                            let applied =
+                                (targetItem != nil) ? targetItem?.toTennAsProps() : targetElement?.toTennAsProps()
+                            if let applied { self.shownValue = applied.toStr() }
+                        }
+                    }
                 }
                 self.view.needsDisplay = true
             }

@@ -726,6 +726,22 @@ final class InspectorController: NSObject, NSTextFieldDelegate, NSTextViewDelega
         var rows: [InspectorRow] = [
             InspectorRow(section: "Header", label: "Name", text: name, kind: .info)
         ]
+        if sel == nil, let screen = canvas.screenNode, screen.kind == .element {
+            let title = ownProp(screen, "title")?.text(0) ?? ""
+            let kind = ownProp(screen, "kind")?.text(0) ?? "none"
+            rows.append(InspectorRow(section: "Header", label: "Title", text: title, kind: .text))
+            rows.append(
+                InspectorRow(
+                    section: "Header", label: "Kind", text: kind, kind: .popup,
+                    choices: ["none", "Screen", "Component"]))
+        }
+        if let sel, sel.part == nil, sel.node?.kind == .item {
+            let kind = ownField(sel, "kind")?.text(0) ?? "none"
+            rows.append(
+                InspectorRow(
+                    section: "Header", label: "Kind", text: kind, kind: .popup,
+                    choices: ["none", "Screen", "Component"]))
+        }
         if let component {
             rows.append(InspectorRow(section: "Header", label: "Component", text: component, kind: .info))
         }
@@ -888,6 +904,11 @@ final class InspectorController: NSObject, NSTextFieldDelegate, NSTextViewDelega
             commitClassicText(row, value)
             return
         }
+        if row.section == "Header", row.label == "Title", selection() == nil {
+            writeScreen("title", value.isEmpty ? [] : [value])
+            refresh()
+            return
+        }
         if row.section == "Parameters" {
             guard let sel = selection(), let prm = param(sel, row.label) else { return }
             if value.isEmpty {
@@ -935,6 +956,16 @@ final class InspectorController: NSObject, NSTextFieldDelegate, NSTextViewDelega
         guard row.kind == .popup, row.choices.contains(choice) else { return }
         if isClassic {
             applyClassicChoice(row, choice)
+            return
+        }
+        if row.section == "Header", row.label == "Kind" {
+            let args = choice == "none" ? [] : [choice]
+            if selection() == nil {
+                writeScreen("kind", args)
+            } else {
+                write("kind", args)
+            }
+            refresh()
             return
         }
         guard let sel = selection() else { return }
@@ -1027,6 +1058,15 @@ final class InspectorController: NSObject, NSTextFieldDelegate, NSTextViewDelega
         layers[layer][arg] = value
         writeShadowLayers(layers)
         refresh()
+    }
+
+    @discardableResult
+    private func writeScreen(_ name: String, _ args: [String]) -> Bool {
+        guard let document, let canvas, let node = canvas.screenNode, node.kind == .element,
+            let tree = document.sceneTree, let text = tree.source(node.pos.file),
+            let edit = propEdit(text, node, name, args)
+        else { return false }
+        return apply(edit, in: node.pos.file)
     }
 
     @discardableResult

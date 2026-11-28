@@ -348,6 +348,83 @@ final class InspectorTests: SceneDocumentTestCase {
         XCTAssertEqual(inspector.row("Header.Size")?.text, "640 x 420")
     }
 
+    func testTheElementTitleAndKindWriteOneUndoEach() throws {
+        let document = try document("element Rules { kind Screen; item Stage { auto-layout abs } }")
+        let canvas = try canvas(document)
+        canvas.select(nil)
+        let inspector = inspector(document, canvas)
+
+        XCTAssertEqual(inspector.row("Header.Title")?.kind, .text)
+        XCTAssertEqual(inspector.row("Header.Kind")?.text, "Screen")
+        XCTAssertEqual(inspector.row("Header.Kind")?.choices, ["none", "Screen", "Component"])
+        inspector.setText("Rules title", for: "Header.Title")
+        XCTAssertTrue(try XCTUnwrap(document.sceneText).contains(#"title "Rules title""#))
+
+        inspector.setChoice("Component", for: "Header.Kind")
+        let text = try XCTUnwrap(document.sceneText)
+        XCTAssertEqual(text.components(separatedBy: "kind ").count - 1, 1, text)
+        XCTAssertTrue(text.contains("kind Component"), text)
+
+        document.undoManager?.undo()
+        canvas.show(document.sceneTree)
+        inspector.refresh()
+        XCTAssertEqual(inspector.row("Header.Kind")?.text, "Screen")
+
+        inspector.setChoice("none", for: "Header.Kind")
+        XCTAssertFalse(try XCTUnwrap(document.sceneText).contains("kind Screen"))
+        XCTAssertFalse(try XCTUnwrap(document.sceneText).contains("kind Component"))
+    }
+
+    func testRemovingTheOnlyElementKindReturnsTheClassicProfile() throws {
+        let document = try document("element Rules { kind Screen }")
+        let canvas = try canvas(document)
+        canvas.select(nil)
+        let inspector = inspector(document, canvas)
+        XCTAssertEqual(canvas.screen?.classic, false)
+
+        inspector.setChoice("none", for: "Header.Kind")
+        canvas.show(document.sceneTree)
+
+        XCTAssertEqual(canvas.screen?.classic, true)
+        XCTAssertNil(ownProp(try XCTUnwrap(document.sceneTree?.main?.elems.first), "kind"))
+    }
+
+    func testAnItemKindReplacesAndRemovesItsOwnCommand() throws {
+        let document = try document("element Rules { kind Screen; item Stage { kind Screen; auto-layout abs } }")
+        let canvas = try canvas(document)
+        canvas.select(try XCTUnwrap(path(in: canvas) { $0.src?.key == "Stage" }))
+        let inspector = inspector(document, canvas)
+
+        XCTAssertEqual(inspector.row("Header.Kind")?.text, "Screen")
+        inspector.setChoice("Component", for: "Header.Kind")
+        let text = try XCTUnwrap(document.sceneText)
+        XCTAssertTrue(text.contains("item Stage { kind Component"), text)
+        XCTAssertEqual(text.components(separatedBy: "kind ").count - 1, 2, "the element kind stays: \(text)")
+
+        document.undoManager?.undo()
+        canvas.show(document.sceneTree)
+        canvas.select(try XCTUnwrap(path(in: canvas) { $0.src?.key == "Stage" }))
+        inspector.refresh()
+        XCTAssertEqual(inspector.row("Header.Kind")?.text, "Screen")
+
+        inspector.setChoice("none", for: "Header.Kind")
+        let removed = try XCTUnwrap(document.sceneText)
+        XCTAssertFalse(removed.contains("item Stage { kind"), removed)
+        XCTAssertTrue(removed.contains("element Rules { kind Screen"), removed)
+    }
+
+    func testAFileLibraryOrApplicationKindIsNotOfferedAsAnElementKind() throws {
+        for kind in ["Library", "Application"] {
+            let document = try document("kind \(kind)\nitem Root { auto-layout row }")
+            let canvas = try canvas(document)
+            canvas.select(nil)
+            let inspector = inspector(document, canvas)
+            XCTAssertEqual(document.sceneTree?.main?.type, kind.lowercased())
+            XCTAssertNil(inspector.row("Header.Kind"))
+            XCTAssertNil(inspector.row("Header.Title"))
+        }
+    }
+
     // MARK: - Parameters
 
     /// The Parameters section of a selected use: a field for a plain parameter, a popup for a one-of group of
@@ -1137,7 +1214,7 @@ final class InspectorTests: SceneDocumentTestCase {
 
         XCTAssertEqual(inspector.title, "Item")
         XCTAssertEqual(inspector.row("Header.Name")?.kind, .info, "the scene name is read-only")
-        XCTAssertNil(inspector.row("Header.Kind"), "no classic Kind row")
+        XCTAssertEqual(inspector.row("Header.Kind")?.kind, .popup, "the item's own scene kind")
         let labels = Set(inspector.rows.map(\.label))
         XCTAssertTrue(labels.contains("Auto layout"), "the scene Layout rows stay: \(labels)")
         XCTAssertFalse(labels.contains("Grid X"), "no classic element header")

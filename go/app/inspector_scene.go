@@ -13,6 +13,7 @@ import (
 
 	"github.com/haiodo/tenn/go"
 	"github.com/haiodo/tenniarb/go/editor"
+	"github.com/haiodo/tenniarb/go/model"
 	"github.com/haiodo/tenniarb/go/scene"
 )
 
@@ -54,6 +55,10 @@ func (v *Viewer) sceneSrc() propSrc {
 			n = v.sv.node
 		}
 		if n == nil {
+			return false
+		}
+		if n.Mount != nil {
+			v.setBanner(model.ErrMounted.Error())
 			return false
 		}
 		e, ok := SetPropEdit(v.fileText(v.ownFileOf(n)), n, name, args...)

@@ -77,6 +77,11 @@ func TestPropsDocumentNodeConvertsTheElement(t *testing.T) {
 	if got := h.text(); !strings.Contains(got, `item "Child"`) {
 		t.Fatalf("the document has no item line:\n%s", got)
 	}
+	for _, prop := range []string{"corner-radius", "border-color", "padding"} {
+		if strings.Contains(h.text(), prop) {
+			t.Fatalf("conversion materialized a classic default %q:\n%s", prop, h.text())
+		}
+	}
 	a.State("command", "name", "undo")
 	a.Settle()
 	if st := h.state(); st.Kind != "diagram" {

@@ -303,3 +303,53 @@ func TestInspectorElementKind(t *testing.T) {
 		t.Fatalf("the element is still a scene: %+v", st)
 	}
 }
+
+func TestInspectorMountedElementKindIsRefused(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	dir := t.TempDir()
+	lib := filepath.Join(dir, "kit.tenn")
+	const libText = "item Frame { auto-layout abs; width 200; height 100 }\n"
+	if err := os.WriteFile(lib, []byte(libText), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "main.tenn")
+	const text = "element kit --from-file \"kit.tenn\"\n"
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		h.open(fixture)
+		a.State("command", "name", "close-others")
+	})
+	h.open(file)
+	a.State("command", "name", "close-others")
+	a.Find(qa.Text("kit").In(qa.ID("outline"))).Click()
+	a.Settle()
+	if st := h.state(); !st.SceneMode {
+		t.Fatalf("the mounted element is not on the canvas: state=%+v dump=%+v", st, a.Dump())
+	}
+	if field := a.Find(qa.ID("scene-kind")); !field.Exists() || !field.Node().Visible {
+		t.Fatalf("Kind is not visible on the mounted element: state=%+v dump=%+v", h.state(), a.Dump())
+	}
+	if st := h.state(); st.CanUndo {
+		t.Fatalf("the new document already has undo: %+v", st)
+	}
+	a.Find(qa.ID("scene-kind")).Select(1)
+	a.Settle()
+	if got := h.text(); got != text {
+		t.Fatalf("a refused Kind edit changed the master:\n%s", got)
+	}
+	if got, err := os.ReadFile(lib); err != nil || string(got) != libText {
+		t.Fatalf("a refused Kind edit changed the mount: %v\n%s", err, got)
+	}
+	if st := h.state(); st.CanUndo {
+		t.Fatalf("a refused Kind edit added undo: %+v", st)
+	}
+	if got := bannerOf(t, a); !strings.Contains(got, "--from-file") {
+		t.Fatalf("refusal banner %q", got)
+	}
+}

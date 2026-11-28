@@ -20,6 +20,8 @@ import Cocoa
 import Tenn
 
 class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked Sendable {
+    static let newDocumentText = "element \"Unnamed diagram\" {\n    kind Screen\n}\n"
+
     @MainActor var store: ElementModelStore?
 
     @MainActor var vc: ViewController?
@@ -49,6 +51,11 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
 
     /// The canonical text of a classic document as the last read or save put it on disk.
     @MainActor private var savedText: String?
+
+    /// A model edit can make a classic element a scene. Its store and model operation stay live for undo.
+    @MainActor private var sceneConvertedFromClassic = false
+
+    @MainActor private var notifyingModelChange = false
 
     /// The version of the file the last read or write left on disk; a different one there is another
     /// program's.
@@ -193,11 +200,10 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     override init() {
         super.init()
 
-        // By default create with sample scene.
-        let elementModel = ElementModelFactory().elementModel
-        elementModel.modelName = "Unnamed"
-
-        updateStore(elementModel)
+        let url = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true).appendingPathComponent("Untitled.tenn")
+        readScene(url, text: Self.newDocumentText, kind: .scene)
+        self.fileURL = nil
+        store?.model.modelName = "Unnamed"
     }
 
     fileprivate func updateStore(_ elementModel: ElementModel) {
@@ -213,6 +219,9 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     }
 
     func notifyChanges(_ evt: ModelEvent) {
+        notifyingModelChange = true
+        defer { notifyingModelChange = false }
+        synchronizeClassicScene()
         updateChangeCount(.changeDone)
         vc?.updateWindowTitle()
     }
@@ -376,6 +385,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
 
     /// Puts a classic document in the window, dropping the scene of a document read before.
     @MainActor private func showClassic(_ elementModel: ElementModel) {
+        sceneConvertedFromClassic = false
         documentKind = .diagram
         clearClassicValues()
         sceneTree = nil
@@ -392,6 +402,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     /// Opens a scene document: the tree is kept, the outline stays empty, and the text is what an edit
     /// changes and a save writes.
     @MainActor private func readScene(_ url: URL, text: String, kind: DocKind) {
+        sceneConvertedFromClassic = false
         documentKind = kind
         clearClassicValues()
         sceneElementCount = 0
@@ -424,6 +435,86 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         loadMessage = sceneProblems()
         // Opening and File > Reload both land here: the windows that mount this file read its new text.
         notifyImporters()
+    }
+
+    /// Keeps the renderer in step with a classic model edit. Conversion only changes the document's view:
+    /// the store and its ComplexUpdateElement stay in place, so undo restores the classic objects too.
+    @MainActor
+    func synchronizeClassicScene() {
+        guard let store, sceneConvertedFromClassic || sceneTree == nil else { return }
+        let kind = kindOfModel(store.model)
+        if kind == .diagram {
+            if sceneConvertedFromClassic { hideConvertedScene() }
+            return
+        }
+        let text = store.model.toTennStr()
+        guard sceneText != text || sceneTree == nil else { return }
+        let source = fileURL ?? URL(fileURLWithPath: "Untitled.tenn")
+        let root = sceneRoot ?? workspaceRoot(source)
+        let standardizedRoot = root.resolvingSymlinksInPath().standardizedFileURL
+        let standardizedSource = source.resolvingSymlinksInPath().standardizedFileURL
+        let rel = relativePath(from: standardizedRoot, to: standardizedSource) ?? source.lastPathComponent
+        let loader = sceneLoader(root: root)
+        loader.overlay[rel] = text
+        do {
+            let tree = try loader.loadAuto(rel)
+            showConvertedScene(text, tree, kind, root: root)
+        } catch {
+            loadMessage = "\(error)"
+            vc?.showBanner(loadMessage)
+        }
+    }
+
+    @MainActor
+    private func showConvertedScene(_ text: String, _ tree: Scene.Tree, _ kind: DocKind, root: URL) {
+        clearClassicValues()
+        let firstConversion = !sceneConvertedFromClassic
+        sceneConvertedFromClassic = true
+        documentKind = kind
+        sceneRoot = root
+        sceneText = text
+        if firstConversion { savedSceneText = savedText }
+        sceneTree = tree
+        mapConvertedOutline(tree)
+        stampScene()
+        vc?.setSceneTree(tree)
+    }
+
+    @MainActor
+    private func hideConvertedScene() {
+        sceneConvertedFromClassic = false
+        documentKind = .diagram
+        clearClassicValues()
+        sceneTree = nil
+        sceneText = nil
+        savedSceneText = nil
+        sceneRoot = nil
+        sceneStamps = [:]
+        sceneElementPaths = [:]
+        sceneElementsByPath = [:]
+        vc?.setSceneTree(nil)
+    }
+
+    /// Conversion keeps the model's element objects as outline rows; replacing them would orphan the undo.
+    @MainActor
+    private func mapConvertedOutline(_ tree: Scene.Tree) {
+        var paths: [ObjectIdentifier: [Int]] = [:]
+        var byPath: [[Int]: Element] = [:]
+        func map(_ elements: [Element], _ nodes: [Scene.Node], _ prefix: [Int]) {
+            var next = 0
+            for (i, node) in nodes.enumerated() where node.kind == .element {
+                guard elements.indices.contains(next) else { return }
+                let element = elements[next]
+                next += 1
+                let path = prefix + [i]
+                paths[ObjectIdentifier(element)] = path
+                byPath[path] = element
+                map(element.elements, node.elems, path)
+            }
+        }
+        map(store?.model.elements ?? [], tree.main?.elems ?? [], [])
+        sceneElementPaths = paths
+        sceneElementsByPath = byPath
     }
 
     /// What the tree of the scene cannot load, as go/app's sceneErr: the first non-warn diagnostics,
@@ -1142,6 +1233,13 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
 
     override var isDocumentEdited: Bool {
         get {
+            flushPropertiesDraft()
+            if vc?.textViewDelegate?.hasInvalidDocumentDraft == true { return true }
+            if let sceneText {
+                if !sceneConvertedFromClassic, store?.modified == true { return true }
+                return sceneText != savedSceneText
+            }
+            if let store, let savedText { return store.model.toTennStr() != savedText }
             return store?.modified ?? true
         }
     }
@@ -1433,6 +1531,14 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         notifyImporters()
     }
 
+    /// A save or close commits a document command typed into classic properties before it checks the text.
+    @MainActor
+    private func flushPropertiesDraft() {
+        guard !notifyingModelChange else { return }
+        vc?.textViewDelegate?.flushDocumentDraft()
+        synchronizeClassicScene()
+    }
+
     /// A save over another program's version asks first, as go/app's save. An autosave that would
     /// overwrite a version another program left writes nothing and reports a cancellation: a nil error
     /// would mark the change as autosaved, and a close would then drop the edits unseen.
@@ -1440,6 +1546,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
         completionHandler: @escaping (Error?) -> Void
     ) {
+        flushPropertiesDraft()
         switch saveOperation {
         case .autosaveInPlaceOperation, .autosaveElsewhereOperation, .autosaveAsOperation:
             if overwriteApproved {
@@ -1489,6 +1596,8 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     /// Edits stay unsaved until the text matches what the last read or save wrote, however AppKit counts
     /// the changes: an undo back to the saved text is clean, an autosave that wrote nothing is not.
     override var hasUnautosavedChanges: Bool {
+        flushPropertiesDraft()
+        if vc?.textViewDelegate?.hasInvalidDocumentDraft == true { return true }
         if let sceneText {
             return sceneText != savedSceneText
         }
@@ -1518,6 +1627,7 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
             let work = {
                 MainActor.assumeIsolated {
                     self.savedSceneText = text
+                    if self.sceneConvertedFromClassic { self.savedText = text }
                     self.syncSceneEdited()
                 }
             }

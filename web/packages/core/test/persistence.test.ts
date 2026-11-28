@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { TennParser, parseTenn, readTenn, toTennStr } from "../src/index.ts";
+import { TennParser, parseTenn, readTenn, toTennStr, ElementModelFactory } from "../src/index.ts";
 import type { DiagramItem, Element, LinkItem, TennNode } from "../src/index.ts";
 import { toSwiftToken } from "./swift-units.ts";
 import { dir, fixtureNames, readGolden, readSource } from "./fixtures.ts";
@@ -84,6 +84,11 @@ for (const f of fixtureNames()) {
     assert.equal(toTennStr(again.model), saved);
   });
 }
+
+test("a new document is an empty screen", () => {
+  const model = new ElementModelFactory().elementModel;
+  assert.equal(toTennStr(model), 'element "Unnamed diagram" {\n    kind Screen\n}');
+});
 
 test("readTenn strips a leading BOM", () => {
   const src = 'element "A" { item "x" { pos 1 2 } }\n';

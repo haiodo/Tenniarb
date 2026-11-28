@@ -1168,7 +1168,6 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         inspectorController?.refresh()
         if let element = self.selectedElement, let delegate = self.textViewDelegate {
             DispatchQueue.main.async(execute: {
-                guard self.document?.sceneTree == nil else { return }
                 delegate.setTextValue(element, self.activeItems.first)
             })
         }
@@ -1202,6 +1201,9 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                 textView.isEditable = true
             }
             propertiesPanelController.containerView.isHidden = tree != nil && !sceneCodeVisible
+            if tree == nil, let delegate = textViewDelegate {
+                delegate.setTextValue(delegate.element, delegate.diagramItem, force: true)
+            }
             editorViewController?.showScene(tree)
             reloadSceneItems()
             inspectorController?.refresh()

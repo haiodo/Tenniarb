@@ -32,7 +32,10 @@ class SceneDocumentTestCase: XCTestCase {
         let document = Document()
         opened.append(document)
         addTeardownBlock {
-            document.store?.modified = false  // isDocumentEdited reads the store, not the change count
+            if document.isDocumentEdited, let url = document.fileURL {
+                try document.write(to: url, ofType: "tenn")
+            }
+            document.store?.modified = false
             document.updateChangeCount(.changeCleared)
             document.close()
             // A closed document still naming a file was seen to hold up the next save of the suite for
