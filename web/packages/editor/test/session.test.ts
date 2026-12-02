@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readTenn } from "@tenniarb/core";
+import { readTenn, toStr, toTennAsProps } from "@tenniarb/core";
 import type { DiagramItem, LinkItem } from "@tenniarb/core";
 import { DrawableLine, createExecutionContext } from "@tenniarb/render";
 import type { Point } from "@tenniarb/render";
@@ -586,6 +586,28 @@ test("paste image / attach image: into the selected item, one undo step; readonl
   ro.s.pasteImage("a.png", "QUJD");
   ro.s.attachImage("a.png", "QUJD");
   assert.equal(ro.changes.length, 0);
+});
+
+test("Tab adds top-level sibling items without links or changes to existing styles", () => {
+  const { s, a } = make();
+  const original = s.element;
+  const originalItems = [...original.items];
+  const originalStyles = originalItems.map((i) => toStr(toTennAsProps(i)));
+  s.select([a]);
+  for (const name of ["Untitled 1", "Untitled 2"]) {
+    s.addTopItem();
+    const added = s.selection[0]!;
+    assert.equal(added.name, name);
+    assert.equal(added.parent, original);
+    assert.equal(added.kind, "Item");
+    assert.deepEqual(original.getRelatedItems(added), [added]);
+  }
+  assert.equal(s.root.elements.length, 1);
+  assert.deepEqual(original.items.map((i) => i.name), [...originalItems.map((i) => i.name), "Untitled 1", "Untitled 2"]);
+  assert.deepEqual(originalItems.map((i) => toStr(toTennAsProps(i))), originalStyles);
+  assert.equal(s.selection[0]?.name, "Untitled 2");
+  s.undo();
+  assert.deepEqual(original.items.map((i) => i.name), [...originalItems.map((i) => i.name), "Untitled 1"]);
 });
 
 test("outline copy / paste / cut of elements: .tenn text, one undo step each", () => {

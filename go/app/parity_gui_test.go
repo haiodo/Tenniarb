@@ -253,7 +253,7 @@ func TestParityCanvas(t *testing.T) {
 		t.Fatalf("Cmd+Left: %v -> %v", b0, b1)
 	}
 
-	// x deletes with the links; Tab adds a linked item, Opt+Tab one with the style of the selected
+	// x deletes with the links; Tab adds one top-level item without copying the selected style
 	n0 := par(t, app).ItemCount
 	pick("D")
 	app.Key("x")
@@ -263,13 +263,13 @@ func TestParityCanvas(t *testing.T) {
 	app.Key("Mod+Z")
 	pick("A")
 	app.Key("Alt+Tab")
-	if s := par(t, app); s.ItemCount != n0+2 || !strings.Contains(s.Props, "color green") || len(s.Selection) != 1 || s.Selection[0] == "A" {
+	if s := par(t, app); s.ItemCount != n0+1 || strings.Contains(s.Props, "color green") || len(s.Selection) != 1 || s.Selection[0] == "A" {
 		t.Fatalf("Opt+Tab: %d items, selection %q props %q", s.ItemCount, s.Selection, s.Props)
 	}
 	app.Key("Mod+Z")
 	pick("A")
 	app.Key("Tab")
-	if s := par(t, app); s.ItemCount != n0+2 || strings.Contains(s.Props, "color green") {
+	if s := par(t, app); s.ItemCount != n0+1 || strings.Contains(s.Props, "color green") {
 		t.Fatalf("Tab: %d items, props %q", s.ItemCount, s.Props)
 	}
 	app.Key("Mod+Z")
@@ -498,7 +498,7 @@ func TestParityDocument(t *testing.T) {
 
 	// Element menu: New Element, Move Up/Down, Duplicate Element, Delete Element, each one undo step
 	rows = len(par(t, app).Outline)
-	menu(app, "New Element")
+	app.Find(qa.Selector{Class: "MenuItem", Text: "New Element"}.In(qa.Selector{Class: "MenuItem", Text: "Element"})).Click()
 	if s = par(t, app); len(s.Outline) != rows+1 {
 		t.Fatalf("New Element: %q", s.Outline)
 	}
@@ -506,7 +506,7 @@ func TestParityDocument(t *testing.T) {
 	if s = par(t, app); len(s.Outline) != rows+2 {
 		t.Fatalf("Duplicate Element: %q", s.Outline)
 	}
-	menu(app, "Delete Element")
+	app.Find(qa.Selector{Class: "MenuItem", Text: "Delete Element"}.In(qa.Selector{Class: "MenuItem", Text: "Element"})).Click()
 	if s = par(t, app); len(s.Outline) != rows+1 {
 		t.Fatalf("Delete Element: %q", s.Outline)
 	}

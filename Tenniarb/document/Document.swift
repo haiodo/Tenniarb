@@ -20,7 +20,7 @@ import Cocoa
 import Tenn
 
 class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked Sendable {
-    static let newDocumentText = "element \"Unnamed diagram\" {\n    kind Screen\n}\n"
+    static let newDocumentText = "element \"Unnamed diagram\" {\n}\n"
 
     @MainActor var store: ElementModelStore?
 
@@ -200,10 +200,9 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     override init() {
         super.init()
 
-        let url = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true).appendingPathComponent("Untitled.tenn")
-        readScene(url, text: Self.newDocumentText, kind: .scene)
-        self.fileURL = nil
-        store?.model.modelName = "Unnamed"
+        let elementModel = ElementModelFactory().elementModel
+        elementModel.modelName = "Unnamed"
+        updateStore(elementModel)
     }
 
     fileprivate func updateStore(_ elementModel: ElementModel) {

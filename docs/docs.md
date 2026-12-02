@@ -68,11 +68,11 @@ Adding new items to diagram layer:
 
 <table>
 <tr>
-<td>Pressing 'Tab' key on keyboard will add new item and link it with selected item. </td>
+<td>In Go and Web, pressing 'Tab' on a classic canvas or in the outline adds a new top-level item without a link. In Swift, it adds a new item and an outgoing link from the previously selected item, then selects the new item; without a selection, it adds a free item.</td>
 <td><img src="./Images/add_new_item.png"/></td>
 </tr>
 <tr>
-<td>Pressing 'Option + Tab' key on keyboard will add new item, link it with selected item and copy styles from selected item.
+<td>In Swift, pressing 'Option + Tab' adds a new item, links it with the selected item and copies styles from the selected item.
 </td>
 <td><img src="./Images/add_item_copy_style.png"></td>
 </tr>

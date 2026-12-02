@@ -132,20 +132,103 @@ class DocumentTests: XCTestCase {
         XCTAssertFalse(document.isDocumentEdited)
     }
 
-    func testANewDocumentIsAnEmptySceneAndOpensItsFirstElement() throws {
+    func testANewDocumentIsClassicAndTabAddsLinkedItems() throws {
         let document = Document()
-        XCTAssertEqual(document.sceneText, Document.newDocumentText)
-        XCTAssertEqual(document.documentKind, .scene)
-        XCTAssertEqual(document.sceneNode(at: [0])?.name, "Unnamed diagram")
-        XCTAssertEqual(ownProp(try XCTUnwrap(document.sceneNode(at: [0])), "kind")?.text(0), "Screen")
+        XCTAssertEqual(document.store?.model.toTennStr(), "element \"Unnamed diagram\" {\n}")
+        XCTAssertEqual(document.documentKind, .diagram)
+        XCTAssertTrue(document.isClassicDiagram)
+        XCTAssertNil(document.sceneTree)
+        XCTAssertNil(document.sceneText)
         XCTAssertNil(document.fileURL)
 
         document.makeWindowControllers()
         let controller = try XCTUnwrap(document.vc)
         _ = controller.view
-        let canvas = try XCTUnwrap(controller.editorViewController?.sceneCanvas?.canvas)
-        XCTAssertTrue(canvas.screenNode === document.sceneNode(at: [0]))
-        XCTAssertEqual(canvas.screen?.classic, false)
+        let outline = try XCTUnwrap(controller.worldTree as? OutlineNSOutlineView)
+        let diagram = try XCTUnwrap(document.store?.model.elements.first)
+        controller.onElementSelected(diagram)
+        let tab = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                context: nil, characters: "\t", charactersIgnoringModifiers: "\t",
+                isARepeat: false, keyCode: 48))
+
+        document.undoManager?.groupsByEvent = false
+        document.undoManager?.beginUndoGrouping()
+        XCTAssertTrue(controller.outlineViewDelegate?.keyDown(for: tab, outline) == true)
+        document.undoManager?.endUndoGrouping()
+        document.undoManager?.beginUndoGrouping()
+        controller.scene.keyDown(with: tab)
+        document.undoManager?.endUndoGrouping()
+
+        XCTAssertEqual(document.store?.model.elements.map(\.name), ["Unnamed diagram"])
+        XCTAssertEqual(diagram.items.filter { $0.kind == .Item }.map(\.name), ["Untitled 1", "Untitled 2"])
+        XCTAssertEqual(controller.scene.activeItems.map(\.name), ["Untitled 2"])
+        let first = try XCTUnwrap(diagram.items.first { $0.name == "Untitled 1" })
+        let second = try XCTUnwrap(diagram.items.first { $0.name == "Untitled 2" })
+        for item in [first, second] {
+            XCTAssertEqual(item.kind, .Item)
+            XCTAssertTrue(item.parent === diagram)
+        }
+        let links = diagram.items.compactMap { $0 as? LinkItem }
+        XCTAssertEqual(links.count, 1)
+        XCTAssertTrue(links[0].source === first)
+        XCTAssertTrue(links[0].target === second)
+
+        document.undoManager?.undo()
+        XCTAssertEqual(diagram.items.filter { $0.kind == .Item }.map(\.name), ["Untitled 1"])
+        XCTAssertEqual(diagram.items.compactMap { $0 as? LinkItem }.count, 0)
+    }
+
+    func testClassicCanvasTabAddsLinkedItems() throws {
+        let (controller, _, diagram) = makeController()
+        let originalItems = diagram.items.filter { $0.kind == .Item }
+        let originalNames = diagram.items.filter { $0.kind == .Item }.map(\.name)
+        let originalStyles = originalItems.map { $0.toTennAsProps().toStr() }
+        let originalLinkCount = diagram.items.compactMap { $0 as? LinkItem }.count
+        let selected = try XCTUnwrap(originalItems.first)
+        controller.scene.setActiveItem(selected)
+        let optionTab = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .option, timestamp: 0, windowNumber: 0,
+                context: nil, characters: "\t", charactersIgnoringModifiers: "\t",
+                isARepeat: false, keyCode: 48))
+        let tab = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                context: nil, characters: "\t", charactersIgnoringModifiers: "\t",
+                isARepeat: false, keyCode: 48))
+
+        controller.undoManager?.groupsByEvent = false
+        controller.undoManager?.beginUndoGrouping()
+        controller.scene.keyDown(with: optionTab)
+        controller.undoManager?.endUndoGrouping()
+        controller.undoManager?.beginUndoGrouping()
+        controller.scene.keyDown(with: tab)
+        controller.undoManager?.endUndoGrouping()
+
+        XCTAssertEqual(diagram.items.filter { $0.kind == .Item }.map(\.name), originalNames + ["Untitled 1", "Untitled 2"])
+        XCTAssertEqual(originalItems.map { $0.toTennAsProps().toStr() }, originalStyles)
+        let first = try XCTUnwrap(diagram.items.first { $0.name == "Untitled 1" })
+        let second = try XCTUnwrap(diagram.items.first { $0.name == "Untitled 2" })
+        for added in [first, second] {
+            XCTAssertEqual(added.kind, .Item)
+            XCTAssertTrue(added.parent === diagram)
+        }
+        XCTAssertEqual(first.properties.node.getNamedElement("color")?.getIdent(1), "red")
+        let links = diagram.items.compactMap { $0 as? LinkItem }
+        XCTAssertEqual(links.count, originalLinkCount + 2)
+        let newLinks = Array(links.suffix(2))
+        XCTAssertTrue(newLinks[0].source === selected)
+        XCTAssertTrue(newLinks[0].target === first)
+        XCTAssertTrue(newLinks[1].source === first)
+        XCTAssertTrue(newLinks[1].target === second)
+        XCTAssertEqual(controller.scene.activeItems.map(\.name), ["Untitled 2"])
+
+        controller.undoManager?.undo()
+        XCTAssertEqual(diagram.items.filter { $0.kind == .Item }.map(\.name), originalNames + ["Untitled 1"])
+        XCTAssertEqual(diagram.items.compactMap { $0 as? LinkItem }.count, originalLinkCount + 1)
+        XCTAssertEqual(originalItems.map { $0.toTennAsProps().toStr() }, originalStyles)
     }
 
     func testFreshlyReadDocumentIsNotEdited() throws {

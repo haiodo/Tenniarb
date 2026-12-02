@@ -157,7 +157,6 @@ export function mountOutline(host: HTMLElement, session: EditorSession, opts: { 
       else session.undo();
     } else if (ev.key === "Enter") rename(session.element.id);
     else if (ev.key === "Tab") {
-      // Swift: a new item in the diagram, keyboard focus goes to the canvas
       if (ro) return;
       session.addTopItem();
       opts.onFocusCanvas?.();

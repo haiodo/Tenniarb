@@ -387,7 +387,7 @@ await p.waitForTimeout(200);
 check((await ol()).total === oc0.total && (await parentOf("Simple")) === "Init screens", "undo twice restores the original tree");
 
 {
-// outline keyboard: arrows walk the visible rows, left / right fold, Tab adds an item and focuses the canvas
+// outline keyboard: arrows walk the visible rows, left / right fold, Tab adds a top-level item and focuses the canvas
 const tree = () => p.locator("#outline .outline-tree");
 const nameOf = () => p.evaluate(() => (window as any).editor.session.element.name as string);
 await tree().focus();
@@ -406,10 +406,15 @@ await p.keyboard.press("ArrowRight");
 check((await nameOf()) !== k0 && (await p.locator("#outline .outline-tree .row:visible").count()) > 0, `ArrowRight expands, then goes to the first child ("${await nameOf()}")`);
 await p.keyboard.press("ArrowLeft");
 check((await nameOf()) === k0, "ArrowLeft on a leaf goes to the parent");
-const items0 = await p.evaluate(() => (window as any).editor.session.element.items.length as number);
+const beforeTab = await p.evaluate(() => { const s = (window as any).editor.session; return { roots: s.root.elements.length as number, items: s.element.items.length as number, links: s.element.items.filter((i: any) => i.kind === "Link").length as number }; });
 await p.keyboard.press("Tab");
-const tab = await p.evaluate(() => ({ items: (window as any).editor.session.element.items.length as number, focus: document.activeElement === document.querySelector("#editor > div"), sel: (window as any).editor.session.selection.length as number }));
-check(tab.items === items0 + 1 && tab.focus && tab.sel === 1, "Tab adds an item to the diagram, selects it and focuses the canvas");
+const tab = await p.evaluate(() => { const s = (window as any).editor.session; return { roots: s.root.elements.length as number, items: s.element.items.length as number, links: s.element.items.filter((i: any) => i.kind === "Link").length as number, name: s.selection[0]?.name as string, kind: s.selection[0]?.kind as string, selected: s.selection.length === 1 && s.selection[0] === s.element.items.at(-1), focus: document.activeElement === document.querySelector("#editor > div") }; });
+check(tab.roots === beforeTab.roots && tab.items === beforeTab.items + 1 && tab.links === beforeTab.links && /^Untitled \d+$/.test(tab.name) && tab.kind === "Item" && tab.selected && tab.focus, `Tab in the outline adds and selects an unlinked top-level item, then focuses its canvas: ${JSON.stringify(tab)}`);
+await p.keyboard.press("Tab");
+const tab2 = await p.evaluate(() => { const s = (window as any).editor.session; return { roots: s.root.elements.length as number, items: s.element.items.length as number, links: s.element.items.filter((i: any) => i.kind === "Link").length as number, name: s.selection[0]?.name as string, kind: s.selection[0]?.kind as string, selected: s.selection.length === 1 && s.selection[0] === s.element.items.at(-1), focus: document.activeElement === document.querySelector("#editor > div") }; });
+const nextName = tab.name.replace(/\d+$/, (n) => String(Number(n) + 1));
+check(tab2.roots === beforeTab.roots && tab2.items === beforeTab.items + 2 && tab2.links === beforeTab.links && tab2.name === nextName && tab2.kind === "Item" && tab2.selected && tab2.focus, `Tab on the canvas adds the next top-level sibling item: ${JSON.stringify({ before: beforeTab, first: tab, second: tab2 })}`);
+await p.keyboard.press("ControlOrMeta+z");
 await p.keyboard.press("ControlOrMeta+z");
 await p.screenshot({ path: `${out}/20-outline-keys.png` });
 await rowOf("Basic steps").click();
@@ -734,12 +739,12 @@ await p.keyboard.press("ControlOrMeta+z");
   await selectFirst();
   const c0 = await changes();
   await p.keyboard.press("Tab");
-  check((await n()) === n0 + 2 && (await changes()) === c0 + 1, "Tab adds a linked item in one step");
+  check((await n()) === n0 + 1 && (await changes()) === c0 + 1, "Tab adds one unlinked item in one step");
   await p.keyboard.press("ControlOrMeta+z");
   await selectFirst();
   await sess<void>('s.setQuickStyle("color", "red")');
   await p.keyboard.press("Alt+Tab");
-  check((await sess<string>("s.propsText(s.selection[0])")).includes("color red"), "Option+Tab copies the style properties into the new item");
+  check(!(await sess<string>("s.propsText(s.selection[0])")).includes("color red"), "Option+Tab does not copy the selected item style");
   await p.keyboard.press("ControlOrMeta+z");
   await p.keyboard.press("ControlOrMeta+z");
   await selectFirst();

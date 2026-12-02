@@ -12,7 +12,9 @@
 
 ### CLS-02 Добавление item и связи
 
-- Go: `Edit > Add > New Item`, `New Linked Item`, `Linked Styled Item`, а также Tab и Option+Tab на холсте. Без выбранного item добавляется свободный item. При выборе item связанный вариант создаёт исходящую связь, styled-вариант копирует свойства.
+- Go: `Edit > Add > New Item`, `New Linked Item`, `Linked Styled Item`. При выборе item связанный вариант создаёт исходящую связь, styled-вариант копирует свойства.
+- Go и Web: Tab на classic canvas и в Outline добавляет top-level `Untitled N` без parent item и Link, выбирает его и создаёт отдельный undo. Повторный Tab добавляет sibling, существующие стили не меняются.
+- Swift: Tab на classic canvas и в Outline при выбранном item добавляет новый item ребёнком diagram и исходящую Link от прежнего выбранного, затем выбирает новый item; повторный Tab продолжает цепочку. Option+Tab копирует свойства прежнего выбранного item. При пустом выборе добавляется свободный item без Link. Каждый Tab - один undo для item и Link, существующие стили не меняются.
 - Перетаскивание с Ctrl на macOS или Ctrl+Alt при PC-раскладке от выбранного item к другому item создаёт связь при отпускании. Связь на себя не создаётся. Источник документа владеет новыми item и связью, операция доступна для undo.
 - На macOS Ctrl с левой кнопкой начинает рисование связи без открытия контекстного меню. Правая кнопка и вызов меню с клавиатуры сохраняют контекстное меню. Проверка требует нативного события мыши.
 - Источники: Go [items.go](../../go/editor/items.go), [input.go](../../go/editor/input.go). Swift `addTopItem`, `addNewItem` в [SceneDrawView.swift](../../Tenniarb/SceneDrawView.swift). Web [session.ts](../../web/packages/editor/src/session.ts). Проверки: [scenario_test.go](../../go/editor/scenario_test.go), [SceneDrawViewCommandTests.swift](../../TenniarbTests/SceneDrawViewCommandTests.swift), [session.test.ts](../../web/packages/editor/test/session.test.ts).

@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// NewDocumentText is a fresh document: one empty screen, so a new window opens as a scene.
-const NewDocumentText = "element \"Unnamed diagram\" {\n    kind Screen\n}\n"
+// NewDocumentText is a fresh document: one empty classic diagram.
+const NewDocumentText = "element \"Unnamed diagram\" {\n}\n"
 
 // RecentLimit is the length of Open Recent.
 const RecentLimit = 10

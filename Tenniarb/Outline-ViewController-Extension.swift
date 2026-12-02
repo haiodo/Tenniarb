@@ -181,7 +181,7 @@ class OutlineViewControllerDelegate: NSObject, NSOutlineViewDataSource, NSOutlin
     func keyDown(for event: NSEvent, _ outline: OutlineNSOutlineView) -> Bool {
         if event.characters == "\t", controller.refuseSceneTextEdit() { return true }
         if event.characters == "\t" {
-            self.controller.scene?.addTopItem()
+            self.controller.scene?.addNewItem(copyProps: event.modifierFlags.contains(.option))
             self.controller.scene.window?.makeFirstResponder(self.controller.scene)
             return true
         }

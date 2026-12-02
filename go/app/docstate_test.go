@@ -110,8 +110,8 @@ func TestUntitledStash(t *testing.T) {
 	if ParseText(NewDocumentText).Model == nil {
 		t.Fatal("NewDocumentText does not parse")
 	}
-	if k := model.KindOfModel(ParseText(NewDocumentText).Model); k != model.DocScene {
-		t.Fatalf("NewDocumentText is %s, want scene", k)
+	if k := model.KindOfModel(ParseText(NewDocumentText).Model); k != model.DocDiagram {
+		t.Fatalf("NewDocumentText is %s, want diagram", k)
 	}
 }
 

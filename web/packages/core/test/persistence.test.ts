@@ -85,9 +85,9 @@ for (const f of fixtureNames()) {
   });
 }
 
-test("a new document is an empty screen", () => {
+test("a new document is an empty classic diagram", () => {
   const model = new ElementModelFactory().elementModel;
-  assert.equal(toTennStr(model), 'element "Unnamed diagram" {\n    kind Screen\n}');
+  assert.equal(toTennStr(model), 'element "Unnamed diagram" {\n}');
 });
 
 test("readTenn strips a leading BOM", () => {

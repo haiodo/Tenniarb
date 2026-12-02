@@ -423,7 +423,6 @@ public class ElementModelFactory {
         self.elementModel = ElementModel()
 
         let pl = Element(name: "Unnamed diagram", createSelf: false)
-        pl.properties.append(TennNode.newCommand("kind", TennNode.newIdent("Screen")))
         self.elementModel.add(pl)
     }
 }

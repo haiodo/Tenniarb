@@ -1434,7 +1434,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             return
         }
         if event.characters == "\t" {
-            addNewItem(copyProps: event.modifierFlags.contains(NSEvent.ModifierFlags.option))
+            addNewItem(copyProps: event.modifierFlags.contains(.option))
             return
         }
         if event.characters == "x" {

@@ -5,11 +5,13 @@ package app_test
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/haiodo/gowt/qa"
 	"github.com/haiodo/gowt/qa/qatest"
+	"github.com/haiodo/tenniarb/go/model"
 )
 
 // TestAddFrame is Edit > Add > Frame in an empty screen: a frame with a size lands on the canvas,
@@ -80,9 +82,8 @@ func TestItemsAddClassic(t *testing.T) {
 	}
 }
 
-// TestItemsAddUntitled: the "+" of the Items pane on a fresh window, the way a reader meets it: File > New
-// is a scene, and Frame lands as one row with a place of its own.
-func TestItemsAddUntitled(t *testing.T) {
+// TestTabAddsTopLevelItems: the first Tab comes from the outline, the second from the classic canvas.
+func TestTabAddsTopLevelItems(t *testing.T) {
 	if os.Getenv("GOWT_GUI_TEST") == "" {
 		t.Skip("set GOWT_GUI_TEST=1 to open windows")
 	}
@@ -92,19 +93,36 @@ func TestItemsAddUntitled(t *testing.T) {
 	a.Settle()
 	a.State("command", "name", "close-others")
 	a.Settle()
-	if st := h.state(); !st.SceneMode || st.Kind != "scene" {
-		t.Fatalf("File > New is not a scene: %+v", st)
+	if st := h.state(); st.SceneMode || st.Kind != "diagram" {
+		t.Fatalf("File > New is not a classic diagram: %+v", st)
 	}
 	a.Find(qa.Text("Unnamed diagram").In(qa.ID("outline"))).Click()
 	a.Settle()
-	a.Find(qa.ID("items-add")).Click()
+	a.Key("Tab")
 	a.Settle()
-	addEntry(t, a, "Frame")
-	if got := len(h.state().Items); got != 1 {
-		t.Fatalf("after Add > Frame the list has %d rows: %v", got, h.state().Items)
+	a.Key("Tab")
+	a.Settle()
+	m := model.ReadTenn(h.text())
+	if m == nil || len(m.Elements) != 1 {
+		t.Fatalf("Tab changed the document elements:\n%s", h.text())
 	}
-	if got := h.text(); !strings.Contains(got, "item Frame") || !strings.Contains(got, "pos ") {
-		t.Fatalf("the frame has no line and place:\n%s", got)
+	diagram := m.Elements[0]
+	if diagram.Name != "Unnamed diagram" || model.SceneElement(diagram) || len(diagram.Items) != 2 {
+		t.Fatalf("Tab did not add two items to the classic diagram:\n%s", h.text())
+	}
+	for i, item := range diagram.Items {
+		want := "Untitled " + strconv.Itoa(i+1)
+		if item.Name != want || item.Kind != model.ItemKindItem || item.IsLink() || item.Parent != diagram {
+			t.Fatalf("item %d is not a top-level sibling: %+v", i, item)
+		}
+	}
+	if st := h.state(); st.SceneMode || st.ItemSelected != "Untitled 2" || !st.CanUndo {
+		t.Fatalf("the second item is not selected: %+v", st)
+	}
+	a.Key("Mod+Z")
+	a.Settle()
+	if m = model.ReadTenn(h.text()); m == nil || len(m.Elements) != 1 || len(m.Elements[0].Items) != 1 {
+		t.Fatalf("undo did not remove only the second item:\n%s", h.text())
 	}
 }
 
