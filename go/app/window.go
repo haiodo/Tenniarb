@@ -43,6 +43,8 @@ type Viewer struct {
 	note         string        // the note in the banner, cleared by the next action
 	view         *view.View
 	scene        *gfx.Scene
+	canvasCard   *g.SectionView
+	canvasBody   *g.Panel
 
 	*docCore
 	// conflict: the file changed on disk while the document had unsaved edits and the edits were kept.
@@ -72,12 +74,12 @@ type Viewer struct {
 	outlineAuto bool // code cleared the outline selection: the toolkit may select the first row itself
 	zoomSeen    float64
 	zoomText    *rx.State[string] // the toolbar zoom item, like Swift zoomLabel
+	titleText   *rx.State[string] // the document title in the canvas card
 	exporting   exportProgress    // the pages export running in the background, a toolbar item until done
 	ind         indicators
 	agent       agentUI
 	marks       markUI
 	cm          commentUI
-	glassPanes  []*g.Panel // the sidebar, code and inspector panes that carry the canvas glass tint
 
 	animFrom   time.Time     // the clock of the animations of the shown scene
 	animScreen *scene.Screen // the screen whose animations play
@@ -110,6 +112,13 @@ type Viewer struct {
 	rightClick         geometry.Point // where the canvas menu was asked for
 	recentMenu         *g.Menu
 	autoQuick          bool // show the quick style panel after a click on an item
+	sidebarVariant     int
+	sidebarMetric      int
+	sidebarRecheck     bool
+	sidebarMore        *g.Menu
+	titleDrag          *g.Panel
+	titleSpacer        *g.Panel
+	titleInset         int
 
 	id         string // names the stash of an untitled document
 	autosave   *Debounce
@@ -128,7 +137,7 @@ type viewerInit struct {
 
 // newViewer opens a window for a file or an untitled document.
 func (sh *Shell) newViewer(in viewerInit) *Viewer {
-	v := &Viewer{app: sh.app, sh: sh, scene: gfx.NewScene(), zoomText: rx.New("100%"), nextID: 1, docCore: &docCore{state: NewState(&Document{}), others: sh.othersText, peer: sh.peerDoc}, id: in.id}
+	v := &Viewer{app: sh.app, sh: sh, scene: gfx.NewScene(), zoomText: rx.New("100%"), titleText: rx.New(""), nextID: 1, docCore: &docCore{state: NewState(&Document{}), others: sh.othersText, peer: sh.peerDoc}, id: in.id}
 	v.autosave = &Debounce{Delay: AutosaveDelay, After: sh.app.After, Fn: v.autosaveNow}
 	v.frameSave = &Debounce{Delay: FrameDelay, After: sh.app.After, Fn: v.saveFrame}
 	prev := sh.active
@@ -177,6 +186,7 @@ func (v *Viewer) trackWindow() {
 	s := v.win.Unwrap()
 	s.AddShellListener(swt.ShellListenerShellActivatedAdapter(func(*swt.ShellEvent) { v.sh.active = v }))
 	frame := func(*swt.ControlEvent) {
+		v.updateSidebarToolbar()
 		if v.state.Doc.Path != "" {
 			v.frameSave.Touch()
 		}
@@ -214,40 +224,9 @@ func (v *Viewer) applyBackground() {
 		c = dark
 	}
 	v.view.Canvas().Unwrap().SetBackgroundWithColor(swt.NewColorRedGreenBlue(int32(c.R), int32(c.G), int32(c.B)))
-	v.applyGlassTint()
-}
-
-// applyGlassTint mutes the glass of the panes with the canvas colour: the scene under them shows
-// through less. It runs again when the theme or the canvas colour changes.
-func (v *Viewer) applyGlassTint() {
-	if len(v.glassPanes) == 0 {
-		return
-	}
-	if !v.sh.prefs.PanesGlass {
-		for _, p := range v.glassPanes {
-			look.SetGlassTint(p, g.RGBA{})
-		}
-		return
-	}
-	light, dark := canvasColors(v.sh.prefs)
-	c := light
-	if v.app.Dark() {
-		c = dark
-	}
-	tint := g.RGBA{R: c.R, G: c.G, B: c.B, A: 205}
-	for _, p := range v.glassPanes {
-		look.SetGlassTint(p, tint)
-	}
-}
-
-// applyPanesGlass switches the scene-under-glass layout: the panes float over the scene in tinted
-// glass, or sit beside it in the plain layout.
-func (v *Viewer) applyPanesGlass() {
-	on := v.sh.prefs.PanesGlass
-	look.SetPanesOverlay(v.win, on)
-	look.SetInspectorFullHeight(v.win, on)
-	look.SetBottomPanelFloating(v.win, !on)
-	v.applyGlassTint()
+	bg := g.Adaptive{Light: light, Dark: dark}
+	v.canvasCard.SetBackground(bg)
+	v.canvasBody.SetBackground(bg)
 }
 
 func (v *Viewer) themeChanged() {
@@ -255,6 +234,7 @@ func (v *Viewer) themeChanged() {
 		v.session.SetDarkMode(v.app.Dark())
 	}
 	v.applyBackground()
+	v.updateSidebarToolbar()
 	v.refreshOutline()
 	v.sizeOutlineColumn() // a denser theme moves the rows and the scrollbar
 	v.itemsUI.sig = ""    // the grey rows take the colour of the new theme
@@ -263,24 +243,30 @@ func (v *Viewer) themeChanged() {
 	v.syncIndicators()
 }
 
-// prefsChanged applies new settings: the canvas colour, the glass panes and the quick panel at once,
-// the outline expansion the next time the outline is built.
+// prefsChanged applies the canvas colour and quick panel at once; the outline expansion applies the
+// next time the outline is built.
 func (v *Viewer) prefsChanged() {
 	v.autoQuick = v.sh.prefs.QuickPanel
 	v.applyBackground()
-	v.applyPanesGlass()
 }
+
+var (
+	bgApp       = g.Adaptive{Light: g.RGB{R: 244, G: 245, B: 247}, Dark: g.RGB{R: 17, G: 20, B: 22}}
+	bgShell     = g.Adaptive{Light: g.RGB{R: 248, G: 249, B: 250}, Dark: g.RGB{R: 30, G: 32, B: 41}}
+	cardBorder  = g.Adaptive{Light: g.RGB{R: 205, G: 208, B: 212}, Dark: g.RGB{R: 61, G: 63, B: 73}}
+	workspaceFG = g.Adaptive{Light: g.RGB{R: 32, G: 35, B: 38}, Dark: g.RGB{R: 202, G: 211, B: 211}}
+)
 
 func (v *Viewer) build() {
 	light, dark := canvasColors(v.sh.prefs)
+	canvasBG := g.Adaptive{Light: light, Dark: dark}
 	v.autoQuick = v.sh.prefs.QuickPanel
 	v.win = v.app.Window("Tenniarb", g.Padding(0), g.Gap(0))
-	if runtime.GOOS == "windows" {
-		look.SetBackdrop(v.win, look.BackdropGlass)
-	}
+	look.SetTitleVisible(v.win, false)
+	v.win.SetBackground(bgApp)
 	var sidebar, content, codePane *g.Panel
 	v.win.Add(
-		g.VBox(g.Ref(&sidebar), g.Padding(0), g.Gap(0),
+		g.VBox(g.Ref(&sidebar), g.ID("sidebar"), g.Background(bgApp), g.Foreground(workspaceFG), g.Padding(0), g.Gap(0),
 			g.Split(g.Vertical(), g.Divider(), g.Grow(), g.Init(func(s *g.SplitView) { s.SetWeights(40, 60) }),
 				g.Tree(g.NoBorder(), g.Grow(), g.ID("outline"), g.Init(func(t *g.TreeView) {
 					v.tree = t
@@ -293,32 +279,64 @@ func (v *Viewer) build() {
 					v.outlineKeys(t)
 				})),
 				v.itemsPane())),
-		g.VBox(g.Ref(&content), g.Padding(0), g.Gap(0),
-			g.HBox(g.GrowX(), g.Padding(0), g.Gap(g.Scaled(6)),
-				g.Text(g.ID("banner"), g.Multiline(), g.ReadOnly(), g.NoBorder(), g.GrowX(),
-					g.Size(0, g.Scaled(36)), g.Ref(&v.banner)),
-				g.Button("Fix", g.Small(), g.Ref(&v.bannerFix), g.ID("banner-fix"), g.Init(func(b *g.ButtonView) {
-					b.SetTooltip("Quote the titles this diagnostic names, as one undo step")
-					b.OnClick(func() { v.fixDiagnostics() })
-				})),
-				g.Button("Copy", g.Small(), g.Ref(&v.bannerCopy), g.Init(func(b *g.ButtonView) {
-					b.OnClick(func() { v.setClipboard(v.banner.Text()) })
-				}))),
-			// Direct: one pass of the visible scene per frame at exactly zoom*dpr, so a shadow keeps
-			// its size at every zoom and a camera move shows its frame at once.
-			view.NewWithOptions(v.scene, view.Options{Direct: true}, v.initView, g.Grow(), g.ID("canvas"),
-				g.Background(g.Adaptive{Light: light, Dark: dark}))),
+		g.VBox(g.Ref(&content), g.Background(bgApp), g.Foreground(workspaceFG), g.Padding(0), g.Gap(0),
+			g.VBox(g.Size(0, 4)),
+			g.HBox(g.Grow(), g.Padding(0), g.Gap(0),
+				g.VBox(g.Size(8, 0)),
+				paneCard("canvas-card", canvasBG, 3,
+					g.VBox(g.Grow(), g.Ref(&v.canvasBody), g.Background(canvasBG), g.Padding(0), g.Gap(0),
+						g.HBox(g.ID("canvas-drag"), g.Ref(&v.titleDrag), g.GrowX(), g.Size(0, g.Scaled(34)), g.Padding(g.Scaled(6)),
+							g.VBox(g.Size(0, 0), g.Ref(&v.titleSpacer)),
+							g.Label("", g.ID("document-title"), g.GrowX(), g.Typeface(g.Type.BodyStrong), g.BindText(v.titleText))),
+						g.HBox(g.GrowX(), g.Padding(0), g.Gap(g.Scaled(6)),
+							g.Text(g.ID("banner"), g.Multiline(), g.ReadOnly(), g.NoBorder(), g.GrowX(),
+								g.Size(0, g.Scaled(36)), g.Ref(&v.banner)),
+							g.Button("Fix", g.Small(), g.Ref(&v.bannerFix), g.ID("banner-fix"), g.Init(func(b *g.ButtonView) {
+								b.SetTooltip("Quote the titles this diagnostic names, as one undo step")
+								b.OnClick(func() { v.fixDiagnostics() })
+							})),
+							g.Button("Copy", g.Small(), g.Ref(&v.bannerCopy), g.Init(func(b *g.ButtonView) {
+								b.OnClick(func() { v.setClipboard(v.banner.Text()) })
+							}))),
+						// Direct: one pass of the visible scene per frame at exactly zoom*dpr, so a shadow keeps
+						// its size at every zoom and a camera move shows its frame at once.
+						view.NewWithOptions(v.scene, view.Options{Direct: true}, v.initView, g.Grow(), g.ID("canvas"),
+							g.Background(canvasBG))),
+					g.Ref(&v.canvasCard)),
+				g.VBox(g.Size(8, 0))),
+			g.VBox(g.Size(0, 8))),
 		v.codePane(&codePane),
 		v.inspectorPane())
-	look.SetSidebar(v.win, sidebar, content, g.Spacing.SidebarWidth)
-	look.SetSidebarFullHeight(v.win, true) // the outline scrolls under the toolbar, as Finder's sidebar does
+	look.DragsWindow(content)
+	look.DragsWindow(v.insp.panel)
+	look.SetSidebar(v.win, sidebar, content, g.Scaled(264))
+	look.SetGlass(sidebar, false)
+	sidebar.SetBackground(bgApp)
+	look.SetSidebarFullHeight(v.win, true) // the outline scrolls under the toolbar
+	look.SetSidebarMinWidth(v.win, sidebarMinWidth(36))
+	look.OnSidebarResize(v.win, func(visible bool, _ int) {
+		v.updateDocumentTitle(visible)
+		v.updateSidebarToolbar()
+	})
+	look.OnSidebarChange(v.win, func(visible bool, _ int) {
+		v.updateDocumentTitle(visible)
+		v.updateSidebarToolbar()
+	})
+	look.SetContentFullHeight(v.win, true)
 	look.SetBottomPanel(v.win, content, codePane, g.Scaled(200))
+	look.SetGlass(codePane, false)
+	codePane.SetBackground(bgApp)
 	look.SetInspector(v.win, content, v.insp.panel, inspectorWidth())
-	look.SetInspectorFixed(v.win, true)
-	// macOS 26: the scene runs the whole width under the glass of the side panes. The side panes run
-	// to the window edges, and the bottom panel fills the column between them from the bottom edge.
-	v.glassPanes = []*g.Panel{sidebar, codePane, v.insp.panel}
-	v.applyPanesGlass()
+	look.SetInspectorContentFullHeight(v.win, true)
+	look.SetInspectorEdgeLineVisible(v.win, false)
+	look.OnInspectorChange(v.win, func(_ bool, width int) {
+		if width < inspectorMinWidth() {
+			look.SetInspectorWidth(v.win, inspectorMinWidth())
+		}
+		v.updateSidebarToolbar()
+	})
+	look.SetGlass(v.insp.panel, false)
+	v.insp.panel.SetBackground(bgApp)
 	v.toolbar()
 	v.win.SetSize(1180, 760)
 	v.win.SetMinSize(820, 440)
@@ -331,12 +349,41 @@ func (v *Viewer) build() {
 	v.updateTitle()
 }
 
+func (v *Viewer) updateDocumentTitle(visible bool) {
+	inset := 0
+	if !visible && runtime.GOOS == "darwin" {
+		naturalLeading := 8 + 3 + 12 + g.Scaled(6)
+		inset = max(0, 92+v.measuredSidebarItemWidth()-naturalLeading)
+	}
+	v.setDocumentTitleInset(inset)
+}
+
+func (v *Viewer) setDocumentTitleInset(inset int) {
+	if inset == v.titleInset || v.titleDrag == nil || v.titleDrag.Unwrap().IsDisposed() {
+		return
+	}
+	v.titleInset = inset
+	data := v.titleSpacer.Unwrap().GetLayoutData().(*swt.GridData)
+	data.WidthHint = int32(inset)
+	v.titleDrag.Relayout()
+}
+
+// paneCard follows Rex: one VBox row keeps Section from adding separators between the child's rows.
+func paneCard(id string, bg g.Adaptive, leading int, child g.Option, opts ...g.Option) g.Option {
+	section := []g.Option{g.Grow(), g.Background(bg), g.CardBorder(cardBorder), g.ID(id)}
+	section = append(section, opts...)
+	section = append(section, g.VBox(g.Grow(), g.Background(bg), g.Padding(0), g.Gap(0), child))
+	return g.HBox(g.Grow(), g.Padding(0), g.Gap(0),
+		g.VBox(g.Size(leading, 0)),
+		g.Section(section...))
+}
+
 // initView sets up navigation (scroll pans, pinch and Cmd+scroll zoom are the view's own) and routes
 // pointer and keys to the editor.
 func (v *Viewer) initView(vw *view.View) {
 	v.view = vw
 	vw.SetZoomLimits(MinZoom, MaxZoom)
-	// Tab adds an item (Swift keyDown); a traversal would take the focus away first.
+	// Tab adds a top-level item; a traversal would take the focus away first.
 	vw.Canvas().Unwrap().AddListener(swt.Traverse, listenerFunc(func(e *swt.Event) {
 		if e.Detail == swt.TRAVERSE_TAB_NEXT || e.Detail == swt.TRAVERSE_TAB_PREVIOUS {
 			e.Doit = false

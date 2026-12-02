@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	g "github.com/haiodo/gowt"
 	"github.com/haiodo/gowt/qa"
 	"github.com/haiodo/gowt/qa/qatest"
 )
@@ -54,6 +55,30 @@ func inspFields(nodes []qa.Node) []qa.Node {
 	return out
 }
 
+func assertInspScrollBottom(t *testing.T, app *qatest.Client) {
+	t.Helper()
+	pane, content := inspScroll(t, app)
+	contentBottom := content.Bounds[1] + content.Bounds[3]
+	paneBottom := pane.Bounds[1] + pane.Bounds[3]
+	if delta := contentBottom - paneBottom; delta < -1 || delta > 1 {
+		t.Fatalf("the inspector content bottom is %d, pane bottom is %d, want a difference of at most 1", contentBottom, paneBottom)
+	}
+	fields := inspFields(app.Dump())
+	if len(fields) == 0 {
+		t.Fatal("no visible inspector controls after scrolling to the end")
+	}
+	lastBottom := fields[0].Bounds[1] + fields[0].Bounds[3]
+	lastID := fields[0].ID
+	for _, field := range fields[1:] {
+		if fieldBottom := field.Bounds[1] + field.Bounds[3]; fieldBottom > lastBottom {
+			lastBottom, lastID = fieldBottom, field.ID
+		}
+	}
+	if lastBottom < pane.Bounds[1] || lastBottom > paneBottom {
+		t.Fatalf("the last visible inspector control %s ends at %d outside the pane viewport %d..%d", lastID, lastBottom, pane.Bounds[1], paneBottom)
+	}
+}
+
 // TestInspectorScrolls keeps both halves of the inspector layout, which pull against each other: the
 // content is taller than the panel and scrolls vertically, and no control is wider than the panel.
 // 8e826d5 clamped the width and wrote 0 for the height, so the measured height was dropped and the
@@ -77,6 +102,13 @@ func TestInspectorScrolls(t *testing.T) {
 		t.Fatalf("click on the item selected %v", s.Selection)
 	}
 
+	initialOuter := state(t, app).InspectorWidth
+	minimum := initialOuter - g.Scaled(24)
+	app.State("command", "name", "inspector-width", "width", 160)
+	app.Settle()
+	if got := state(t, app).InspectorWidth; got != minimum {
+		t.Fatalf("inspector minimum: got outer %d, want %d", got, minimum)
+	}
 	pane, content := inspScroll(t, app)
 	t.Logf("pane %v, content %v", pane.Bounds, content.Bounds)
 	if content.Bounds[3] <= pane.Bounds[3] {
@@ -115,10 +147,39 @@ func TestInspectorScrolls(t *testing.T) {
 	app.Find(qa.ID("insp-scroll")).ScrollBy(0, 10000)
 	app.Settle()
 	_, bottom := inspScroll(t, app)
-	if seen := bottom.Bounds[1] + bottom.Bounds[3]; seen < pane.Bounds[1]+pane.Bounds[3] {
-		t.Fatalf("the last row sits %d points above the bottom of the pane", pane.Bounds[1]+pane.Bounds[3]-seen)
-	}
+	assertInspScrollBottom(t, app)
 	if bottom.Bounds[1] >= pane.Bounds[1] {
 		t.Fatalf("the content did not move up: %v in the pane %v", bottom.Bounds, pane.Bounds)
 	}
+	app.State("command", "name", "inspector-width", "width", initialOuter)
+	app.Settle()
+	if got := state(t, app).InspectorWidth; got != initialOuter {
+		t.Fatalf("inspector outer width was not restored: %d -> %d", initialOuter, got)
+	}
+}
+
+// TestInspectorScrollsUntitled reproduces the default element inspector of File > New.
+func TestInspectorScrollsUntitled(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	app := qatest.App(t)
+	menu(app, "New")
+	app.Settle()
+	app.State("command", "name", "close-others")
+	app.Settle()
+	app.Find(qa.Text("Unnamed diagram").In(qa.ID("outline"))).Click()
+	app.Settle()
+	if got := state(t, app).Element; len(got) != 1 || got[0] != "Unnamed diagram" {
+		t.Fatalf("File > New selection is %v, want Unnamed diagram", got)
+	}
+
+	pane, content := inspScroll(t, app)
+	if content.Bounds[3] <= pane.Bounds[3] {
+		t.Fatalf("the default inspector content is %d points high in a %d pane: nothing is left to scroll",
+			content.Bounds[3], pane.Bounds[3])
+	}
+	app.Find(qa.ID("insp-scroll")).ScrollBy(0, 10000)
+	app.Settle()
+	assertInspScrollBottom(t, app)
 }

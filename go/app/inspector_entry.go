@@ -234,10 +234,9 @@ func (in *inspector) sizeModes(caption, id, name string, idx int, when func(selK
 		c.Select(i)
 		in.loading = false
 	}
-	// Three segments do not wrap: an unqualified control would widen the whole panel and cut the fields
-	// beside it, so it is held to the room a value has (AGENTS.md, the inspector).
+	// Three segments do not wrap: the initial width keeps them compact, and GrowX follows the inspector.
 	ctl := g.Segmented(segmentTexts([]string{"Fixed", "Hug", "Fill"}), g.Small(),
-		g.Size(valueWidth(), 0), g.ID(id), g.Ref(&c),
+		g.GrowX(), g.Size(valueWidth(), 0), g.ID(id), g.Ref(&c),
 		g.Init(func(c *g.SegmentedView) {
 			c.OnSelect(func(i int) {
 				if in.loading || in.v.session == nil {

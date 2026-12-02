@@ -221,6 +221,40 @@ func (sh *Shell) registerQA() {
 			}
 			look.SetSidebarWidth(sh.active.win, w)
 			return nil
+		case "sidebar-drag":
+			x, width := a.Int("x"), a.Int("width")
+			var sash *swt.Sash
+			for _, control := range sh.active.win.Unwrap().GetChildren() {
+				candidate, ok := control.Impl().(*swt.Sash)
+				if ok && candidate.GetBounds().X == int32(x) {
+					sash = candidate
+					break
+				}
+			}
+			if sash == nil {
+				return fmt.Errorf("no sidebar sash at x %d", x)
+			}
+			to := int32(x + width - look.SidebarWidth(sh.active.win))
+			send := func(kind, at int32) {
+				e := swt.NewEvent()
+				e.X, e.Y, e.Button = at, sash.GetBounds().Y+1, 1
+				sash.NotifyListeners(kind, e)
+			}
+			send(swt.MouseDown, int32(x))
+			for step := int32(1); step <= 4; step++ {
+				at := int32(x) + (to-int32(x))*step/4
+				send(swt.MouseMove, at)
+				send(swt.Selection, at)
+			}
+			send(swt.MouseUp, to)
+			return nil
+		case "inspector-width":
+			var w int
+			if err := a.Decode("width", &w); err != nil {
+				return err
+			}
+			look.SetInspectorWidth(sh.active.win, w)
+			return nil
 		case "close-others":
 			for _, v := range slices.Clone(sh.viewers) {
 				if v != sh.active {
@@ -273,7 +307,7 @@ func (v *Viewer) qaState() map[string]any {
 		"path": v.state.Doc.Path, "error": v.state.Error, "canvas": []int{w, h},
 		"zoom": cam.Zoom, "originX": cam.Origin.X, "originY": cam.Origin.Y,
 		"dirty": v.isDirty(), "edited": v.edited(), "title": Title(v.state.Doc.Path, v.edited()),
-		"sidebar": look.SidebarVisible(v.win), "inspector": look.InspectorVisible(v.win), "code": look.BottomPanelVisible(v.win),
+		"sidebar": look.SidebarVisible(v.win), "inspector": look.InspectorVisible(v.win), "inspectorWidth": look.InspectorWidth(v.win), "titleToolbarHeight": look.TitleToolbarHeight(v.win), "code": look.BottomPanelVisible(v.win),
 		"inline": v.inline != nil, "popover": v.popover != nil, "gotoAsked": v.search.asked,
 	}
 	out["banner"] = v.banner.Unwrap().GetText()

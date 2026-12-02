@@ -120,15 +120,17 @@ type inspSection struct {
 
 // inspector is the right column: the properties of the selection as compact sections.
 type inspector struct {
-	v        *Viewer
-	panel    *g.Panel
-	scroll   *g.ScrollView
-	sections []*inspSection
-	cur      *inspSection
-	building bool // the sections being built are scene sections
-	kind     selKind
-	loading  bool
-	pending  bool
+	v         *Viewer
+	panel     *g.Panel
+	scroll    *g.ScrollView
+	sections  []*inspSection
+	cur       *inspSection
+	building  bool // the sections being built are scene sections
+	kind      selKind
+	loading   bool
+	pending   bool
+	topSpacer *g.Panel
+	topInset  int
 }
 
 func (in *inspector) src() propSrc { return in.v.selSrc() }
@@ -138,13 +140,21 @@ func faint() g.Option { return g.Foreground(g.SecondaryText) }
 // labelWidth is the width of the caption column of a row.
 func labelWidth() int { return g.Scaled(68) }
 
-// inspectorWidth is the width of the inspector column: fixed, and wide enough for its widest row - the
-// Fixed/Hug/Fill segments and a pair of fields - so nothing is cut at the panel edge.
-func inspectorWidth() int { return g.Scaled(272) }
+// Raw-point chrome around the scrolling content: the card's leading gap, Section margins and trailing gap.
+const inspectorCardChrome = 6 + 2*12 + 8
 
-// valueWidth is the room a control of an inspector row gets: the panel minus the caption column and the
-// gaps around it. A control that cannot wrap is cut at it rather than widening the whole panel.
-func valueWidth() int { return inspectorWidth() - labelWidth() - g.Scaled(24) }
+// inspectorWidth is the initial outer width of the inspector column. The card chrome is added to the former
+// content width, wide enough for its widest row without cutting it at the panel edge.
+func inspectorWidth() int { return g.Scaled(272) + inspectorCardChrome }
+
+// inspectorMinWidth leaves room for captions, paired fields, gaps, body padding and the scrollbar.
+func inspectorMinWidth() int { return inspectorWidth() - g.Scaled(24) }
+
+// valueWidth is the room a control of an inspector row gets: the content width minus the caption column and
+// the gaps around it. A control that cannot wrap is cut at it rather than widening the whole panel.
+func valueWidth() int {
+	return inspectorWidth() - inspectorCardChrome - labelWidth() - g.Scaled(24)
+}
 
 // styleGroupText is one group declaration as the inspector lists it: "kind (one-of primary ghost)".
 func styleGroupText(g scene.StyleGroup) string {
@@ -351,12 +361,10 @@ func (in *inspector) relayout() {
 	// Fit leaves the scrollable size at the natural size of the content. Its height is what the vertical
 	// bar scrolls over and must stay: SetMinSizeWidthHeight(w, 0) threw the measured height away and a
 	// long inspector had nothing to scroll - 8e826d5 clamped the width that way and lost the scroll.
-	// Only the width is held to the room the panel gives it, so a row that cannot wrap is cut instead of
-	// the pane growing past the fixed width of the inspector.
+	// A zero minimum width lets ScrolledComposite follow the viewport horizontally as the user resizes it.
 	if c := in.scroll.Unwrap(); c != nil && !c.IsDisposed() {
-		c.SetMinWidth(int32(inspectorWidth() - 2*g.Scaled(8)))
+		c.SetMinWidth(0)
 	}
-	look.SetInspectorWidth(in.v.win, inspectorWidth())
 }
 
 // schedule refreshes the inspector once, after the events that are queued: a drag asks for it at
@@ -425,10 +433,32 @@ func (in *inspector) refresh() {
 	}
 }
 
+func (v *Viewer) syncInspectorInset() {
+	if v.insp == nil || v.insp.topSpacer == nil || v.insp.topSpacer.Unwrap().IsDisposed() {
+		return
+	}
+	inset := look.TitleToolbarHeight(v.win)
+	if inset == v.insp.topInset {
+		return
+	}
+	v.insp.topInset = inset
+	data := v.insp.topSpacer.Unwrap().GetLayoutData().(*swt.GridData)
+	data.HeightHint = int32(inset)
+	v.insp.topSpacer.Relayout()
+}
+
 // inspectorPane is the right column.
 func (v *Viewer) inspectorPane() g.Option {
 	v.insp = &inspector{v: v}
-	return g.VBox(g.Ref(&v.insp.panel), g.Padding(0), g.Gap(0), v.insp.build())
+	return g.VBox(g.Ref(&v.insp.panel), g.Background(bgApp), g.Foreground(workspaceFG), g.Padding(0), g.Gap(0),
+		g.VBox(g.Size(0, 4)),
+		g.HBox(g.Grow(), g.Padding(0), g.Gap(0),
+			paneCard("inspector-card", bgShell, 6,
+				g.VBox(g.Grow(), g.Background(bgShell), g.Padding(0), g.Gap(0),
+					g.VBox(g.ID("inspector-drag"), g.GrowX(), g.Size(0, 0), g.Ref(&v.insp.topSpacer)),
+					v.insp.build())),
+			g.VBox(g.Size(8, 0))),
+		g.VBox(g.Size(0, 8)))
 }
 
 // bodyText is the multi-line text of the body of the selected item, or of the description of the
@@ -476,7 +506,7 @@ func (in *inspector) bodyRow() func() g.Option {
 		return g.VBox(g.Ref(&f.row), g.GrowX(), g.Padding(0), g.Gap(0),
 			// The requested width is the room a value has: a multiline field asks for forty characters
 			// otherwise, and that widened the panel.
-			g.Text(g.ID("insp-body"), g.Multiline(), g.Border(), g.Scrollbars(),
+			g.Text(g.ID("insp-body"), g.Multiline(), g.Border(), g.Scrollbars(), g.GrowX(),
 				g.Size(valueWidth(), g.Scaled(96)),
 				g.Ref(&b.ctl), g.Init(func(t *g.TextView) {
 					t.OnChange(func(text string) {

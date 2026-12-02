@@ -75,13 +75,16 @@ func TestMain(m *testing.M) {
 }
 
 type viewerState struct {
-	Path    string
-	Error   string
-	Element []string
-	Zoom    float64
-	OriginX float64
-	OriginY float64
-	Canvas  []int
+	Path               string
+	Title              string
+	Error              string
+	Element            []string
+	Zoom               float64
+	OriginX            float64
+	OriginY            float64
+	Canvas             []int
+	InspectorWidth     int
+	TitleToolbarHeight int
 }
 
 // emptyPoint is a canvas point no item covers: a click there clears the selection, a right click opens
@@ -120,6 +123,263 @@ func state(t *testing.T, app *qatest.Client) viewerState {
 		t.Fatal(err)
 	}
 	return s
+}
+
+func TestWorkspaceCards(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	app := qatest.App(t)
+	app.Settle()
+	canvas := app.Find(qa.ID("canvas-card")).Node()
+	inspector := app.Find(qa.ID("inspector-card")).Node()
+	code := app.Find(qa.ID("code-card")).Node()
+	for id, node := range map[string]qa.Node{"canvas": canvas, "inspector": inspector, "code": code} {
+		if !node.Visible || node.Bounds[2] <= 0 || node.Bounds[3] <= 0 {
+			t.Fatalf("%s card bounds: %+v", id, node)
+		}
+	}
+	title := app.Find(qa.ID("document-title")).Node()
+	wantTitle := state(t, app).Title
+	if !title.Visible || title.Text != wantTitle {
+		t.Fatalf("canvas document title: %+v", title)
+	}
+	checkTitlePosition := func(stage string) {
+		t.Helper()
+		title := app.Find(qa.ID("document-title")).Node()
+		drag := app.Find(qa.ID("canvas-drag")).Node()
+		if title.Bounds[0] < drag.Bounds[0] || title.Bounds[1] < drag.Bounds[1] ||
+			title.Bounds[0]+title.Bounds[2] > drag.Bounds[0]+drag.Bounds[2] || title.Bounds[1]+title.Bounds[3] > drag.Bounds[1]+drag.Bounds[3] {
+			t.Fatalf("%s: document title is outside canvas drag area: title %v, drag %v", stage, title.Bounds, drag.Bounds)
+		}
+	}
+	checkTitlePosition("initial")
+	var titleLabels []qa.Node
+	var findTitleLabels func([]qa.Node)
+	findTitleLabels = func(nodes []qa.Node) {
+		for _, n := range nodes {
+			if n.Visible && n.Class == "Label" && n.Text == wantTitle {
+				titleLabels = append(titleLabels, n)
+			}
+			findTitleLabels(n.Children)
+		}
+	}
+	findTitleLabels(app.Dump())
+	if len(titleLabels) != 1 || titleLabels[0].ID != "document-title" {
+		t.Fatalf("visible document title labels: %+v", titleLabels)
+	}
+	checkNative := func(stage string) {
+		t.Helper()
+		if runtime.GOOS != "darwin" {
+			return
+		}
+		canvas := app.Find(qa.ID("canvas-card")).Node()
+		inspector := app.Find(qa.ID("inspector-card")).Node()
+		if canvas.Bounds[1] != inspector.Bounds[1] {
+			t.Fatalf("%s: card Y differs: canvas %v, inspector %v", stage, canvas.Bounds, inspector.Bounds)
+		}
+		top := state(t, app).TitleToolbarHeight
+		if top <= 0 {
+			t.Fatalf("%s: title/toolbar height %d", stage, top)
+		}
+		fields := inspFields(app.Dump())
+		if len(fields) == 0 {
+			t.Fatalf("%s: no visible inspector fields", stage)
+		}
+		for _, field := range fields {
+			if field.Bounds[1] < top {
+				t.Fatalf("%s: %s starts at %d under title/toolbar height %d", stage, field.ID, field.Bounds[1], top)
+			}
+		}
+		for _, id := range []string{"canvas-drag", "inspector-drag"} {
+			area := app.Find(qa.ID(id)).Node()
+			if !area.Visible || area.Bounds[2] <= 0 || area.Bounds[3] <= 0 {
+				t.Fatalf("%s: window drag area %s is not visible: %+v", stage, id, area)
+			}
+		}
+	}
+	checkNative("initial")
+	if canvas.Bounds[0]+canvas.Bounds[2] >= inspector.Bounds[0] {
+		t.Fatalf("no gap between canvas and inspector cards: %v, %v", canvas.Bounds, inspector.Bounds)
+	}
+	if canvas.Bounds[1]+canvas.Bounds[3] >= code.Bounds[1] {
+		t.Fatalf("no gap between canvas and code cards: %v, %v", canvas.Bounds, code.Bounds)
+	}
+	if code.Bounds[0]+code.Bounds[2] >= inspector.Bounds[0] {
+		t.Fatalf("no gap between code and inspector cards: %v, %v", code.Bounds, inspector.Bounds)
+	}
+	if code.Bounds[0] != canvas.Bounds[0] || code.Bounds[2] != canvas.Bounds[2] {
+		t.Fatalf("code is not aligned with the canvas column: canvas %v, code %v", canvas.Bounds, code.Bounds)
+	}
+	if runtime.GOOS == "darwin" {
+		ids := []string{"toggle-sidebar", "new-element", "delete-element", "toggle-items", "sidebar-more"}
+		checkIcons := func(wide, narrow bool) {
+			t.Helper()
+			sidebar := app.Find(qa.ID("sidebar")).Node()
+			var previous qa.Node
+			for _, id := range ids {
+				e := app.Find(qa.ID(id))
+				if !e.Exists() {
+					if wide && id != "sidebar-more" {
+						t.Fatalf("sidebar width %d: %s is missing from the wide sidebar", sidebar.Bounds[2], id)
+					}
+					continue
+				}
+				node := e.Node()
+				if !node.Visible {
+					t.Fatalf("sidebar width %d: %s is not visible", sidebar.Bounds[2], id)
+				}
+				if node.Bounds[0]+node.Bounds[2] > sidebar.Bounds[0]+sidebar.Bounds[2] {
+					t.Fatalf("sidebar width %d: %s crosses the sidebar edge: %v, %v", sidebar.Bounds[2], id, node.Bounds, sidebar.Bounds)
+				}
+				card := app.Find(qa.ID("canvas-card")).Node()
+				if node.Bounds[0]+node.Bounds[2] > card.Bounds[0] {
+					t.Fatalf("sidebar width %d: %s crosses into the canvas card: %v, %v", sidebar.Bounds[2], id, node.Bounds, card.Bounds)
+				}
+				if previous.ID != "" && previous.Bounds[0] >= node.Bounds[0] {
+					t.Fatalf("sidebar width %d: toolbar order: %v then %v", sidebar.Bounds[2], previous, node)
+				}
+				previous = node
+			}
+			if narrow && !app.Find(qa.ID("sidebar-more")).Exists() {
+				t.Fatalf("sidebar width %d: the narrow sidebar has no More", sidebar.Bounds[2])
+			}
+		}
+		app.State("command", "name", "sidebar-width", "width", 360)
+		app.Settle()
+		checkIcons(true, false)
+		expandedX := app.Find(qa.ID("document-title")).Node().Bounds[0]
+		app.Shot("workspace-sidebar-wide")
+		app.State("command", "name", "toolbar", "item", "sidebar")
+		app.Settle()
+		if toggle := app.Find(qa.ID("toggle-sidebar")); !toggle.Exists() || !toggle.Node().Visible {
+			t.Fatal("hidden sidebar has no visible toggle-sidebar")
+		}
+		for _, id := range []string{"new-element", "delete-element", "toggle-items", "sidebar-more"} {
+			if e := app.Find(qa.ID(id)); e.Exists() && e.Node().Visible {
+				t.Fatalf("hidden sidebar still shows %s", id)
+			}
+		}
+		checkTitlePosition("hidden sidebar")
+		hiddenTitle := app.Find(qa.ID("document-title")).Node()
+		toggle := app.Find(qa.ID("toggle-sidebar")).Node()
+		if hiddenTitle.Bounds[0] >= expandedX {
+			t.Fatalf("hidden sidebar: document title did not move left: %d -> %d", expandedX, hiddenTitle.Bounds[0])
+		}
+		toggleRight := toggle.Bounds[0] + toggle.Bounds[2]
+		if hiddenTitle.Bounds[0] < toggleRight {
+			t.Fatalf("hidden sidebar: document title starts at %d before toggle-sidebar ends at %d", hiddenTitle.Bounds[0], toggleRight)
+		}
+		if gap := hiddenTitle.Bounds[0] - toggleRight; gap < 7 || gap > 9 {
+			t.Fatalf("hidden sidebar: gap after toggle-sidebar is %d, want 8 +/- 1", gap)
+		}
+		app.Shot("workspace-sidebar-hidden")
+		app.State("command", "name", "toolbar", "item", "sidebar")
+		app.Settle()
+		checkTitlePosition("shown sidebar")
+		if shownX := app.Find(qa.ID("document-title")).Node().Bounds[0]; shownX != expandedX {
+			t.Fatalf("shown sidebar: document title X is %d, want expanded X %d", shownX, expandedX)
+		}
+		checkIcons(true, false)
+		app.State("command", "name", "sidebar-width", "width", 200)
+		app.Settle()
+		checkIcons(false, true)
+		app.Shot("workspace-sidebar-narrow")
+		for width := 180; width <= 360; width += 4 {
+			app.State("command", "name", "sidebar-width", "width", width)
+			app.Settle()
+			checkIcons(false, false)
+		}
+		app.State("command", "name", "sidebar-width", "width", 264)
+		app.Settle()
+		findSash := func() qa.Node {
+			t.Helper()
+			sidebar := app.Find(qa.ID("sidebar")).Node()
+			edge := sidebar.Bounds[0] + sidebar.Bounds[2]
+			var best qa.Node
+			distance := 1 << 30
+			var walk func([]qa.Node)
+			walk = func(nodes []qa.Node) {
+				for _, n := range nodes {
+					if n.Class == "Sash" && n.Bounds[3] > n.Bounds[2] {
+						d := n.Bounds[0] + n.Bounds[2]/2 - edge
+						if d < 0 {
+							d = -d
+						}
+						if d < distance {
+							best, distance = n, d
+						}
+					}
+					walk(n.Children)
+				}
+			}
+			walk(app.Dump())
+			if best.Class == "" {
+				t.Fatal("no vertical sidebar sash")
+			}
+			return best
+		}
+		dragSidebar := func(width int) {
+			t.Helper()
+			sash := findSash()
+			app.State("command", "name", "sidebar-drag", "x", sash.Bounds[0], "width", width)
+			app.Settle()
+			want := width
+			if width == 200 {
+				itemWidth := app.Find(qa.ID("toggle-sidebar")).Node().Bounds[2]
+				want = 92 + 3*itemWidth // the working sidebar minimum from the measured native item
+			}
+			if got := app.Find(qa.ID("sidebar")).Node().Bounds[2]; got != want {
+				t.Fatalf("sidebar drag to %d produced width %d, want %d", width, got, want)
+			}
+			checkIcons(false, width == 200)
+		}
+		dragSidebar(200)
+		app.Shot("workspace-sidebar-drag")
+		dragSidebar(264)
+	}
+	app.Shot("workspace-cards-light")
+	app.State("command", "name", "appearance", "mode", "dark")
+	time.Sleep(500 * time.Millisecond)
+	app.Settle()
+	checkNative("dark")
+	app.Shot("workspace-cards-dark")
+	app.State("command", "name", "appearance", "mode", "light")
+	app.Settle()
+	checkNative("light")
+	initialOuter := state(t, app).InspectorWidth
+	initialCard := inspector.Bounds[2]
+	app.State("command", "name", "inspector-width", "width", initialOuter+40)
+	app.Settle()
+	resized := app.Find(qa.ID("inspector-card")).Node().Bounds[2]
+	checkNative("resized inspector")
+	if resized-initialCard != 40 {
+		t.Fatalf("inspector card delta: %d -> %d, want +40", initialCard, resized)
+	}
+	app.Find(qa.Text("Basic steps").In(qa.ID("outline"))).Click()
+	app.Settle()
+	checkNative("selection")
+	if got := app.Find(qa.ID("inspector-card")).Node().Bounds[2]; got != resized {
+		t.Fatalf("selection reset inspector width: %d -> %d", resized, got)
+	}
+	app.State("command", "name", "inspector-width", "width", initialOuter)
+	app.Settle()
+	if got := state(t, app).InspectorWidth; got != initialOuter {
+		t.Fatalf("inspector outer width was not restored: %d -> %d", initialOuter, got)
+	}
+	if got := app.Find(qa.ID("inspector-card")).Node().Bounds[2]; got != initialCard {
+		t.Fatalf("inspector card width was not restored: %d -> %d", initialCard, got)
+	}
+	openText(t, app, "element \"Unnamed diagram\" {\n kind Screen\n}\n", "Unnamed diagram")
+	app.Settle()
+	shot := app.Shot("workspace-scene-light")
+	data, err := json.MarshalIndent(app.Dump(), "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(shot), "scene-dump.json"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestViewer(t *testing.T) {
@@ -369,7 +629,7 @@ func TestEditor(t *testing.T) {
 	}
 	shot("04-dragged")
 
-	// Tab adds a linked item
+	// Tab adds a top-level item
 	before := len(s.Items)
 	app.Key("Tab")
 	s = editor(t, app)

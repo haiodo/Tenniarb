@@ -80,6 +80,9 @@ func TestShell(t *testing.T) {
 	if s = shell(t, app); !s.Dirty || s.Title != "Untitled - Edited" {
 		t.Fatalf("edit: %+v", s)
 	}
+	if title := app.Find(inWindow(qa.ID("document-title"), s.Title)).Node().Text; title != s.Title {
+		t.Fatalf("canvas title after dirty update %q, want %q", title, s.Title)
+	}
 	if _, err := os.Stat(stash); err == nil {
 		t.Fatal("stashed before the autosave delay")
 	}
@@ -260,7 +263,7 @@ func TestPrefsAndHelp(t *testing.T) {
 		t.Fatalf("settings.json: %s", saved)
 	}
 	app.Find(qa.ID("background-reset")).Click()
-	if got := readFile(t, filepath.Join(cfgDir, "settings.json")); !strings.Contains(got, "#e7e9ebff") {
+	if got := readFile(t, filepath.Join(cfgDir, "settings.json")); !strings.Contains(got, "#ffffffff") {
 		t.Fatalf("reset: %s", got)
 	}
 	// the clicks of the editor tests must not open the quick panel: put the setting back

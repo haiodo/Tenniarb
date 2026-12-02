@@ -153,6 +153,7 @@ func (v *Viewer) setTitle() {
 	if v.entry != "" {
 		title += " - in " + strings.TrimSuffix(filepath.Base(v.entry), ".tenn")
 	}
+	v.titleText.Set(title)
 	v.win.SetTitle(title)
 }
 

@@ -24,7 +24,11 @@ func TestConfigDirEnv(t *testing.T) {
 
 func TestPrefs(t *testing.T) {
 	dir := t.TempDir()
-	if got := LoadPrefs(dir); got != DefaultPrefs() {
+	d := DefaultPrefs()
+	if d.Background != "#ffffffff" || d.BackgroundDark != "#282a35ff" {
+		t.Fatalf("canvas defaults: %+v", d)
+	}
+	if got := LoadPrefs(dir); got != d {
 		t.Fatalf("defaults: %+v", got)
 	}
 	p := DefaultPrefs()
@@ -40,12 +44,15 @@ func TestPrefs(t *testing.T) {
 	// a partial file keeps the defaults of what it lacks; bad values fall back
 	os.WriteFile(filepath.Join(dir, prefsFile), []byte(`{"expandLevel":99,"background":"nonsense","autoExpand":false}`), 0o644)
 	got := LoadPrefs(dir)
-	d := DefaultPrefs()
 	if got.AutoExpand || got.ExpandLevel != d.ExpandLevel || got.Background != d.Background || !got.ExportBackground {
 		t.Fatalf("partial file: %+v", got)
 	}
 	if !got.CheckUpdates {
 		t.Fatal("check updates is on unless the file turns it off")
+	}
+	os.WriteFile(filepath.Join(dir, prefsFile), []byte(`{"panesGlass":true}`), 0o644)
+	if got := LoadPrefs(dir); got != d {
+		t.Fatalf("legacy panesGlass: %+v", got)
 	}
 	os.WriteFile(filepath.Join(dir, prefsFile), []byte(`{"appearance":"purple"}`), 0o644)
 	if LoadPrefs(dir).Appearance != AppearanceSystem {
