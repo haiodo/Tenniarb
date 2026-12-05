@@ -5,7 +5,6 @@ package app_test
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -82,8 +81,8 @@ func TestItemsAddClassic(t *testing.T) {
 	}
 }
 
-// TestTabAddsTopLevelItems: the first Tab comes from the outline, the second from the classic canvas.
-func TestTabAddsTopLevelItems(t *testing.T) {
+// TestTabAddsLinkedItems: the first Tab comes from the outline, the second from the classic canvas.
+func TestTabAddsLinkedItems(t *testing.T) {
 	if os.Getenv("GOWT_GUI_TEST") == "" {
 		t.Skip("set GOWT_GUI_TEST=1 to open windows")
 	}
@@ -107,14 +106,22 @@ func TestTabAddsTopLevelItems(t *testing.T) {
 		t.Fatalf("Tab changed the document elements:\n%s", h.text())
 	}
 	diagram := m.Elements[0]
-	if diagram.Name != "Unnamed diagram" || model.SceneElement(diagram) || len(diagram.Items) != 2 {
-		t.Fatalf("Tab did not add two items to the classic diagram:\n%s", h.text())
+	if diagram.Name != "Unnamed diagram" || model.SceneElement(diagram) || len(diagram.Items) != 3 {
+		t.Fatalf("Tab did not add two items and one link to the classic diagram:\n%s", h.text())
 	}
-	for i, item := range diagram.Items {
-		want := "Untitled " + strconv.Itoa(i+1)
+	for i, want := range []string{"Untitled 1", "Untitled 2"} {
+		item := diagram.Items[i]
 		if item.Name != want || item.Kind != model.ItemKindItem || item.IsLink() || item.Parent != diagram {
-			t.Fatalf("item %d is not a top-level sibling: %+v", i, item)
+			t.Fatalf("item %d is not a free diagram child: %+v", i, item)
 		}
+	}
+	link := diagram.Items[2]
+	if !link.IsLink() || link.Source != diagram.Items[0] || link.Target != diagram.Items[1] {
+		t.Fatalf("the second Tab did not link Untitled 1 to Untitled 2: %+v", link)
+	}
+	first, second := diagram.Items[0], diagram.Items[1]
+	if second.Y != first.Y || second.X <= first.X {
+		t.Fatalf("the linked item is not right of the first at the same baseline: %v, %v", first, second)
 	}
 	if st := h.state(); st.SceneMode || st.ItemSelected != "Untitled 2" || !st.CanUndo {
 		t.Fatalf("the second item is not selected: %+v", st)
@@ -122,7 +129,7 @@ func TestTabAddsTopLevelItems(t *testing.T) {
 	a.Key("Mod+Z")
 	a.Settle()
 	if m = model.ReadTenn(h.text()); m == nil || len(m.Elements) != 1 || len(m.Elements[0].Items) != 1 {
-		t.Fatalf("undo did not remove only the second item:\n%s", h.text())
+		t.Fatalf("undo did not remove the second item and its link:\n%s", h.text())
 	}
 }
 

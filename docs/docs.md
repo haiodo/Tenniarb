@@ -68,7 +68,7 @@ Adding new items to diagram layer:
 
 <table>
 <tr>
-<td>In Go and Web, pressing 'Tab' on a classic canvas or in the outline adds a new top-level item without a link. In Swift, it adds a new item and an outgoing link from the previously selected item, then selects the new item; without a selection, it adds a free item.</td>
+<td>In Go, Swift and Web, pressing 'Tab' on a classic canvas adds a new item and an outgoing link from the previously selected item, then selects the new item; without a selection, it adds a free item. In the outline, Go and Web add a top-level item without a link, while Swift links it to the selected item.</td>
 <td><img src="./Images/add_new_item.png"/></td>
 </tr>
 <tr>

@@ -588,7 +588,7 @@ test("paste image / attach image: into the selected item, one undo step; readonl
   assert.equal(ro.changes.length, 0);
 });
 
-test("Tab adds top-level sibling items without links or changes to existing styles", () => {
+test("addTopItem adds top-level sibling items without links or changes to existing styles", () => {
   const { s, a } = make();
   const original = s.element;
   const originalItems = [...original.items];

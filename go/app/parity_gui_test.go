@@ -253,7 +253,7 @@ func TestParityCanvas(t *testing.T) {
 		t.Fatalf("Cmd+Left: %v -> %v", b0, b1)
 	}
 
-	// x deletes with the links; Tab adds one top-level item without copying the selected style
+	// x deletes with the links; Tab adds an item linked from the selected one
 	n0 := par(t, app).ItemCount
 	pick("D")
 	app.Key("x")
@@ -263,14 +263,16 @@ func TestParityCanvas(t *testing.T) {
 	app.Key("Mod+Z")
 	pick("A")
 	app.Key("Alt+Tab")
-	if s := par(t, app); s.ItemCount != n0+1 || strings.Contains(s.Props, "color green") || len(s.Selection) != 1 || s.Selection[0] == "A" {
-		t.Fatalf("Opt+Tab: %d items, selection %q props %q", s.ItemCount, s.Selection, s.Props)
+	if s := par(t, app); s.ItemCount != n0+2 || !strings.Contains(s.Props, "color green") || len(s.Selection) != 1 || s.Selection[0] == "A" ||
+		!slices.Contains(s.Links, "A -> "+s.Selection[0]) {
+		t.Fatalf("Opt+Tab: %d items, selection %q props %q links %q", s.ItemCount, s.Selection, s.Props, s.Links)
 	}
 	app.Key("Mod+Z")
 	pick("A")
 	app.Key("Tab")
-	if s := par(t, app); s.ItemCount != n0+1 || strings.Contains(s.Props, "color green") {
-		t.Fatalf("Tab: %d items, props %q", s.ItemCount, s.Props)
+	if s := par(t, app); s.ItemCount != n0+2 || strings.Contains(s.Props, "color green") || len(s.Selection) != 1 ||
+		!slices.Contains(s.Links, "A -> "+s.Selection[0]) {
+		t.Fatalf("Tab: %d items, selection %q props %q links %q", s.ItemCount, s.Selection, s.Props, s.Links)
 	}
 	app.Key("Mod+Z")
 

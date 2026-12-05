@@ -210,10 +210,6 @@ func (v *Viewer) onKey(k *view.Key) {
 		v.sceneKey(name)
 		return
 	}
-	if name == "Tab" {
-		v.session.AddTopItem()
-		return
-	}
 	v.session.Key(editor.KeyEvent{Key: name, Mods: ModsOf(k.Mods)})
 }
 

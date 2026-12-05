@@ -271,7 +271,7 @@ export function attachCanvas(box: HTMLElement, canvas: HTMLCanvasElement, sessio
       session.deleteSelection();
     } else if (!mod && ev.key === "Tab") {
       ev.preventDefault();
-      session.addTopItem();
+      session.addNewItem(ev.altKey);
     } else if (arrows[ev.key] !== undefined && session.selection.length > 0) {
       ev.preventDefault();
       // Swift: Shift (from the edge) or Cmd (from the centre) + arrow resizes a single item, anything else moves the selection.
