@@ -21,6 +21,7 @@ func (v *Viewer) rebuildOutline(expanded map[string]bool) {
 	if v.tree == nil {
 		return
 	}
+	v.outlinePlace.hide()
 	if v.cmp != nil {
 		v.paintCompare()
 		return

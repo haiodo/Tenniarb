@@ -598,6 +598,7 @@ func (s *Screen) MoveItem(tx *gfx.Tx, pl *Placed, x, y float64) bool {
 	fr.RX += dx
 	fr.RY += dy
 	pl.X, pl.Y = x, y
+	shiftPlaced(pl, dx, dy)
 	if deg := s.p.rotation(pl.r); deg != 0 {
 		tx.SetTransform(pl.Gfx, turn(fr.RX, fr.RY, fr.RW, fr.RH, deg))
 	} else {
@@ -621,6 +622,16 @@ func (s *Screen) MoveItem(tx *gfx.Tx, pl *Placed, x, y float64) bool {
 		}
 	}
 	return true
+}
+
+// shiftPlaced moves the boxes under pl with it: they are in root coordinates, while the gfx nodes
+// under them follow it without a transform of their own.
+func shiftPlaced(pl *Placed, dx, dy float64) {
+	for _, k := range pl.Kids {
+		k.X += dx
+		k.Y += dy
+		shiftPlaced(k, dx, dy)
+	}
 }
 
 // link draws the line between the two items in the parent's coordinates: straight from edge to edge, as

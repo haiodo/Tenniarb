@@ -11,8 +11,44 @@ import (
 	"github.com/haiodo/gowt/gfx"
 	"github.com/haiodo/gowt/gfx/view"
 
+	"github.com/haiodo/tenniarb/go/editor"
 	"github.com/haiodo/tenniarb/go/scene"
 )
+
+// scenePressPlan is what a press starts: a reorder of the selected flow kid, a move of the selected
+// free item, or a selection. A reorder needs cur == hit so a selected container keeps moving.
+func (v *Viewer) scenePressPlan(at gfx.Point, mods g.Mods, count int) (hit, move *scene.Placed, reorder *sceneReorder) {
+	sv := v.sv
+	_, cur := v.selectedScene()
+	hit = sv.hitScene(at)
+	if mods == (g.Mods{}) && count < 2 {
+		if r := sv.reorderStart(hit); r != nil && cur == hit {
+			return hit, nil, r
+		}
+	}
+	// A press on the selected item moves it even under a child, so an item made of one instance
+	// stays draggable; a node without a place moves the nearest ancestor, a second click enters it.
+	if cur != nil && count < 2 && picksUp(cur, at) {
+		move = sv.movable(cur)
+		if move != nil {
+			hit = move
+		}
+	}
+	if hit != nil && move == nil {
+		hit = sv.pick(hit, cur, count)
+	}
+	return hit, move, nil
+}
+
+// picksUp reports whether a press at at grabs the selected pl: anywhere on its box, or on the frame
+// drawn round it when it moves itself. A line one point high is under the pointer only at its frame.
+func picksUp(pl *scene.Placed, at gfx.Point) bool {
+	if pl.X <= at.X && at.X <= pl.X+pl.W && pl.Y <= at.Y && at.Y <= pl.Y+pl.H {
+		return true
+	}
+	return pl.Free && pl.X-selectorGrow <= at.X && at.X <= pl.X+pl.W+selectorGrow &&
+		pl.Y-selectorGrow <= at.Y && at.Y <= pl.Y+pl.H+selectorGrow
+}
 
 // scenePointer selects with a click, moves a selected free item with a drag and pans elsewhere.
 func (v *Viewer) scenePointer(p *view.Pointer) {
@@ -31,21 +67,14 @@ func (v *Viewer) scenePointer(p *view.Pointer) {
 			}
 		}
 		v.press = press{active: true, cam: v.view.Compositor().Camera(), pos: p.Pos, from: p.Pos}
-		_, cur := v.selectedScene()
-		hit := sv.hitScene(at)
-		// A press on the selected item moves it, wherever on it the press lands, even where a child or
-		// a layer above covers all of it: otherwise an item made of one instance could not be dragged
-		// at all. A node with no place of its own moves the nearest ancestor that has one. A second
-		// click still goes into the child.
-		var move *scene.Placed
-		if cur != nil && p.Count < 2 && cur.X <= at.X && at.X <= cur.X+cur.W && cur.Y <= at.Y && at.Y <= cur.Y+cur.H {
-			move = sv.movable(cur)
-			if move != nil {
-				hit = move
-			}
-		}
-		if hit != nil && move == nil {
-			hit = sv.pick(hit, cur, p.Count)
+		hit, move, reorder := v.scenePressPlan(at, p.Mods, p.Count)
+		// A kid of a flow layout is dragged among its siblings: the press selects it, the drag writes the
+		// order and no pan follows it. A second click goes into it.
+		if reorder != nil {
+			sv.reorder = reorder
+			v.selectScene([]string{sv.pathOf[hit]})
+			v.view.SetCursor(view.CursorGrabbing)
+			return
 		}
 		// Ctrl draws a link, as Swift does: the line leaves the item under the pointer and the item it is
 		// released on is the other end.
@@ -59,8 +88,7 @@ func (v *Viewer) scenePointer(p *view.Pointer) {
 		}
 		switch {
 		case move != nil:
-			t := move.Gfx.Transform()
-			sv.drag = sceneDrag{pl: move, from: at, ox: t[4], oy: t[5]}
+			sv.drag = sceneDrag{pl: move, from: at, ox: move.X, oy: move.Y}
 		case hit != nil:
 			v.selectScene([]string{sv.pathOf[hit]})
 			v.press.pan = true
@@ -92,6 +120,12 @@ func (v *Viewer) scenePointer(p *view.Pointer) {
 			v.drawSceneOverlay()
 			return
 		}
+		if r := sv.reorder; r != nil {
+			r.index = reorderIndex(r.sibs, at, r.vert)
+			r.moved = r.moved || math.Abs(p.Pos.X-v.press.pos.X)+math.Abs(p.Pos.Y-v.press.pos.Y) >= 1
+			v.drawSceneOverlay()
+			return
+		}
 		if v.press.pan {
 			v.panView(p.Pos.X-v.press.pos.X, p.Pos.Y-v.press.pos.Y)
 			v.press.pos = p.Pos
@@ -120,6 +154,14 @@ func (v *Viewer) scenePointer(p *view.Pointer) {
 			v.drawSceneOverlay()
 			if p.Kind != view.PointerCancel && to != nil {
 				v.insertSceneLink(from, to)
+			}
+			return
+		}
+		if r := sv.reorder; r != nil {
+			sv.reorder = nil
+			v.drawSceneOverlay()
+			if p.Kind != view.PointerCancel && r.moved {
+				v.reorderSceneNode(r)
 			}
 			return
 		}
@@ -169,6 +211,61 @@ func (v *Viewer) moveSceneNode(pl *scene.Placed, dx, dy float64) {
 	if e, ok := SetPropEdit(v.fileText(v.ownFileOf(pl.Src)), pl.Src, "pos", numText(nx), numText(ny)); ok {
 		v.sceneEditIn(v.ownFileOf(pl.Src), pl.Src, e)
 	}
+}
+
+// reorderStart is the reorder a press on pl starts: only a kid of a flow layout of this file
+// changes places among its siblings, not one placed by pos and not a part of an instance.
+func (sv *sceneView) reorderStart(pl *scene.Placed) *sceneReorder {
+	if pl == nil || pl.Free || pl.Parent == nil || pl.Gfx == nil {
+		return nil
+	}
+	n, parent := sv.nodeOf[pl], sv.nodeOf[pl.Parent]
+	if n == nil || parent == nil || parent.Kind != scene.KItem || n.Pos.File != parent.Pos.File {
+		return nil
+	}
+	if _, inst := sv.inst[pl]; inst {
+		return nil
+	}
+	var sibs []*scene.Placed
+	for _, k := range editor.SceneKids(parent) {
+		if k != n {
+			sibs = append(sibs, sv.byNode[k])
+		}
+	}
+	if len(sibs) == 0 {
+		return nil // no sibling to change places with: the press pans as before
+	}
+	r := &sceneReorder{pl: pl, parent: pl.Parent, sibs: sibs}
+	if p := ownProp(parent, "auto-layout"); p != nil {
+		vals := p.Values()
+		r.vert = len(vals) > 0 && vals[0] == "column"
+	}
+	return r
+}
+
+// reorderIndex is where a kid dropped at p lands among sibs: how many of their boxes the pointer
+// has passed, by the middle along the flow of the parent.
+func reorderIndex(sibs []*scene.Placed, p gfx.Point, vert bool) int {
+	n := 0
+	for _, s := range sibs {
+		if s == nil {
+			continue
+		}
+		if vert && p.Y > s.Y+s.H/2 || !vert && p.X > s.X+s.W/2 {
+			n++
+		}
+	}
+	return n
+}
+
+// reorderSceneNode writes the order a reorder drag asks for, as one edit and one undo step.
+func (v *Viewer) reorderSceneNode(r *sceneReorder) {
+	n, parent := v.sv.nodeOf[r.pl], v.sv.nodeOf[r.parent]
+	e, at, ok := MoveNodeToEdit(v.fileText(v.ownFileOf(n)), n, parent, r.index)
+	if !ok || !v.sceneEditIn(v.ownFileOf(n), n, e) {
+		return
+	}
+	v.selectMoved(at)
 }
 
 // setInstProp writes a property of a part of a component as an at override in the use around it; the

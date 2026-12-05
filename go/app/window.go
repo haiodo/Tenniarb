@@ -88,21 +88,22 @@ type Viewer struct {
 	animMS     float64       // the average cost of a frame, ms
 	animOff    bool          // the playback is paused by the scrub of the inspector
 
-	press      press
-	dragAt     geometry.Point // the pointer of the move in flight, in session coordinates, for the classic drag preview
-	inline     *view.Editor
-	inlineMode editor.EditMode
-	activeText *swt.Text // a text field of the window that has the keyboard: clipboard commands go to it
-	popover    *g.Popover
-	outlineSig string
-	props      props
-	nav        navUI
-	insp       *inspector
-	search     search
-	docElem    *model.Element // the last element on the canvas that is not in a mounted file
-	docSel     []string       // its selected scene nodes, for the return from a mounted file
-	dragging   *model.Element // the outline row a drag started on
-	dropAt     [2]int         // where the drag was last over the outline
+	press        press
+	dragAt       geometry.Point // the pointer of the move in flight, in session coordinates, for the classic drag preview
+	inline       *view.Editor
+	inlineMode   editor.EditMode
+	activeText   *swt.Text // a text field of the window that has the keyboard: clipboard commands go to it
+	popover      *g.Popover
+	outlineSig   string
+	props        props
+	nav          navUI
+	insp         *inspector
+	search       search
+	docElem      *model.Element // the last element on the canvas that is not in a mounted file
+	docSel       []string       // its selected scene nodes, for the return from a mounted file
+	dragging     *model.Element // the outline row a drag started on
+	dropAt       [2]int         // where the drag was last over the outline
+	outlinePlace placeRow       // the placeholder row showing where that drag would land
 
 	recentColors []string // colours chosen in the picker, newest first
 

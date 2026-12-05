@@ -505,6 +505,69 @@ func MoveNodeIntoEdit(text string, n *scene.Node, delta int) (e TextEdit, at int
 	return TextEdit{lo.Start, hi.End, lo.New + text[lo.End:hi.Start] + hi.New}, at, true
 }
 
+// MoveNodeToEdit makes n the kid of parent at index among the file's kids, as one edit; at is n's
+// start in the new text. Inside its parent the index counts the kids without n; a flow drops pos.
+func MoveNodeToEdit(text string, n, parent *scene.Node, index int) (e TextEdit, at int, ok bool) {
+	if n == nil || parent == nil || parent.Kind == scene.KLink || parent.Range == (scene.Range{}) {
+		return TextEdit{}, 0, false
+	}
+	for p := parent; p != nil; p = p.Parent {
+		if p == n {
+			return TextEdit{}, 0, false
+		}
+	}
+	if n.Pos.File != parent.Pos.File || n.Range.End > len(text) || parent.Range.End > len(text) {
+		return TextEdit{}, 0, false
+	}
+	kids := editor.SceneKids(parent)
+	if n.Parent == parent {
+		kids = slices.DeleteFunc(slices.Clone(kids), func(k *scene.Node) bool { return k == n })
+	}
+	if index < 0 || index > len(kids) {
+		return TextEdit{}, 0, false
+	}
+	moved := movedText(text, n, parent)
+	rem := removeEdit(text, n.Range)
+	var ins TextEdit
+	switch {
+	case index == len(kids):
+		ins = InsertEdit(text, parent, moved)
+	default:
+		// between two kids: before the one at index, with the separator its line already has
+		anchor := kids[index].Range.Start
+		rest := text[:rem.Start] + text[rem.End:]
+		pos := anchor
+		if anchor > rem.Start {
+			pos -= rem.End - rem.Start
+		}
+		sep := "\n" + indentAt(rest, pos)
+		if !blank(rest[lineStart(rest, pos):pos]) {
+			sep = "; "
+		}
+		ins = TextEdit{anchor, anchor, moved + sep}
+	}
+	idx := strings.Index(ins.New, moved)
+	if idx < 0 {
+		return TextEdit{}, 0, false
+	}
+	lo, hi := ins, rem
+	if rem.Start < ins.Start {
+		lo, hi = rem, ins
+	}
+	if hi.Start < lo.End {
+		return TextEdit{}, 0, false
+	}
+	at = ins.Start + idx
+	if lo == rem { // the removal comes first: what it took shifts the inserted node
+		at = rem.Start + len(rem.New) + (ins.Start - rem.End) + idx
+	}
+	e = TextEdit{lo.Start, hi.End, lo.New + text[lo.End:hi.Start] + hi.New}
+	if e.New == text[e.Start:e.End] {
+		return TextEdit{}, 0, false // the node is already there
+	}
+	return e, at, true
+}
+
 // NodeText is the source of n as the Code section shows it: the lines after the first lose the
 // indentation of the line n starts on.
 func NodeText(text string, n *scene.Node) string {

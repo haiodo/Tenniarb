@@ -41,12 +41,16 @@ type itemsList struct {
 	grey       *swt.Color // the colour of instance rows in the theme greyDark
 	greyDark   bool
 
-	addCol  *g.Column // the column of the hover "+"
-	nameCol *g.Column // the column of the name, as wide as the pane
-	firstW  int       // the width of the name column
-	addW    int       // the width of the "+" column in points
-	addX    int       // the x of the "+" in the tree, for the tests
-	hover   *g.Node   // the row that shows the "+"
+	addCol    *g.Column // the column of the hover "+"
+	nameCol   *g.Column // the column of the name, as wide as the pane
+	firstW    int       // the width of the name column
+	addW      int       // the width of the "+" column in points
+	addX      int       // the x of the "+" in the tree, for the tests
+	hover     *g.Node   // the row that shows the "+"
+	dragScene string    // the path of the scene row being dragged
+	dragLabel string    // the label of that row, for its placeholder
+	dropAt    [2]int    // where the pointer last was over the tree
+	dropPlace placeRow  // the placeholder row showing where the drag would land
 }
 
 // mouseMoveFunc is a MouseMoveListener for the hover "+" of the item rows.
@@ -231,6 +235,7 @@ func (v *Viewer) rebuildItems() {
 	l.sig = sig
 	l.syncing = true
 	l.hover = nil
+	l.dropPlace.hide()
 	l.tree.Batch(func() {
 		l.tree.Clear()
 		v.addItemRows(l.tree.Node, rows)

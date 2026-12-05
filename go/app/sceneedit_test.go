@@ -479,3 +479,94 @@ func TestMoveNodeEdits(t *testing.T) {
 		t.Error("a node moved into the link before it")
 	}
 }
+
+// TestMoveNodeToEdit: a node goes among the kids of a parent by index, as one edit. The index counts the
+// kids without it inside its own parent; a link, the node itself or an ancestor takes nothing.
+func TestMoveNodeToEdit(t *testing.T) {
+	const text = "item P {\n  item A { pos 1 2; width 10 }\n  item B { width 20 }\n  item R {\n" +
+		"    auto-layout row\n    item X { width 5 }\n    item Y { width 5 }\n    item Z { width 5 }\n  }\n}\n"
+	tree, err := scene.LoadSource(t.TempDir(), "a.tenn", text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := tree.File("a.tenn")
+	node := func(path string) *scene.Node {
+		if n := NodeAt(file, path); n != nil {
+			return n
+		}
+		t.Fatalf("no %s in %s", path, text)
+		return nil
+	}
+	cases := []struct {
+		name   string
+		path   string
+		parent string
+		index  int
+		want   string
+		head   string
+	}{
+		{"B before A", "P.B", "P", 0,
+			"item P {\n  item B { width 20 }\n  item A { pos 1 2; width 10 }\n  item R {\n" +
+				"    auto-layout row\n    item X { width 5 }\n    item Y { width 5 }\n    item Z { width 5 }\n  }\n}\n", "item B {"},
+		{"A after R", "P.A", "P", 2,
+			"item P {\n  item B { width 20 }\n  item R {\n    auto-layout row\n    item X { width 5 }\n" +
+				"    item Y { width 5 }\n    item Z { width 5 }\n  }\n  item A { pos 1 2; width 10 }\n}\n", "item A {"},
+		{"A into the row, pos goes", "P.A", "P.R", 0,
+			"item P {\n  item B { width 20 }\n  item R {\n    auto-layout row\n    item A { width 10 }\n" +
+				"    item X { width 5 }\n    item Y { width 5 }\n    item Z { width 5 }\n  }\n}\n", "item A {"},
+		{"B into the row at the end", "P.B", "P.R", 3,
+			"item P {\n  item A { pos 1 2; width 10 }\n  item R {\n    auto-layout row\n    item X { width 5 }\n" +
+				"    item Y { width 5 }\n    item Z { width 5 }\n    item B { width 20 }\n  }\n}\n", "item B {"},
+		{"X to the middle", "P.R.X", "P.R", 1,
+			"item P {\n  item A { pos 1 2; width 10 }\n  item B { width 20 }\n  item R {\n    auto-layout row\n" +
+				"    item Y { width 5 }\n    item X { width 5 }\n    item Z { width 5 }\n  }\n}\n", "item X {"},
+	}
+	for _, c := range cases {
+		e, at, ok := MoveNodeToEdit(text, node(c.path), node(c.parent), c.index)
+		if !ok {
+			t.Errorf("%s: no edit", c.name)
+			continue
+		}
+		got := apply(text, e)
+		if got != c.want {
+			t.Errorf("%s:\n%s\nwant\n%s", c.name, got, c.want)
+			continue
+		}
+		if at < 0 || at >= len(got) || !strings.HasPrefix(got[at:], c.head) {
+			t.Errorf("%s: the moved node starts at %d, not at %q:\n%s", c.name, at, c.head, got[at:])
+		}
+		if _, err := scene.LoadSource(t.TempDir(), "a.tenn", got); err != nil {
+			t.Errorf("%s: the text no longer reads: %v", c.name, err)
+		}
+	}
+	// a node that is already there, a link, itself and an ancestor: no edit, and nothing to write
+	refused := []struct {
+		name   string
+		n      *scene.Node
+		parent *scene.Node
+		index  int
+	}{
+		{"already first", node("P.R.X"), node("P.R"), 0},
+		{"an ancestor", node("P"), node("P.R"), 0},
+		{"itself", node("P.R"), node("P.R"), 0},
+		{"the last kid after itself", node("P.B"), node("P"), 1},
+		{"no node", nil, node("P"), 0},
+		{"no parent", node("P.B"), nil, 0},
+	}
+	for _, c := range refused {
+		e, _, ok := MoveNodeToEdit(text, c.n, c.parent, c.index)
+		if ok || apply(text, e) != text {
+			t.Errorf("%s: the text changed:\n%s", c.name, apply(text, e))
+		}
+	}
+	// a link holds no kids
+	linkDoc := "item P {\n  item A\n  link A B\n  item B\n}\n"
+	ltree, err := scene.LoadSource(t.TempDir(), "a.tenn", linkDoc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lfile := ltree.File("a.tenn")
+	if _, _, ok := MoveNodeToEdit(linkDoc, NodeAt(lfile, "P.A"), NodeAt(lfile, "P.A.B"), 0); ok {
+		t.Error("a node moved into a link")
+	}
+}

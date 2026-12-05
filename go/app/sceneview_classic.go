@@ -323,10 +323,8 @@ func selectorStroke(r *gfx.Recorder, path *gfx.Path, color gfx.Color) {
 		color, gfx.Shadow{Blur: selectorBlur, Color: color, Screen: true})
 }
 
-// selectionPicture records the frames of the selected paths in the coordinates of the gfx scene, so a
-// pan or a zoom moves them with the content instead of leaving them a frame behind. green is the path of
-// the item being edited, if any. The classic preview - the rubber band, the line of a link being drawn -
-// comes after them, in the same coordinates.
+// selectionPicture records the frames of the selected paths in the gfx scene, so a pan moves them
+// with the content. green is the path of the item being edited; the lines of a drag come after.
 func (sv *sceneView) selectionPicture(sel []string, green string, links ...*gfx.Path) *gfx.Picture {
 	r := gfx.NewRecorder()
 	for _, p := range sel {
@@ -348,6 +346,12 @@ func (sv *sceneView) selectionPicture(sel []string, green string, links ...*gfx.
 	if sv.band != nil {
 		selectorStroke(r, selectorPath(*sv.band, 0), selectorBlue)
 	}
+	if p, ok := sv.reorderLine(); ok {
+		path := &gfx.Path{}
+		path.MoveTo(p[0].X, p[0].Y)
+		path.LineTo(p[1].X, p[1].Y)
+		r.StrokePath(path, gfx.StrokeStyle{Width: 2, MiterLimit: 10}, selectorBlue)
+	}
 	if sv.line != nil {
 		p := &gfx.Path{}
 		p.MoveTo(sv.line[0].X, sv.line[0].Y)
@@ -356,4 +360,41 @@ func (sv *sceneView) selectionPicture(sel []string, green string, links ...*gfx.
 			gfx.Shadow{Blur: selectorBlur, Color: selectorBlue, Screen: true})
 	}
 	return r.Finish()
+}
+
+// reorderLine is where the kid of a reorder drag lands: a line across the flow of its parent, in
+// the coordinates of the gfx scene. False before the pointer moved or when no sibling has a box.
+func (sv *sceneView) reorderLine() ([2]gfx.Point, bool) {
+	r := sv.reorder
+	if r == nil || !r.moved || r.parent == nil {
+		return [2]gfx.Point{}, false
+	}
+	// the leading edge of the sibling at the index, else the trailing edge of the last one before it
+	at, found := 0.0, false
+	for i, s := range r.sibs {
+		if s == nil || s.W <= 0 || s.H <= 0 {
+			continue
+		}
+		if i >= r.index {
+			at, found = s.Y, true
+			if !r.vert {
+				at = s.X
+			}
+			break
+		}
+		at, found = s.Y+s.H, true
+		if !r.vert {
+			at = s.X + s.W
+		}
+	}
+	if !found {
+		return [2]gfx.Point{}, false
+	}
+	par := r.parent
+	if r.vert {
+		x := par.X + sv.off.X
+		return [2]gfx.Point{{X: x, Y: at + sv.off.Y}, {X: x + par.W, Y: at + sv.off.Y}}, true
+	}
+	y := par.Y + sv.off.Y
+	return [2]gfx.Point{{X: at + sv.off.X, Y: y}, {X: at + sv.off.X, Y: y + par.H}}, true
 }

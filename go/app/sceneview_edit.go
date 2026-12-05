@@ -43,6 +43,11 @@ func (v *Viewer) sceneKey(name string) {
 	case "Delete", "Backspace":
 		v.deleteSceneNode()
 	case "Escape":
+		if v.sv != nil && v.sv.reorder != nil {
+			v.sv.reorder = nil // the drag writes nothing: the overlay goes, the text stays
+			v.drawSceneOverlay()
+			return
+		}
 		v.selectScene(nil)
 	}
 }

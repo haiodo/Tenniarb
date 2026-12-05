@@ -5,10 +5,12 @@ package app
 import (
 	"testing"
 
+	g "github.com/haiodo/gowt"
 	"github.com/haiodo/gowt/gfx"
 
 	"github.com/haiodo/tenniarb/go/editor"
 	"github.com/haiodo/tenniarb/go/model"
+	"github.com/haiodo/tenniarb/go/scene"
 )
 
 func TestClassicLinkSelectionFollowsDrawnPath(t *testing.T) {
@@ -98,5 +100,110 @@ func TestDeletedItemHasNoBox(t *testing.T) {
 	}
 	if sel := v.session.Selection(); len(sel) != 0 {
 		t.Errorf("the selection kept %d deleted items", len(sel))
+	}
+}
+
+// TestReorderStartOfFlowKids: a press on a kid of a row or a column starts a reorder among its
+// siblings; a free item, the kid of the element and a kid without siblings pan as before.
+func TestReorderStartOfFlowKids(t *testing.T) {
+	const text = "element \"E\" {\n  item Row { auto-layout row\n    item A { width 40; height 20 }\n    item B { width 40; height 20 }\n" +
+		"    item C { width 40; height 20 }\n  }\n  item Col { auto-layout column\n    item X { width 20; height 10 }\n    item Y { width 20; height 10 }\n  }\n" +
+		"  item Free { pos 0 200; width 30; height 30 }\n  item Lone { auto-layout column; item Only { width 10; height 10 } }\n}\n"
+	v, sv, _ := classicView(t, text)
+	pl := func(path string) *scene.Placed { return sv.byNode[NodeAt(sv.node, path)] }
+	a, c := pl("Row.A"), pl("Row.C")
+	if a == nil || c == nil {
+		t.Fatalf("the row has no kids of its own: %v", sv.byNode)
+	}
+	row := sv.reorderStart(pl("Row.B"))
+	if row == nil {
+		t.Fatal("no reorder on a kid of a row")
+	}
+	if row.parent != pl("Row") || row.vert {
+		t.Errorf("reorder in %v (vertical %v), want the row laid out across", row.parent, row.vert)
+	}
+	if len(row.sibs) != 2 || row.sibs[0] != a || row.sibs[1] != c {
+		t.Errorf("siblings %v, want the two other kids of the row", row.sibs)
+	}
+	if got := reorderIndex(row.sibs, gfx.Point{X: a.X - 1}, false); got != 0 {
+		t.Errorf("left of the first kid: index %d, want 0", got)
+	}
+	if got := reorderIndex(row.sibs, gfx.Point{X: a.X + a.W/2 + 1}, false); got != 1 {
+		t.Errorf("past the middle of the first kid: index %d, want 1", got)
+	}
+	if got := reorderIndex(row.sibs, gfx.Point{X: c.X + c.W + 1}, false); got != 2 {
+		t.Errorf("past the last kid: index %d, want 2", got)
+	}
+	col := sv.reorderStart(pl("Col.Y"))
+	if col == nil || !col.vert {
+		t.Fatalf("reorder in a column: %v", col)
+	}
+	x := pl("Col.X")
+	if got := reorderIndex(col.sibs, gfx.Point{Y: x.Y + x.H/2 + 1}, true); got != 1 {
+		t.Errorf("past the middle of the first kid of a column: index %d, want 1", got)
+	}
+	// the line of the drag lands where the kid would go, across the flow and as long as the parent
+	sv.reorder = row
+	row.index, row.moved = 1, true
+	line, ok := sv.reorderLine()
+	rowBox := pl("Row")
+	if !ok || line[0].X != c.X+sv.off.X || line[0].Y != rowBox.Y+sv.off.Y || line[1].Y != rowBox.Y+rowBox.H+sv.off.Y {
+		t.Errorf("the line of a row at 1 is %v, want a vertical one at %v over the row", line, c.X+sv.off.X)
+	}
+	sv.reorder = col
+	col.index, col.moved = 1, true
+	line, ok = sv.reorderLine()
+	colBox := pl("Col")
+	y := pl("Col.Y").Y
+	if !ok || line[0].Y != y+sv.off.Y || line[0].X != colBox.X+sv.off.X || line[1].X != colBox.X+colBox.W+sv.off.X {
+		t.Errorf("the line of a column at 1 is %v, want a horizontal one at %v over the column", line, y+sv.off.Y)
+	}
+	// a sibling with no box, as a link is, keeps the place of the one before it
+	withLink := []*scene.Placed{{X: 0, W: 40, H: 20}, nil, {X: 100, W: 40, H: 20}}
+	if got := reorderIndex(withLink, gfx.Point{X: 60}, false); got != 1 {
+		t.Errorf("a sibling with no box: index %d, want 1", got)
+	}
+	for _, path := range []string{"Row", "Free", "Lone.Only"} {
+		if r := sv.reorderStart(pl(path)); r != nil {
+			t.Errorf("%s starts a reorder: %v", path, r)
+		}
+	}
+	if sv.reorderStart(nil) != nil {
+		t.Error("a press on nothing starts a reorder")
+	}
+	_ = v
+}
+
+// A press reorders a flow kid only when it is already selected: a press on a kid of the selected
+// container moves the container, and with nothing selected the press selects the kid and pans.
+func TestScenePressReorderNeedsSelection(t *testing.T) {
+	const text = "element \"E\" {\n  item Row { auto-layout row\n    item A { width 40; height 20 }\n    item B { width 40; height 20 }\n" +
+		"    item C { width 40; height 20 }\n  }\n}\n"
+	v, sv, _ := classicView(t, text)
+	pl := func(path string) *scene.Placed { return sv.byNode[NodeAt(sv.node, path)] }
+	b := pl("Row.B")
+	if b == nil {
+		t.Fatal("the row has no B")
+	}
+	at := gfx.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+	cases := []struct {
+		name    string
+		sel     []string
+		hit     *scene.Placed
+		move    *scene.Placed
+		reorder bool
+	}{
+		{"selected kid reorders", []string{"Row.B"}, b, nil, true},
+		{"selected container moves", []string{"Row"}, pl("Row"), pl("Row"), false},
+		{"nothing selected selects the kid", nil, b, nil, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			v.selectScene(c.sel)
+			hit, move, reorder := v.scenePressPlan(at, g.Mods{}, 1)
+			if hit != c.hit || move != c.move || (reorder != nil) != c.reorder {
+				t.Fatalf("hit %v, move %v, reorder %v; want hit %v, move %v, reorder %v", hit, move, reorder, c.hit, c.move, c.reorder)
+			}
+		})
 	}
 }

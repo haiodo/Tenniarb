@@ -13,8 +13,8 @@
 ### CLS-02 Добавление item и связи
 
 - Go: `Edit > Add > New Item`, `New Linked Item`, `Linked Styled Item`. При выборе item связанный вариант создаёт исходящую связь, styled-вариант копирует свойства.
-- Go и Web: Tab на classic canvas и в Outline добавляет top-level `Untitled N` без parent item и Link, выбирает его и создаёт отдельный undo. Повторный Tab добавляет sibling, существующие стили не меняются.
-- Swift: Tab на classic canvas и в Outline при выбранном item добавляет новый item ребёнком diagram и исходящую Link от прежнего выбранного, затем выбирает новый item; повторный Tab продолжает цепочку. Option+Tab копирует свойства прежнего выбранного item. При пустом выборе добавляется свободный item без Link. Каждый Tab - один undo для item и Link, существующие стили не меняются.
+- Go, Swift и Web: Tab на classic canvas при выбранном item добавляет новый item ребёнком diagram и исходящую Link от прежнего выбранного, затем выбирает новый item; повторный Tab продолжает цепочку. Option+Tab копирует свойства прежнего выбранного item. При пустом выборе добавляется свободный item без Link. Каждый Tab - один undo для item и Link, существующие стили не меняются.
+- Go и Web, Outline: Tab добавляет top-level `Untitled N` без parent item и Link и отдельный undo. Swift в Outline вызывает тот же `addNewItem`, что и на холсте, то есть со связью.
 - Перетаскивание с Ctrl на macOS или Ctrl+Alt при PC-раскладке от выбранного item к другому item создаёт связь при отпускании. Связь на себя не создаётся. Источник документа владеет новыми item и связью, операция доступна для undo.
 - На macOS Ctrl с левой кнопкой начинает рисование связи без открытия контекстного меню. Правая кнопка и вызов меню с клавиатуры сохраняют контекстное меню. Проверка требует нативного события мыши.
 - Источники: Go [items.go](../../go/editor/items.go), [input.go](../../go/editor/input.go). Swift `addTopItem`, `addNewItem` в [SceneDrawView.swift](../../Tenniarb/SceneDrawView.swift). Web [session.ts](../../web/packages/editor/src/session.ts). Проверки: [scenario_test.go](../../go/editor/scenario_test.go), [SceneDrawViewCommandTests.swift](../../TenniarbTests/SceneDrawViewCommandTests.swift), [session.test.ts](../../web/packages/editor/test/session.test.ts).
@@ -76,9 +76,12 @@
 
 ### SCN-03 Перемещение и изменение заголовка
 
-- Вход: drag выбранного узла и двойной щелчок заголовка. Перетаскивание узла потока перемещает ближайшего свободно позиционированного предка.
+- Вход: drag выбранного узла и двойной щелчок заголовка. Перетаскивание узла, у которого нет свободной позиции, перемещает ближайшего свободно позиционированного предка.
 - Результат: во время drag показывается предварительная геометрия, связи следуют за концами. При отпускании записывается `pos` или override `at`. Заголовок записывается в источник либо override адресуемой части экземпляра. Отказ правки не должен оставлять промежуточную геометрию.
-- Источники: Go [sceneedit.go](../../go/app/sceneedit.go), [sceneview_edit.go](../../go/app/sceneview_edit.go). Swift [SceneCanvasView.swift](../../Tenniarb/SceneCanvasView.swift). Проверки: [SceneCanvasEditTests.swift](../../TenniarbTests/SceneCanvasEditTests.swift), [sceneedit_test.go](../../go/app/sceneedit_test.go).
+- Предварительная геометрия держит узел под указателем: смещение свободного узла задаётся в координатах экрана (`Placed.X/Y`), а не в трансформации gfx, которая относительна родителя. Смещение получает всё поддерево, поэтому рамка выбранного потомка идёт за перетаскиваемым предком.
+- Рамка выбора служит и зоной захвата: нажатие в 5 точках вокруг свободного узла начинает перетаскивание, даже если сама фигура тоньше рамки; вне этой полосы нажатие выбирает узел под ним.
+- Перетаскивание узла, который не свободен и лежит в потоке (`row`, `column`), меняет его место среди соседей: во время drag показывается линия вставки, при отпускании порядок пишется в текст одним undo-шагом. `pos` при этом не пишется; узел внутри `use` и узел чужого файла не переставляются.
+- Источники: Go [sceneedit.go](../../go/app/sceneedit.go), [sceneview_edit.go](../../go/app/sceneview_edit.go), [build.go `MoveItem`](../../go/scene/build.go), [sceneview_pointer.go](../../go/app/sceneview_pointer.go). Swift [SceneCanvasView.swift](../../Tenniarb/SceneCanvasView.swift). Проверки: [SceneCanvasEditTests.swift](../../TenniarbTests/SceneCanvasEditTests.swift), [sceneedit_test.go](../../go/app/sceneedit_test.go), [geom_test.go](../../go/app/geom_test.go). Перестановка потоковых детей перетаскиванием на холсте и захват узла с рамки в Swift не портированы.
 
 ### SCN-03a Создание связи
 

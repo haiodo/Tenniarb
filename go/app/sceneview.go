@@ -32,6 +32,7 @@ type sceneView struct {
 	off          gfx.Point                 // gfx scene = content + off
 	w, h         float64
 	drag         sceneDrag
+	reorder      *sceneReorder // a kid of a flow layout dragged among its siblings
 
 	// The classic preview, in gfx scene coordinates: the rubber band, the line of a link being drawn and
 	// where the dragged boxes were when the press started.
@@ -96,7 +97,18 @@ type instRef struct {
 type sceneDrag struct {
 	pl     *scene.Placed
 	from   gfx.Point // scene point of the press
-	ox, oy float64   // the place of the node at the press, in its parent
+	ox, oy float64   // the node at the press, in the coordinates of the root
+	moved  bool
+}
+
+// sceneReorder is a drag of a kid of a flow layout: it changes places among its siblings, and the
+// release writes the order.
+type sceneReorder struct {
+	pl     *scene.Placed
+	parent *scene.Placed
+	sibs   []*scene.Placed // the kids of the parent but pl, in file order; nil for one with no box
+	index  int             // where pl lands among them
+	vert   bool            // the flow runs down
 	moved  bool
 }
 
@@ -123,6 +135,7 @@ func (v *Viewer) realizeScene() {
 		}
 		if cached {
 			sv.drag = sceneDrag{}
+			sv.reorder = nil
 			tx.Add(nil, sv.root)
 			v.nextID = sv.next
 			return

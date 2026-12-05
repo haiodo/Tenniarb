@@ -2,6 +2,11 @@
 
 package app
 
+import (
+	"github.com/haiodo/tenniarb/go/editor"
+	"github.com/haiodo/tenniarb/go/scene"
+)
+
 // moveNodeBy is Cmd+Alt+Up/Down on a scene node: the node changes places with the sibling before or
 // after it, as one text edit and one undo step. The selection follows the node.
 func (v *Viewer) moveNodeBy(delta int) {
@@ -28,6 +33,29 @@ func (v *Viewer) moveNodeInto(delta int) {
 		return
 	}
 	v.selectMoved(at)
+}
+
+// moveSceneRow writes a scene row dropped on target in zone as one edit and one undo step. A node
+// of another file or a drop that changes nothing keeps the text.
+func (v *Viewer) moveSceneRow(dragged, target *scene.Node, zone editor.DropZone) bool {
+	if dragged == nil || v.ownFileOf(dragged) != v.rel() {
+		return false
+	}
+	var top *scene.Node
+	if v.sv != nil {
+		top = v.sv.node
+	}
+	parent, index, _, _, ok := sceneRowPlace(dragged, target, zone, top)
+	if !ok {
+		return false
+	}
+	file := v.ownFileOf(dragged)
+	e, at, ok := MoveNodeToEdit(v.fileText(file), dragged, parent, index)
+	if !ok || !v.sceneEditIn(file, dragged, e) {
+		return false
+	}
+	v.selectMoved(at)
+	return true
 }
 
 // moveSelected is Element > Move Up/Down: the selected node of a scene, else the element.
