@@ -244,6 +244,20 @@ func TestWorkspaceCards(t *testing.T) {
 			if narrow && !app.Find(qa.ID("sidebar-more")).Exists() {
 				t.Fatalf("sidebar width %d: the narrow sidebar has no More", sidebar.Bounds[2])
 			}
+			if wide {
+				var last qa.Node
+				for _, id := range ids[1:] {
+					if e := app.Find(qa.ID(id)); e.Exists() && e.Node().Visible {
+						last = e.Node()
+					}
+				}
+				if last.ID == "" {
+					t.Fatal("wide sidebar: no trailing actions")
+				}
+				if gap := sidebar.Bounds[0] + sidebar.Bounds[2] - (last.Bounds[0] + last.Bounds[2]); gap < 3 || gap > 5 {
+					t.Fatalf("sidebar width %d: %s ends %d points before the sidebar edge, want 4", sidebar.Bounds[2], last.ID, gap)
+				}
+			}
 		}
 		app.State("command", "name", "sidebar-width", "width", 360)
 		app.Settle()
@@ -327,7 +341,7 @@ func TestWorkspaceCards(t *testing.T) {
 			want := width
 			if width == 200 {
 				itemWidth := app.Find(qa.ID("toggle-sidebar")).Node().Bounds[2]
-				want = 92 + 3*itemWidth // the working sidebar minimum from the measured native item
+				want = 92 + 3*itemWidth + 4 // the working sidebar minimum from the measured native item, trailing padding included
 			}
 			if got := app.Find(qa.ID("sidebar")).Node().Bounds[2]; got != want {
 				t.Fatalf("sidebar drag to %d produced width %d, want %d", width, got, want)

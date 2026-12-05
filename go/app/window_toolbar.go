@@ -64,29 +64,22 @@ func (v *Viewer) measuredSidebarItemWidth() int {
 	return 36
 }
 
-func sidebarMinWidth(itemWidth int) int         { return 92 + 3*itemWidth }
-func sidebarMoreRight(itemWidth, slots int) int { return 92 + (slots+2)*itemWidth }
+// sidebarRequiredWidth leaves room for the leading item, the visible actions and the native
+// trailing padding.
+func sidebarRequiredWidth(itemWidth, actions int) int { return 92 + (actions+2)*itemWidth + 4 }
+
+func sidebarMinWidth(itemWidth int) int { return sidebarRequiredWidth(itemWidth, 1) }
 
 func sidebarToolbarSlots(width, itemWidth int) int {
 	for n := 3; n > 0; n-- {
-		if sidebarMoreRight(itemWidth, n) <= width+2 {
+		if sidebarRequiredWidth(itemWidth, n) <= width+2 {
 			return n
 		}
 	}
 	return 0
 }
 
-func sidebarPlusFits(width, itemWidth int) bool {
-	return width >= 288 && sidebarToolbarSlots(width, itemWidth) == 3 && sidebarMoreRight(itemWidth, 3) <= width+2
-}
-
-func sidebarToolbarVariant(width, itemWidth int) int {
-	slots := sidebarToolbarSlots(width, itemWidth)
-	if slots == 3 && !sidebarPlusFits(width, itemWidth) {
-		return 4
-	}
-	return slots
-}
+func sidebarToolbarVariant(width, itemWidth int) int { return sidebarToolbarSlots(width, itemWidth) }
 
 func (v *Viewer) updateSidebarToolbar() {
 	if v.win == nil || v.win.Unwrap().IsDisposed() {
@@ -126,19 +119,17 @@ func (v *Viewer) sidebarToolbarItems(width, itemWidth int) []look.ToolbarItem {
 	}
 	hide := look.ToolbarItem{Title: "Hide Sidebar", Symbol: "sidebar.left", Sidebar: true, SidebarLead: true, Plain: true, Small: true, ID: "toggle-sidebar", OnClick: v.toggleSidebar}
 	actions := []look.ToolbarItem{
-		{Title: "New Element", Symbol: "plus", Sidebar: true, Plain: true, Small: true, ID: "new-element", OnClick: func() { v.addElement(v.state.Current) }},
-		{Title: "Delete Element", Symbol: "minus", Sidebar: true, Plain: true, Small: true, ID: "delete-element", OnClick: v.removeElement},
-		{Title: "Items", Symbol: "list.bullet", Sidebar: true, Plain: true, Small: true, ID: "toggle-items", OnClick: v.toggleItems},
+		{Title: "New Element", Symbol: "plus", SidebarTrailing: true, Plain: true, Small: true, ID: "new-element", OnClick: func() { v.addElement(v.state.Current) }},
+		{Title: "Delete Element", Symbol: "minus", SidebarTrailing: true, Plain: true, Small: true, ID: "delete-element", OnClick: v.removeElement},
+		{Title: "Items", Symbol: "list.bullet", SidebarTrailing: true, Plain: true, Small: true, ID: "toggle-items", OnClick: v.toggleItems},
 	}
-	more := look.ToolbarItem{Title: "More", Symbol: "ellipsis", Sidebar: true, Plain: true, Small: true, ID: "sidebar-more", OnClick: v.sidebarMore.Show}
+	more := look.ToolbarItem{Title: "More", Symbol: "ellipsis", SidebarTrailing: true, Plain: true, Small: true, ID: "sidebar-more", OnClick: v.sidebarMore.Show}
 	variant := sidebarToolbarVariant(width, itemWidth)
 	v.sidebarVariant = variant
 	items := []look.ToolbarItem{hide}
 	switch variant {
 	case 3:
 		return append(items, actions...)
-	case 4:
-		return append(items, actions[0], actions[1], more)
 	case 2:
 		return append(items, actions[0], more)
 	case 1:
