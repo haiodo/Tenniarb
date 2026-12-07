@@ -1,6 +1,6 @@
 {
   "element": "Gradients",
-  "height": 523,
+  "height": 564,
   "links": [],
   "nodes": [
     {
@@ -19,7 +19,7 @@
         0
       ],
       "rect": {
-        "h": 523,
+        "h": 564,
         "w": 1000,
         "x": 0,
         "y": 0
@@ -45,7 +45,7 @@
         0
       ],
       "rect": {
-        "h": 523,
+        "h": 564,
         "w": 1000,
         "x": 0,
         "y": 0
@@ -71,8 +71,8 @@
         0
       ],
       "rect": {
-        "h": 40,
-        "w": 278,
+        "h": 61,
+        "w": 285.2,
         "x": 36,
         "y": 36
       },
@@ -82,8 +82,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -91,14 +91,14 @@
       "opacity": 1,
       "path": "canvas.Head.Title",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 23,
-        "w": 278,
+        "h": 34,
+        "w": 285.2,
         "x": 36,
         "y": 36
       },
@@ -110,8 +110,8 @@
       "textColor": "#000000"
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -119,16 +119,16 @@
       "opacity": 1,
       "path": "canvas.Head.Note",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 188,
+        "h": 23,
+        "w": 195.2,
         "x": 36,
-        "y": 63
+        "y": 74
       },
       "rotate": 0,
       "shadows": [],
@@ -156,7 +156,7 @@
         "h": 144,
         "w": 700,
         "x": 36,
-        "y": 100
+        "y": 121
       },
       "rotate": 0,
       "shadows": [],
@@ -198,7 +198,7 @@
         "h": 144,
         "w": 220,
         "x": 36,
-        "y": 100
+        "y": 121
       },
       "rotate": 0,
       "shadows": [
@@ -213,8 +213,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -222,16 +222,16 @@
       "opacity": 1,
       "path": "canvas.Tiles.Sunset.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 16,
-        "w": 99,
+        "h": 26,
+        "w": 107,
         "x": 52,
-        "y": 200
+        "y": 202
       },
       "rotate": 0,
       "shadows": [],
@@ -241,8 +241,8 @@
       "textColor": "#ffffff"
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -250,16 +250,16 @@
       "opacity": 1,
       "path": "canvas.Tiles.Sunset.n",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 12,
-        "w": 185,
+        "h": 21,
+        "w": 192.8,
         "x": 52,
-        "y": 216
+        "y": 228
       },
       "rotate": 0,
       "shadows": [],
@@ -299,7 +299,7 @@
         "h": 144,
         "w": 220,
         "x": 276,
-        "y": 100
+        "y": 121
       },
       "rotate": 0,
       "shadows": [
@@ -314,8 +314,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -323,16 +323,16 @@
       "opacity": 1,
       "path": "canvas.Tiles.Mint.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 16,
-        "w": 90,
+        "h": 26,
+        "w": 98,
         "x": 292,
-        "y": 200
+        "y": 202
       },
       "rotate": 0,
       "shadows": [],
@@ -342,8 +342,8 @@
       "textColor": "#ffffff"
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -351,16 +351,16 @@
       "opacity": 1,
       "path": "canvas.Tiles.Mint.n",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 12,
-        "w": 152,
+        "h": 21,
+        "w": 159.8,
         "x": 292,
-        "y": 216
+        "y": 228
       },
       "rotate": 0,
       "shadows": [],
@@ -400,7 +400,7 @@
         "h": 144,
         "w": 220,
         "x": 516,
-        "y": 100
+        "y": 121
       },
       "rotate": 0,
       "shadows": [
@@ -415,8 +415,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -424,16 +424,16 @@
       "opacity": 1,
       "path": "canvas.Tiles.Paper.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 16,
-        "w": 81,
+        "h": 26,
+        "w": 89,
         "x": 532,
-        "y": 200
+        "y": 202
       },
       "rotate": 0,
       "shadows": [],
@@ -443,8 +443,8 @@
       "textColor": "#0f121a"
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -452,16 +452,16 @@
       "opacity": 1,
       "path": "canvas.Tiles.Paper.n",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 12,
-        "w": 198,
+        "h": 21,
+        "w": 206,
         "x": 532,
-        "y": 216
+        "y": 228
       },
       "rotate": 0,
       "shadows": [],
@@ -486,10 +486,10 @@
         14
       ],
       "rect": {
-        "h": 163,
+        "h": 173,
         "w": 928,
         "x": 36,
-        "y": 268
+        "y": 289
       },
       "rotate": 0,
       "shadows": [],
@@ -497,8 +497,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -506,16 +506,16 @@
       "opacity": 1,
       "path": "canvas.Shadows.Lab",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 15,
-        "w": 236,
+        "h": 25,
+        "w": 243.2,
         "x": 60,
-        "y": 292
+        "y": 313
       },
       "rotate": 0,
       "shadows": [],
@@ -543,7 +543,7 @@
         "h": 84,
         "w": 846,
         "x": 60,
-        "y": 323
+        "y": 354
       },
       "rotate": 0,
       "shadows": [],
@@ -569,7 +569,7 @@
         "h": 84,
         "w": 150,
         "x": 60,
-        "y": 323
+        "y": 354
       },
       "rotate": 0,
       "shadows": [
@@ -584,8 +584,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -593,16 +593,16 @@
       "opacity": 1,
       "path": "canvas.Shadows.Row.Soft.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 29,
+        "h": 23,
+        "w": 36.8,
         "x": 72,
-        "y": 335
+        "y": 366
       },
       "rotate": 0,
       "shadows": [],
@@ -630,7 +630,7 @@
         "h": 84,
         "w": 150,
         "x": 234,
-        "y": 323
+        "y": 354
       },
       "rotate": 0,
       "shadows": [
@@ -645,8 +645,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -654,16 +654,16 @@
       "opacity": 1,
       "path": "canvas.Shadows.Row.Deep.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 65,
+        "h": 23,
+        "w": 72.8,
         "x": 246,
-        "y": 335
+        "y": 366
       },
       "rotate": 0,
       "shadows": [],
@@ -691,7 +691,7 @@
         "h": 84,
         "w": 150,
         "x": 408,
-        "y": 323
+        "y": 354
       },
       "rotate": 0,
       "shadows": [
@@ -706,8 +706,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -715,16 +715,16 @@
       "opacity": 1,
       "path": "canvas.Shadows.Row.Hard.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 80,
+        "h": 23,
+        "w": 87.2,
         "x": 420,
-        "y": 335
+        "y": 366
       },
       "rotate": 0,
       "shadows": [],
@@ -764,7 +764,7 @@
         "h": 84,
         "w": 150,
         "x": 582,
-        "y": 323
+        "y": 354
       },
       "rotate": 0,
       "shadows": [
@@ -779,8 +779,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -788,16 +788,16 @@
       "opacity": 1,
       "path": "canvas.Shadows.Row.Tinted.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 58,
+        "h": 23,
+        "w": 65.6,
         "x": 594,
-        "y": 335
+        "y": 366
       },
       "rotate": 0,
       "shadows": [],
@@ -825,7 +825,7 @@
         "h": 84,
         "w": 150,
         "x": 756,
-        "y": 323
+        "y": 354
       },
       "rotate": 0,
       "shadows": [
@@ -840,8 +840,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -849,16 +849,16 @@
       "opacity": 1,
       "path": "canvas.Shadows.Row.Outlined.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 80,
+        "h": 23,
+        "w": 87.2,
         "x": 768,
-        "y": 335
+        "y": 366
       },
       "rotate": 0,
       "shadows": [],
@@ -883,10 +883,10 @@
         0
       ],
       "rect": {
-        "h": 32,
-        "w": 194,
+        "h": 42,
+        "w": 209.2,
         "x": 36,
-        "y": 455
+        "y": 486
       },
       "rotate": 0,
       "shadows": [],
@@ -921,10 +921,10 @@
         8
       ],
       "rect": {
-        "h": 32,
-        "w": 91,
+        "h": 42,
+        "w": 98.6,
         "x": 36,
-        "y": 455
+        "y": 486
       },
       "rotate": 0,
       "shadows": [
@@ -939,8 +939,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -948,16 +948,16 @@
       "opacity": 1,
       "path": "canvas.Actions.Primary.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 14,
-        "w": 55,
+        "h": 24,
+        "w": 62.6,
         "x": 54,
-        "y": 464
+        "y": 495
       },
       "rotate": 0,
       "shadows": [],
@@ -982,10 +982,10 @@
         7.5
       ],
       "rect": {
-        "h": 32,
-        "w": 91,
-        "x": 139,
-        "y": 455
+        "h": 42,
+        "w": 98.6,
+        "x": 146.6,
+        "y": 486
       },
       "rotate": 0,
       "shadows": [],
@@ -993,8 +993,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -1002,16 +1002,16 @@
       "opacity": 1,
       "path": "canvas.Actions.Ghost.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 14,
-        "w": 55,
-        "x": 157,
-        "y": 464
+        "h": 24,
+        "w": 62.6,
+        "x": 164.6,
+        "y": 495
       },
       "rotate": 0,
       "shadows": [],

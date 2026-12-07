@@ -197,20 +197,14 @@ func TestClassicIgnoresBadValues(t *testing.T) {
 	}
 }
 
-// A link whose end the item list does not hold is a warning in a classic diagram: the persistence
-// fixtures keep such links, and the old renderer drew the rest of the file.
-func TestClassicBrokenLinkWarns(t *testing.T) {
-	screen, _ := buildClassic(t, `element "E" {
+// A link whose end the item list does not hold cannot be drawn: that is a defect of the structure, not a
+// value the engine could not use, so it is an error in a classic diagram too.
+func TestClassicBrokenLinkIsAnError(t *testing.T) {
+	_, err := scene.LoadSource(t.TempDir(), "e.tenn", `element "E" {
   item A { pos 0 0 }
   link "A" "Gone"
-}`, classicStub(nil, nil))
-	found := false
-	for _, w := range screen.Warnings {
-		if strings.Contains(w.Msg, "both ends must be items") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("no warning for the broken link: %v", screen.Warnings)
+}`)
+	if err == nil || !strings.Contains(err.Error(), "both ends must be items") {
+		t.Errorf("link to a missing item: err = %v", err)
 	}
 }

@@ -67,6 +67,17 @@ func withBlock(cmd *tenn.Node, body []*tenn.Node) *tenn.Node {
 	return cmd
 }
 
+// leafStyle keeps the geometry of the design: a pen leaf has no inset, no radius and no border of its
+// own, and spec 5g gives every leaf the classic ones.
+func leafStyle() *tenn.Node {
+	leaf := tenn.NewCommand("leaf", tenn.NewBlockExpr(
+		tenn.NewCommand("corner-radius", tenn.NewIdent("0")),
+		tenn.NewCommand("border-color", tenn.NewIdent("transparent")),
+		tenn.NewCommand("padding", tenn.NewIdent("0")),
+	))
+	return tenn.NewCommand("styles", tenn.NewBlockExpr(leaf))
+}
+
 func (r *Result) emitNode(n *Node) *tenn.Node {
 	var body []*tenn.Node
 	for _, p := range n.Props {
@@ -154,6 +165,7 @@ func (r *Result) Tenn(f *File) string {
 	for _, lib := range imports {
 		stmts.Add(tenn.NewCommand("element", tenn.NewStrNode(f.mountAlias(lib)), tenn.NewIdent(scene.FromFileFlag), tenn.NewStrNode(lib.Name+".tenn")))
 	}
+	stmts.Add(leafStyle())
 	for _, p := range f.rootContext() {
 		stmts.Add(propNode(p))
 	}

@@ -137,23 +137,24 @@ test("body: a heading, a list, a code block, a quote and inline looks", () => {
   assert.match(of("Head").font, /700 22px/);
   assert.match(of("bold").font, /700 16px/);
   assert.match(of("code").font, /16px Menlo/);
-  // A bullet keeps its marker at 16, its text merging with it in the same font.
+  // A bullet of a classic body stands where the text does: the 4 points of the body padding.
   assert.equal(of("• one").font, "16px Helvetica, Arial, sans-serif");
-  assert.equal(of("• one").x, 16);
-  // The quote keeps its text at 12, and its bar is 3 wide.
-  assert.equal(of("quoted").x, 12);
+  assert.equal(of("• one").x, 4);
+  // The quote keeps its text at 12 past the bar, and its bar is 3 wide.
+  assert.equal(of("quoted").x, 16);
   const bar = rects.find((r) => r.w === 3);
   assert.ok(bar !== undefined, "the quote bar");
   assert.equal(bar.fill, "rgb(189,189,189)");
-  // The code block is monospaced over a background across the item width.
+  // The code block is monospaced over a background across the body inside its padding.
   assert.match(of("x := 1").font, /16px Menlo/);
-  const bg = rects.find((r) => r.fill === "rgb(238,238,238)" && r.w === 300);
+  const bg = rects.find((r) => r.fill === "rgb(238,238,238)" && r.w === 292);
   assert.ok(bg !== undefined, `the code background in ${JSON.stringify(rects)}`);
-  assert.equal(bg.h, 17);
+  assert.equal(bg.h, 19);
 });
 
 test("body: height of a title line plus the body lines and gaps", () => {
-  // Layout context: no padding. Title 19, a body line of 16 points 17, a gap of 5 between blocks.
+  // A leaf takes the classic profile: the padding of 4, the title line of 18 points 22, a body line of
+  // 16 points 19, a gap of 5 between blocks.
   const s = scene(`element "E" {
     item "Col" {
         auto-layout column
@@ -180,13 +181,13 @@ test("body: height of a title line plus the body lines and gaps", () => {
         } }
     }
 }`);
-  assert.equal(height(s, "A"), 19 + 17);
-  assert.equal(height(s, "B"), 19 + 2 * 17);
-  assert.equal(height(s, "G"), 19 + 17 + 5 + 17);
-  assert.equal(height(s, "L"), 19 + 2 * 17);
-  // A heading adds 10 (h1, 6 + 6 points, so a line of 23) or 6 (h2, 21) to the gap of a block.
-  assert.equal(height(s, "H1"), 19 + 17 + 5 + 10 + 23);
-  assert.equal(height(s, "H2"), 19 + 17 + 5 + 6 + 21);
+  assert.equal(height(s, "A"), 4 + 22 + 19 + 4);
+  assert.equal(height(s, "B"), 4 + 22 + 2 * 19 + 4);
+  assert.equal(height(s, "G"), 4 + 22 + 19 + 5 + 19 + 4);
+  assert.equal(height(s, "L"), 4 + 22 + 2 * 19 + 4);
+  // A heading adds 10 to the gap of a block (h1, 6 + 6 points, and a line of 26) or 6 (h2, 24).
+  assert.equal(height(s, "H1"), 4 + 22 + 19 + 5 + 10 + 26 + 4);
+  assert.equal(height(s, "H2"), 4 + 22 + 19 + 5 + 6 + 24 + 4);
 });
 
 test("body: a wrapped bullet hangs at the width of its marker", () => {
@@ -197,16 +198,16 @@ test("body: a wrapped bullet hangs at the width of its marker", () => {
   assert.deepEqual(
     texts.map((it) => [it.text, it.x]),
     [
-      ["• word ", 16],
-      ["word ", 16 + 2 * 9.6],
-      ["word ", 16 + 2 * 9.6],
-      ["word", 16 + 2 * 9.6],
+      ["• word ", 4],
+      ["word ", 23.2],
+      ["word ", 23.2],
+      ["word", 23.2],
     ],
   );
 });
 
 test("body: without a width the item grows to the widest line", () => {
-  // 4 and 6 runes at 9.6 points, no padding in a layout context.
+  // 4 and 6 runes at 9.6 points and the 4 points of the body padding on each side.
   const s = scene(`element "E" {
     item "Col" {
         auto-layout column
@@ -214,8 +215,8 @@ test("body: without a width the item grows to the widest line", () => {
         item "L" { title "T"; body "aaaaaa" }
     }
 }`);
-  assert.equal(width(s, "S"), 39);
-  assert.equal(width(s, "L"), 58);
+  assert.equal(width(s, "S"), 46.4);
+  assert.equal(width(s, "L"), 65.6);
 });
 
 test("body: a box that holds items shows them instead of its body", () => {
@@ -231,8 +232,8 @@ test("body: a box that holds items shows them instead of its body", () => {
         }
     }
 }`);
-  // Padding 20, the title line 19, padding 20: the body of a container is not drawn.
-  assert.equal(height(s, "Card"), 20 + 19 + 20);
+  // Padding 20, the title of the child 4 + 22 + 4, padding 20: the body of a container is not drawn.
+  assert.equal(height(s, "Card"), 20 + 30 + 20);
   const { texts } = painted(s);
   const title = texts.find((it) => it.text === "Head");
   assert.ok(title !== undefined, "the title of the child is drawn");
@@ -250,8 +251,9 @@ test("body: a body on a container does not change its height", () => {
         body "one two three four five"
     }
 }`);
-  // Title 19, padding 20; the five lines of the body would add 5 * 17 if it were drawn.
-  assert.equal(height(s, "Card"), 10 + 19 + 10);
+  // The title of the child is 4 + 22 + 4, the padding 10 on each side; the five lines of the body would
+  // add 5 * 19 if it were drawn.
+  assert.equal(height(s, "Card"), 10 + 30 + 10);
 });
 
 test("body: the three forms of the classic command", () => {

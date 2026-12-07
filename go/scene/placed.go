@@ -32,6 +32,15 @@ func (p *Placed) Prop(name string) *Prop { return p.r.prop(name) }
 // Props are the properties in effect, the overrides of the uses around applied, in file order.
 func (p *Placed) Props() []*Prop { return slices.Clone(p.r.Props) }
 
+// BoxRadii is the corner radius the drawing gives the box of pl, corner by corner: the numbers boxPath
+// rounds it by, so a reader of the screen and the backend that paints it agree.
+func (s *Screen) BoxRadii(pl *Placed) [4]float64 {
+	if s == nil || pl == nil || pl.r == nil {
+		return [4]float64{}
+	}
+	return boxRadii(s.p.styles[pl.r], pl.W, pl.H)
+}
+
 // Placed is the tree of the drawn items, the screen itself at the root. Hidden items are not in it.
 func (s *Screen) Placed() *Placed {
 	var walk func(rn *RNode, parent *Placed, ox, oy float64, parentDir layout.Dir) *Placed

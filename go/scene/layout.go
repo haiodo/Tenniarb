@@ -62,10 +62,6 @@ const (
 	classicDescentRatio = 432.0 / 2048
 )
 
-// classicBorder is the border colour of a box of a classic diagram: the generic grey 0.2 of go/render,
-// #424242.
-var classicBorder = gfx.RGBA(66, 66, 66, 1)
-
 // fitText is the longest prefix of s that fits avail, in whole characters; "" when not even one does.
 func (p *prep) fitText(s string, f gfx.Font, avail float64) string {
 	if avail <= 0 {
@@ -91,10 +87,10 @@ func (p *prep) firstText(s string) string {
 }
 
 // lineBox is the ascent, the descent and the height of one line of f: a scene takes them from the
-// measurer, a classic diagram from the ratios and the rounding of go/render (floor(ascent+descent)+1),
+// measurer, the classic profile from the ratios and the rounding of go/render (floor(ascent+descent)+1),
 // so an old file keeps the line spacing, the box and the baseline of its Swift picture.
-func (p *prep) lineBox(f gfx.Font) (asc, desc, h float64) {
-	if p != nil && p.classic {
+func (p *prep) lineBox(classic bool, f gfx.Font) (asc, desc, h float64) {
+	if classic {
 		asc, desc = f.Size*classicAscentRatio, f.Size*classicDescentRatio
 		return asc, desc, math.Floor(asc+desc) + 1
 	}
@@ -112,7 +108,8 @@ type prep struct {
 	bodyAt map[*RNode]*layout.Node // a body laid out as a child of its item
 	styles map[*RNode]style
 	ends   map[*RNode][2]*RNode // link -> its two items
-	// classic: the element being laid out is a classic diagram (sceneRoot is false).
+	// classic: the element being laid out is a classic diagram (sceneRoot is false). The drawing of a
+	// node follows classicProfile; this flag stays for what belongs to the whole element.
 	classic bool
 	icons   map[*RNode][]*icon
 	images  map[*RNode]*itemImage            // an item or a root that draws a picture
@@ -134,6 +131,7 @@ type evalKey struct {
 }
 
 type textInfo struct {
+	classic    bool // drawn by the classic profile (spec 5g)
 	font       gfx.Font
 	padX, padY float64
 	lineH      float64
@@ -244,14 +242,14 @@ func sceneRoot(rn *RNode) bool {
 	return false
 }
 
-// invalid reports a value the scene cannot use: an error in a scene, and only a warning in a classic
-// diagram, where go/render drew what it understood and ignored the rest of the file.
-func (p *prep) invalid(pos Pos, format string, args ...any) {
-	if p.classic {
-		p.t.warn(pos, format, args...)
-		return
+// classicProfile reports whether rn draws with the classic profile: an item without kid items is a leaf
+// and keeps the picture go/render gave it, an item with kid items is a container. A link follows its
+// element, so a file without nesting stays whole (spec 5g).
+func (p *prep) classicProfile(rn *RNode) bool {
+	if rn.Kind != RItem {
+		return p.classic
 	}
-	p.t.fail(pos, format, args...)
+	return !holdsItems(rn)
 }
 
 // prop is rn.prop with the expressions of the arguments evaluated (spec 6), in the scope of the instance
@@ -384,7 +382,7 @@ func (p *prep) links(parent *RNode) {
 		}
 		a, b := end(k, k.From, "source-index"), end(k, k.To, "target-index")
 		if a == nil || b == nil {
-			p.invalid(k.Pos, "link %q %q: both ends must be items of the same parent", k.From, k.To)
+			p.t.fail(k.Pos, "link %q %q: both ends must be items of the same parent", k.From, k.To)
 			continue
 		}
 		if p.frames[a] == nil || p.frames[b] == nil { // an end is hidden: the link goes with it
@@ -516,7 +514,7 @@ func (p *prep) padding(rn *RNode) [4]float64 {
 	for i := range pr.Args {
 		f, ok := pr.num(i)
 		if !ok {
-			p.invalid(pr.Pos, "padding takes numbers")
+			p.t.warn(pr.Pos, "padding takes numbers")
 			return [4]float64{}
 		}
 		v = append(v, f)
@@ -529,7 +527,7 @@ func (p *prep) padding(rn *RNode) [4]float64 {
 	case 4:
 		return [4]float64{v[0], v[1], v[2], v[3]}
 	}
-	p.invalid(pr.Pos, "padding takes 1, 2 or 4 numbers, got %d", len(v))
+	p.t.warn(pr.Pos, "padding takes 1, 2 or 4 numbers, got %d", len(v))
 	return [4]float64{}
 }
 
@@ -540,7 +538,7 @@ func (p *prep) num(rn *RNode, name string) (float64, bool) {
 	}
 	v, ok := pr.num(0)
 	if !ok {
-		p.invalid(pr.Pos, "%s takes a number", name)
+		p.t.warn(pr.Pos, "%s takes a number", name)
 	}
 	return v, ok
 }
@@ -556,7 +554,7 @@ func (p *prep) flag(rn *RNode, name string) bool {
 	case "no", "false":
 		return false
 	}
-	p.invalid(pr.Pos, "%s takes yes or no", name)
+	p.t.warn(pr.Pos, "%s takes yes or no", name)
 	return false
 }
 
@@ -574,7 +572,7 @@ func (p *prep) word(rn *RNode, name string, allowed ...string) (string, bool) {
 	if s == "space-around" {
 		p.t.warn(pr.Pos, "%s space-around is not supported by the layout", name)
 	} else if name != "auto-layout" || s != "" {
-		p.invalid(pr.Pos, "%s takes one of %s, got %q", name, strings.Join(allowed, ", "), s)
+		p.t.warn(pr.Pos, "%s takes one of %s, got %q", name, strings.Join(allowed, ", "), s)
 	}
 	return "", false
 }
@@ -588,7 +586,7 @@ func (p *prep) size(rn *RNode, name string, inCtx, parentAuto bool) layout.Size 
 	if v, ok := pr.num(0); ok {
 		// go/render takes a size below one as not written, so an item with a zero measure falls back
 		// to its text: an old file that computes 0 draws a dot, not an invisible box.
-		if p.classic && v < 1 {
+		if p.classicProfile(rn) && v < 1 {
 			return layout.Size{}
 		}
 		return layout.Fixed(v)
@@ -601,14 +599,14 @@ func (p *prep) size(rn *RNode, name string, inCtx, parentAuto bool) layout.Size 
 	case strings.HasSuffix(s, "%"):
 		p.t.warn(pr.Pos, "%s: percentages are not supported, the size is hug", name)
 	default:
-		p.invalid(pr.Pos, "%s takes a number, hug or fill, got %q", name, s)
+		p.t.warn(pr.Pos, "%s takes a number, hug or fill, got %q", name, s)
 	}
 	return layout.Size{}
 }
 
 func (p *prep) sizeWord(pr *Prop, word string, inCtx, parentAuto bool) layout.Size {
 	if !inCtx {
-		p.invalid(pr.Pos, "%s %s needs auto-layout on the item or on its parent", pr.Name, word)
+		p.t.warn(pr.Pos, "%s %s needs auto-layout on the item or on its parent", pr.Name, word)
 		return layout.Size{}
 	}
 	if len(pr.Args) > 1 {
@@ -634,22 +632,11 @@ func (p *prep) leaf(rn *RNode, n *layout.Node, inCtx bool) {
 	if len(p.icons[rn]) > 0 {
 		body = nil // an icon has no text body: the path is the content
 	}
-	padX, padY := textPadX, textPadY
-	if p.classic {
-		padX, padY = classicTextPad, classicTextPad
-	}
-	if inCtx {
-		padX, padY = 0, 0
-	}
-	// padding insets the text of an item whether or not it has auto-layout: a leaf with a written size
-	// reads it as the space between its border and the text.
-	if pr := p.prop(rn, "padding"); pr != nil {
-		padX, padY = n.Pad[3], n.Pad[0]
-	}
+	padX, padY := n.Pad[3], n.Pad[0]
 	if ti == nil && body == nil {
-		// go/render keeps the inset around an item with no text: a dot of eight points, which old
-		// diagrams use as markers and anchors.
-		if p.classic && !inCtx {
+		if len(p.icons[rn]) == 0 {
+			// go/render keeps the inset around an item with no text: a dot of eight points, which old
+			// diagrams use as markers and anchors. An icon is the content of such a leaf already.
 			n.LeafW = func() float64 { return 2 * padX }
 			n.LeafH = func(float64) float64 { return 2 * padY }
 		}
@@ -672,7 +659,7 @@ func (p *prep) leaf(rn *RNode, n *layout.Node, inCtx bool) {
 		if body != nil {
 			w = math.Max(w, body.natural())
 		}
-		if p.classic {
+		if p.classicProfile(rn) {
 			// go/render kept the fraction of a measured line; only a scene rounds its leaf to whole points.
 			return w + 2*padX
 		}
@@ -732,6 +719,7 @@ func (p *prep) evalText(rn *RNode, pr *Prop, text string) string {
 }
 
 func (p *prep) textOf(rn *RNode, inCtx bool) *textInfo {
+	classic := p.classicProfile(rn)
 	// The name of a leaf is its text, as in a classic diagram, and a title overrides it. A node that holds
 	// items is a box for them: its name is only a path segment, the text is a title if one is written.
 	title := rn.Name
@@ -769,20 +757,20 @@ func (p *prep) textOf(rn *RNode, inCtx bool) *textInfo {
 		}
 	}
 	padX, padY := textPadX, textPadY
-	if p.classic {
+	if classic {
 		padX, padY = classicTextPad, classicTextPad
 	}
 	if inCtx {
 		padX, padY = 0, 0
 	}
-	ti := &textInfo{font: p.fontOf(rn, size), padX: padX, padY: padY, text: title, m: p.opts.Measurer, p: p}
+	ti := &textInfo{classic: classic, font: p.fontOf(rn, size), padX: padX, padY: padY, text: title, m: p.opts.Measurer, p: p}
 	if p.classic {
 		ti.parts = p.titleMarkupParts(rn, ti)
 		if ti.parts == nil {
 			ti.parts, _ = p.splitTitleImages(title, p.inlineImages(rn))
 		}
 	}
-	ti.asc, ti.desc, ti.lineH = p.lineBox(ti.font)
+	ti.asc, ti.desc, ti.lineH = p.lineBox(classic, ti.font)
 	if lh := p.prop(rn, "line-height"); lh != nil {
 		if v, ok := lh.num(0); ok && v > 0 {
 			ti.lineH = v
@@ -823,11 +811,11 @@ func (p *prep) linkLabel(lk *RNode) *textInfo {
 			size = v
 		}
 	}
-	ti := &textInfo{font: p.fontOf(lk, size), text: text, m: p.opts.Measurer, p: p}
+	ti := &textInfo{classic: p.classic, font: p.fontOf(lk, size), text: text, m: p.opts.Measurer, p: p}
 	if p.classic {
 		ti.parts = p.titleMarkupParts(lk, ti)
 	}
-	ti.asc, ti.desc, ti.lineH = p.lineBox(ti.font)
+	ti.asc, ti.desc, ti.lineH = p.lineBox(ti.classic, ti.font)
 	return ti
 }
 
@@ -1113,7 +1101,7 @@ func (ti *textInfo) layout(w float64) []titleLine {
 		f := ti.partFont(part)
 		line.w += ti.m.MeasureText(part.text, f).Width
 		if f != ti.font {
-			asc, desc, h := ti.p.lineBox(f)
+			asc, desc, h := ti.p.lineBox(ti.classic, f)
 			line.asc = math.Max(line.asc, asc)
 			line.desc = math.Max(line.desc, desc)
 			line.h = math.Max(line.h, h)
@@ -1148,7 +1136,7 @@ func (ti *textInfo) layout(w float64) []titleLine {
 					}
 					// A word wider than the line is broken by characters in a classic diagram, as go/render
 					// drew the title of an item: the box grows down instead of running over its width.
-					if ti.p != nil && ti.p.classic && w > 0 && strings.TrimSpace(text) != "" {
+					if ti.classic && ti.p != nil && w > 0 && strings.TrimSpace(text) != "" {
 						for text != "" {
 							if ti.m.MeasureText(text, partFont).Width <= w-line.w+1e-9 {
 								add(titlePart{text: text, font: part.font, color: part.color, hasColor: part.hasColor})

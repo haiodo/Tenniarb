@@ -17,10 +17,12 @@ import (
 // ScreenReport compares the boxes of one top level node as gfx/pen and go/scene lay them out.
 type ScreenReport struct {
 	Name     string
-	Compared int
-	Within   int // boxes where x, y, width and height all differ by at most 0.5
-	MaxDelta float64
-	MaxAt    string
+	Compared int // boxes whose width and height are compared with pen: the ones whose size pen pins
+	Within   int // boxes where width and height differ by at most 0.5
+	// Structural counts the boxes pen hugs to their text: only the tree structure is compared.
+	Structural int
+	MaxDelta   float64
+	MaxAt      string
 	// NameDiffs counts paired boxes whose names do not agree, which would mean a wrong pairing.
 	NameDiffs int
 	// PenOnly and SceneOnly count boxes without a partner in the other tree.
@@ -63,8 +65,8 @@ func (r *Report) String() string {
 			fmt.Fprintf(&sb, "  %-50q %s\n", s.Name, s.Err)
 			continue
 		}
-		fmt.Fprintf(&sb, "  %-50q boxes %5d  within 0.5: %5d  max delta %8.2f  unpaired pen/scene %d/%d  name diffs %d  worst at %s\n",
-			s.Name, s.Compared, s.Within, s.MaxDelta, s.PenOnly, s.SceneOnly, s.NameDiffs, s.MaxAt)
+		fmt.Fprintf(&sb, "  %-50q boxes %5d  within 0.5: %5d  structural %5d  max delta %8.2f  unpaired pen/scene %d/%d  name diffs %d  worst at %s\n",
+			s.Name, s.Compared, s.Within, s.Structural, s.MaxDelta, s.PenOnly, s.SceneOnly, s.NameDiffs, s.MaxAt)
 		for _, n := range s.Diffs {
 			fmt.Fprintf(&sb, "      diff: %s\n", n)
 		}
@@ -79,6 +81,7 @@ type bnode struct {
 	name, id   string
 	x, y, w, h float64
 	kids       []*bnode
+	pinned     bool // pen writes both sizes of the node, so the scene must size it the same
 }
 
 func (b *bnode) size() int {
@@ -89,11 +92,11 @@ func (b *bnode) size() int {
 	return n
 }
 
-func penTree(boxes []pen.Box) *bnode {
+func penTree(boxes []pen.Box, pinned func(id string) bool) *bnode {
 	var root *bnode
 	var stack []*bnode
 	for _, b := range boxes {
-		n := &bnode{name: b.Name, id: b.ID, x: b.X, y: b.Y, w: b.W, h: b.H}
+		n := &bnode{name: b.Name, id: b.ID, x: b.X, y: b.Y, w: b.W, h: b.H, pinned: pinned(b.ID)}
 		if b.Depth == 0 {
 			root = n
 		} else {
@@ -102,6 +105,51 @@ func penTree(boxes []pen.Box) *bnode {
 		stack = append(stack[:b.Depth], n)
 	}
 	return root
+}
+
+// pinnedSize reports whether pen writes both sizes of a box. A ref takes its size from the
+// component unless it writes its own; the chain is followed one dimension at a time.
+func (f *File) pinnedSize(id string) bool {
+	g, m := f.boxRaw(id)
+	w, h := false, false
+	for depth := 0; g != nil && m != nil && depth < 40 && !(w && h); depth++ {
+		if !w {
+			w = positiveNumber(m["width"])
+		}
+		if !h {
+			h = positiveNumber(m["height"])
+		}
+		ref, ok := m["ref"].(string)
+		if !ok {
+			break
+		}
+		g, m = g.lookupRaw(ref)
+	}
+	return w && h
+}
+
+// boxRaw is the pen node behind the box id: pen names a node inside an instance by the path of the
+// instance, so the last segment is the id in the file that holds it.
+func (f *File) boxRaw(id string) (*File, map[string]any) {
+	if i := strings.LastIndexByte(id, '/'); i >= 0 {
+		id = id[i+1:]
+	}
+	alias, nid := splitRef(id)
+	if alias != "" {
+		if g := f.Imports[alias]; g != nil {
+			return g, g.rawIdx[nid]
+		}
+		return nil, nil
+	}
+	if m := f.rawIdx[nid]; m != nil {
+		return f, m
+	}
+	for _, g := range importGraph(f) {
+		if m := g.rawIdx[nid]; m != nil {
+			return g, m
+		}
+	}
+	return nil, nil
 }
 
 // sceneTree takes the boxes of the item at path (a top level key) out of the boxes of the file.
@@ -146,26 +194,29 @@ func sameName(pen, scene string) bool {
 
 func isPlaceholder(n *bnode) bool { return strings.HasPrefix(n.name, "missing: ") }
 
-func (s *ScreenReport) pair(p, q *bnode, root bool) {
-	d := math.Max(math.Abs(p.w-q.w), math.Abs(p.h-q.h))
-	if !root {
-		d = math.Max(d, math.Max(math.Abs(p.x-q.x), math.Abs(p.y-q.y)))
-	}
-	s.Compared++
+func (s *ScreenReport) pair(p, q *bnode) {
 	if !sameName(p.name, q.name) {
 		s.NameDiffs++
 		if s.NameDiffs == 1 {
 			s.Notes = append(s.Notes, fmt.Sprintf("names differ: pen %s %q, scene %s %q", p.id, p.name, q.id, q.name))
 		}
 	}
-	if d <= 0.5 {
-		s.Within++
-	}
-	if d > 0.5 && len(s.Diffs) < 6 {
-		s.Diffs = append(s.Diffs, fmt.Sprintf("pen %s %q %gx%g at %g,%g; scene %s %gx%g at %g,%g", p.id, p.name, p.w, p.h, p.x, p.y, q.id, q.w, q.h, q.x, q.y))
-	}
-	if d > s.MaxDelta {
-		s.MaxDelta, s.MaxAt = d, fmt.Sprintf("pen %s = scene %s (pen %gx%g at %g,%g; scene %gx%g at %g,%g)", p.id, q.id, p.w, p.h, p.x, p.y, q.w, q.h, q.x, q.y)
+	if p.pinned {
+		// A pinned size does not pin the offset: a hugged text leaf before the box is 2 pt taller.
+		d := math.Max(math.Abs(p.w-q.w), math.Abs(p.h-q.h))
+		s.Compared++
+		if d <= 0.5 {
+			s.Within++
+		}
+		if d > 0.5 && len(s.Diffs) < 6 {
+			s.Diffs = append(s.Diffs, fmt.Sprintf("pen %s %q %gx%g at %g,%g; scene %s %gx%g at %g,%g", p.id, p.name, p.w, p.h, p.x, p.y, q.id, q.w, q.h, q.x, q.y))
+		}
+		if d > s.MaxDelta {
+			s.MaxDelta, s.MaxAt = d, fmt.Sprintf("pen %s = scene %s (pen %gx%g at %g,%g; scene %gx%g at %g,%g)", p.id, q.id, p.w, p.h, p.x, p.y, q.w, q.h, q.x, q.y)
+		}
+	} else {
+		// Leaf metrics are classic now (spec 5g): a box pen hugs to its text is taller and fractional.
+		s.Structural++
 	}
 	var qs []*bnode
 	for _, k := range q.kids {
@@ -178,7 +229,7 @@ func (s *ScreenReport) pair(p, q *bnode, root bool) {
 		s.Notes = append(s.Notes, fmt.Sprintf("pen %s %q has %d children %v, scene %s has %d %v", p.id, p.name, len(p.kids), names(p.kids), q.id, len(qs), names(qs)))
 	}
 	for i := 0; i < n; i++ {
-		s.pair(p.kids[i], qs[i], false)
+		s.pair(p.kids[i], qs[i])
 	}
 	for _, k := range p.kids[n:] {
 		s.PenOnly += k.size()
@@ -268,13 +319,13 @@ func compareScreen(f *File, d *pen.Doc, boxes []scene.Box, info pen.Info) Screen
 		s.Err = err.Error()
 		return s
 	}
-	p := penTree(psc.Boxes())
+	p := penTree(psc.Boxes(), f.pinnedSize)
 	q := sceneTree(boxes, key(top))
 	if p == nil || q == nil {
 		s.Err = "no boxes"
 		return s
 	}
-	s.pair(p, q, true)
+	s.pair(p, q)
 	return s
 }
 

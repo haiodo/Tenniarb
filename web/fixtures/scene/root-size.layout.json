@@ -30,8 +30,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": "#dddddd",
       "gradient": null,
@@ -39,10 +39,10 @@
       "opacity": 1,
       "path": "Card",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 40,
@@ -56,7 +56,7 @@
       "textColor": null
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#bfd8ff",
@@ -65,10 +65,10 @@
       "opacity": 1,
       "path": "Bottom",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 40,

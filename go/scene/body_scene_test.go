@@ -42,8 +42,9 @@ func svgTextY(t *testing.T, svg, text string) float64 {
 	return y
 }
 
-// Body geometry with frac (10 points a rune, line box round(8.3+9.1) = 17): a title line, body
-// lines and the 5 point gap between body blocks, no padding in a layout context.
+// Body geometry with frac (10 points a rune, classic line boxes: a title line of 18 points is
+// floor(17.4+3.8)+1 = 22, a body line of 16 is 19): a title line, body lines, the 5 point gap
+// between body blocks and the 4 point inset of a leaf.
 func TestBodyHeight(t *testing.T) {
 	s, _ := buildSrc(t, `element "E" {
     item "Col" {
@@ -62,10 +63,10 @@ func TestBodyHeight(t *testing.T) {
     }
 }`)
 	for path, want := range map[string]float64{
-		"Col.A": 17 + 17,          // one title line, one body line
-		"Col.B": 17 + 2*17,        // "aaaa bbbb" does not fit 50: two body lines
-		"Col.G": 17 + 17 + 5 + 17, // two paragraphs: one gap between them
-		"Col.L": 17 + 2*17,        // two bullets: compact, no gap
+		"Col.A": 22 + 19 + 2*4,          // one title line, one body line
+		"Col.B": 22 + 2*19 + 2*4,        // "aaaa bbbb" does not fit 50: two body lines
+		"Col.G": 22 + 19 + 5 + 19 + 2*4, // two paragraphs: one gap between them
+		"Col.L": 22 + 2*19 + 2*4,        // two bullets: compact, no gap
 	} {
 		if got := boxH(s, path); got != want {
 			t.Errorf("%s height %v, want %v", path, got, want)
@@ -81,7 +82,7 @@ func TestBodyGrowsWithText(t *testing.T) {
         item "L" { title "T"; body "aaaaaa" }
     }
 }`)
-	want := map[string]float64{"Col.S": 40, "Col.L": 60} // 4 and 6 runes at 10 points, no padding
+	want := map[string]float64{"Col.S": 4*10 + 2*4, "Col.L": 6*10 + 2*4} // 4 and 6 runes at 10 points and the inset of a leaf
 	for path, w := range want {
 		var got float64 = -1
 		for _, b := range s.Boxes() {
@@ -141,7 +142,7 @@ func TestBodyOfItemWithChildrenIsNotDrawn(t *testing.T) {
         }
     }
 }`)
-	if got, want := boxH(s, "Card"), 20.0+17+20; got != want {
+	if got, want := boxH(s, "Card"), 20.0+22+2*4+20; got != want { // its kid is a leaf: one classic line and the inset
 		t.Errorf("card height %v, want %v: the body is drawn", got, want)
 	}
 	if strings.Contains(svg, ">one ") {
@@ -172,8 +173,8 @@ func TestBodyOfLeafFlowsBelowTitle(t *testing.T) {
         body "one"
     }
 }`)
-	if lines := boxH(s, "Card") - boxH(oneScreen, "Card"); lines != 4*17 {
-		t.Errorf("four more lines grow the card by %v, want %v", lines, 4*17)
+	if lines := boxH(s, "Card") - boxH(oneScreen, "Card"); lines != 4*19 {
+		t.Errorf("four more lines grow the card by %v, want %v", lines, 4*19)
 	}
 }
 

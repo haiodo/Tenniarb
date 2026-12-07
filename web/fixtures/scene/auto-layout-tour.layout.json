@@ -82,8 +82,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -91,14 +91,14 @@
       "opacity": 1,
       "path": "Window.Sidebar.Brand",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 16,
-        "w": 36,
+        "h": 26,
+        "w": 44,
         "x": 14,
         "y": 14
       },
@@ -125,10 +125,10 @@
         6
       ],
       "rect": {
-        "h": 28,
+        "h": 38,
         "w": 180,
         "x": 14,
-        "y": 32
+        "y": 42
       },
       "rotate": 0,
       "shadows": [],
@@ -136,8 +136,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -145,16 +145,16 @@
       "opacity": 1,
       "path": "Window.Sidebar.Nav1.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 14,
-        "w": 55,
+        "h": 24,
+        "w": 62.6,
         "x": 24,
-        "y": 39
+        "y": 49
       },
       "rotate": 0,
       "shadows": [],
@@ -179,10 +179,10 @@
         0
       ],
       "rect": {
-        "h": 28,
+        "h": 38,
         "w": 180,
         "x": 14,
-        "y": 62
+        "y": 82
       },
       "rotate": 0,
       "shadows": [],
@@ -190,8 +190,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -199,16 +199,16 @@
       "opacity": 1,
       "path": "Window.Sidebar.Nav2.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 14,
-        "w": 55,
+        "h": 24,
+        "w": 62.6,
         "x": 24,
-        "y": 69
+        "y": 89
       },
       "rotate": 0,
       "shadows": [],
@@ -233,62 +233,8 @@
         0
       ],
       "rect": {
-        "h": 28,
+        "h": 38,
         "w": 180,
-        "x": 14,
-        "y": 92
-      },
-      "rotate": 0,
-      "shadows": [],
-      "text": null,
-      "textColor": null
-    },
-    {
-      "border": null,
-      "borderWidth": null,
-      "clip": false,
-      "fill": null,
-      "gradient": null,
-      "name": "t",
-      "opacity": 1,
-      "path": "Window.Sidebar.Nav3.t",
-      "radius": [
-        0,
-        0,
-        0,
-        0
-      ],
-      "rect": {
-        "h": 14,
-        "w": 55,
-        "x": 24,
-        "y": 99
-      },
-      "rotate": 0,
-      "shadows": [],
-      "text": [
-        "Billing"
-      ],
-      "textColor": "#000000"
-    },
-    {
-      "border": null,
-      "borderWidth": null,
-      "clip": false,
-      "fill": null,
-      "gradient": null,
-      "name": "Grow",
-      "opacity": 1,
-      "path": "Window.Sidebar.Grow",
-      "radius": [
-        0,
-        0,
-        0,
-        0
-      ],
-      "rect": {
-        "h": 370,
-        "w": 0,
         "x": 14,
         "y": 122
       },
@@ -298,8 +244,62 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
+      "clip": false,
+      "fill": null,
+      "gradient": null,
+      "name": "t",
+      "opacity": 1,
+      "path": "Window.Sidebar.Nav3.t",
+      "radius": [
+        7.5,
+        7.5,
+        7.5,
+        7.5
+      ],
+      "rect": {
+        "h": 24,
+        "w": 62.6,
+        "x": 24,
+        "y": 129
+      },
+      "rotate": 0,
+      "shadows": [],
+      "text": [
+        "Billing"
+      ],
+      "textColor": "#000000"
+    },
+    {
+      "border": "#424242",
+      "borderWidth": 1,
+      "clip": false,
+      "fill": null,
+      "gradient": null,
+      "name": "Grow",
+      "opacity": 1,
+      "path": "Window.Sidebar.Grow",
+      "radius": [
+        3.5,
+        3.5,
+        3.5,
+        3.5
+      ],
+      "rect": {
+        "h": 321,
+        "w": 8,
+        "x": 14,
+        "y": 162
+      },
+      "rotate": 0,
+      "shadows": [],
+      "text": null,
+      "textColor": null
+    },
+    {
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -307,16 +307,16 @@
       "opacity": 1,
       "path": "Window.Sidebar.Version",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 12,
-        "w": 40,
+        "h": 21,
+        "w": 47.6,
         "x": 14,
-        "y": 494
+        "y": 485
       },
       "rotate": 0,
       "shadows": [],
@@ -367,7 +367,7 @@
         0
       ],
       "rect": {
-        "h": 62,
+        "h": 72,
         "w": 572,
         "x": 208,
         "y": 0
@@ -378,8 +378,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -387,16 +387,16 @@
       "opacity": 1,
       "path": "Window.Main.Head.Title",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 19,
-        "w": 76,
+        "h": 30,
+        "w": 83.6,
         "x": 230,
-        "y": 21.5
+        "y": 21
       },
       "rotate": 0,
       "shadows": [],
@@ -421,9 +421,9 @@
         6
       ],
       "rect": {
-        "h": 26,
-        "w": 118,
-        "x": 640,
+        "h": 36,
+        "w": 125.6,
+        "x": 632.4,
         "y": 18
       },
       "rotate": 0,
@@ -432,8 +432,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -441,15 +441,15 @@
       "opacity": 1,
       "path": "Window.Main.Head.Save.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 14,
-        "w": 94,
-        "x": 652,
+        "h": 24,
+        "w": 101.6,
+        "x": 644.4,
         "y": 24
       },
       "rotate": 0,
@@ -460,8 +460,8 @@
       "textColor": "#ffffff"
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": "#eceff4",
       "gradient": null,
@@ -478,7 +478,7 @@
         "h": 1,
         "w": 572,
         "x": 208,
-        "y": 62
+        "y": 72
       },
       "rotate": 0,
       "shadows": [],
@@ -501,10 +501,10 @@
         0
       ],
       "rect": {
-        "h": 457,
+        "h": 447,
         "w": 572,
         "x": 208,
-        "y": 63
+        "y": 73
       },
       "rotate": 0,
       "shadows": [],
@@ -527,10 +527,10 @@
         0
       ],
       "rect": {
-        "h": 28,
+        "h": 38,
         "w": 528,
         "x": 230,
-        "y": 85
+        "y": 95
       },
       "rotate": 0,
       "shadows": [],
@@ -538,8 +538,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -547,16 +547,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.NameRow.Label",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 14,
+        "h": 24,
         "w": 140,
         "x": 230,
-        "y": 92
+        "y": 102
       },
       "rotate": 0,
       "shadows": [],
@@ -581,10 +581,10 @@
         5.5
       ],
       "rect": {
-        "h": 28,
+        "h": 38,
         "w": 376,
         "x": 382,
-        "y": 85
+        "y": 95
       },
       "rotate": 0,
       "shadows": [],
@@ -592,8 +592,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -601,16 +601,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.NameRow.Field.v",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 14,
-        "w": 86,
+        "h": 24,
+        "w": 93.8,
         "x": 392,
-        "y": 92
+        "y": 102
       },
       "rotate": 0,
       "shadows": [],
@@ -635,10 +635,10 @@
         0
       ],
       "rect": {
-        "h": 28,
+        "h": 38,
         "w": 528,
         "x": 230,
-        "y": 129
+        "y": 149
       },
       "rotate": 0,
       "shadows": [],
@@ -646,8 +646,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -655,16 +655,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.MailRow.Label",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 14,
+        "h": 24,
         "w": 140,
         "x": 230,
-        "y": 136
+        "y": 156
       },
       "rotate": 0,
       "shadows": [],
@@ -689,10 +689,10 @@
         5.5
       ],
       "rect": {
-        "h": 28,
+        "h": 38,
         "w": 376,
         "x": 382,
-        "y": 129
+        "y": 149
       },
       "rotate": 0,
       "shadows": [],
@@ -700,8 +700,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -709,16 +709,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.MailRow.Field.v",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 14,
-        "w": 133,
+        "h": 24,
+        "w": 140.6,
         "x": 392,
-        "y": 136
+        "y": 156
       },
       "rotate": 0,
       "shadows": [],
@@ -743,10 +743,10 @@
         0
       ],
       "rect": {
-        "h": 68,
+        "h": 98,
         "w": 528,
         "x": 230,
-        "y": 173
+        "y": 203
       },
       "rotate": 0,
       "shadows": [],
@@ -754,8 +754,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -763,16 +763,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.TagsBlock.Label",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 14,
-        "w": 47,
+        "h": 24,
+        "w": 54.8,
         "x": 230,
-        "y": 173
+        "y": 203
       },
       "rotate": 0,
       "shadows": [],
@@ -797,10 +797,10 @@
         0
       ],
       "rect": {
-        "h": 46,
+        "h": 66,
         "w": 320,
         "x": 230,
-        "y": 195
+        "y": 235
       },
       "rotate": 0,
       "shadows": [],
@@ -817,16 +817,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.TagsBlock.Tags.Tag1",
       "radius": [
-        9.5,
-        9.5,
-        9.5,
-        9.5
+        12,
+        12,
+        12,
+        12
       ],
       "rect": {
-        "h": 19,
-        "w": 60,
+        "h": 29,
+        "w": 67.2,
         "x": 230,
-        "y": 195
+        "y": 235
       },
       "rotate": 0,
       "shadows": [],
@@ -834,8 +834,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -843,16 +843,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.TagsBlock.Tags.Tag1.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 44,
+        "h": 23,
+        "w": 51.2,
         "x": 238,
-        "y": 198
+        "y": 238
       },
       "rotate": 0,
       "shadows": [],
@@ -871,16 +871,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.TagsBlock.Tags.Tag2",
       "radius": [
-        9.5,
-        9.5,
-        9.5,
-        9.5
+        12,
+        12,
+        12,
+        12
       ],
       "rect": {
-        "h": 19,
-        "w": 74,
-        "x": 298,
-        "y": 195
+        "h": 29,
+        "w": 81.6,
+        "x": 305.2,
+        "y": 235
       },
       "rotate": 0,
       "shadows": [],
@@ -888,8 +888,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -897,16 +897,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.TagsBlock.Tags.Tag2.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 58,
-        "x": 306,
-        "y": 198
+        "h": 23,
+        "w": 65.6,
+        "x": 313.2,
+        "y": 238
       },
       "rotate": 0,
       "shadows": [],
@@ -925,16 +925,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.TagsBlock.Tags.Tag3",
       "radius": [
-        9.5,
-        9.5,
-        9.5,
-        9.5
+        12,
+        12,
+        12,
+        12
       ],
       "rect": {
-        "h": 19,
-        "w": 67,
-        "x": 380,
-        "y": 195
+        "h": 29,
+        "w": 74.4,
+        "x": 394.8,
+        "y": 235
       },
       "rotate": 0,
       "shadows": [],
@@ -942,8 +942,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -951,16 +951,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.TagsBlock.Tags.Tag3.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 51,
-        "x": 388,
-        "y": 198
+        "h": 23,
+        "w": 58.4,
+        "x": 402.8,
+        "y": 238
       },
       "rotate": 0,
       "shadows": [],
@@ -979,16 +979,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.TagsBlock.Tags.Tag4",
       "radius": [
-        9.5,
-        9.5,
-        9.5,
-        9.5
+        12,
+        12,
+        12,
+        12
       ],
       "rect": {
-        "h": 19,
-        "w": 60,
-        "x": 455,
-        "y": 195
+        "h": 29,
+        "w": 67.2,
+        "x": 477.2,
+        "y": 235
       },
       "rotate": 0,
       "shadows": [],
@@ -996,8 +996,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -1005,16 +1005,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.TagsBlock.Tags.Tag4.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 44,
-        "x": 463,
-        "y": 198
+        "h": 23,
+        "w": 51.2,
+        "x": 485.2,
+        "y": 238
       },
       "rotate": 0,
       "shadows": [],
@@ -1033,16 +1033,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.TagsBlock.Tags.Tag5",
       "radius": [
-        9.5,
-        9.5,
-        9.5,
-        9.5
+        12,
+        12,
+        12,
+        12
       ],
       "rect": {
-        "h": 19,
-        "w": 67,
+        "h": 29,
+        "w": 74.4,
         "x": 230,
-        "y": 222
+        "y": 272
       },
       "rotate": 0,
       "shadows": [],
@@ -1050,8 +1050,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -1059,16 +1059,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.TagsBlock.Tags.Tag5.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 51,
+        "h": 23,
+        "w": 58.4,
         "x": 238,
-        "y": 225
+        "y": 275
       },
       "rotate": 0,
       "shadows": [],
@@ -1078,8 +1078,8 @@
       "textColor": "#2f6bff"
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -1087,16 +1087,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.Grow",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        3.5,
+        3.5,
+        3.5,
+        3.5
       ],
       "rect": {
-        "h": 199,
-        "w": 0,
+        "h": 129,
+        "w": 8,
         "x": 230,
-        "y": 257
+        "y": 317
       },
       "rotate": 0,
       "shadows": [],
@@ -1119,10 +1119,10 @@
         0
       ],
       "rect": {
-        "h": 26,
+        "h": 36,
         "w": 528,
         "x": 230,
-        "y": 472
+        "y": 462
       },
       "rotate": 0,
       "shadows": [],
@@ -1130,8 +1130,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -1139,16 +1139,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.Footer.Hint",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 224,
+        "h": 23,
+        "w": 231.2,
         "x": 230,
-        "y": 478.5
+        "y": 468.5
       },
       "rotate": 0,
       "shadows": [],
@@ -1173,10 +1173,10 @@
         5.5
       ],
       "rect": {
-        "h": 26,
-        "w": 149,
-        "x": 609,
-        "y": 472
+        "h": 36,
+        "w": 156.8,
+        "x": 601.2,
+        "y": 462
       },
       "rotate": 0,
       "shadows": [],
@@ -1184,8 +1184,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -1193,16 +1193,16 @@
       "opacity": 1,
       "path": "Window.Main.Body.Footer.Delete.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 14,
-        "w": 125,
-        "x": 621,
-        "y": 478
+        "h": 24,
+        "w": 132.8,
+        "x": 613.2,
+        "y": 468
       },
       "rotate": 0,
       "shadows": [],

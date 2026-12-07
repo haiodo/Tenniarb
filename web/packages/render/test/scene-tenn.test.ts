@@ -483,8 +483,8 @@ test("renderTenn draws a scene through the SVG backend", async () => {
 test("a link is drawn edge to edge, with an arrow head when display says so", () => {
   const { scene: s } = scene(`element "Screen" {
     item row { auto-layout row; gap 20
-        item A { width 20; height 10; color #ff0000 }
-        item B { width 20; height 10; color #ff0000 }
+        item A { width 20; height 10; color #ff0000; border-color none }
+        item B { width 20; height 10; color #ff0000; border-color none }
         link "A" "B" { display arrow }
     }
 }`);
@@ -498,8 +498,8 @@ test("route elbow leaves the sides it names and rounds its corners", () => {
   const { scene: s } = scene(`element "Screen" {
     item Stage {
         width 400; height 300; auto-layout abs; color none; border-color none
-        item A { pos 0 0; width 20; height 20 }
-        item B { pos 200 -100; width 20; height 20 }
+        item A { pos 0 0; width 20; height 20; border-color none }
+        item B { pos 200 -100; width 20; height 20; border-color none }
         link A B { route elbow bottom top }
     }
 }`);
@@ -521,9 +521,9 @@ test("two links on one side spread along it in the order of the far ends", () =>
   const { scene: s } = scene(`element "Screen" {
     item Stage {
         width 400; height 300; auto-layout abs; color none; border-color none
-        item A { pos 0 0; width 20; height 20 }
-        item B { pos 200 0; width 20; height 20 }
-        item C { pos 200 -100; width 20; height 20 }
+        item A { pos 0 0; width 20; height 20; border-color none }
+        item B { pos 200 0; width 20; height 20; border-color none }
+        item C { pos 200 -100; width 20; height 20; border-color none }
         link A B { route elbow right left }
         link A C { route elbow right left }
     }
@@ -539,8 +539,8 @@ test("line-style dashed on a link sets its dash and phase", () => {
   const { scene: s } = scene(`element "Screen" {
     item Stage {
         width 400; height 300; auto-layout abs; color none; border-color none
-        item A { pos 0 0; width 20; height 20 }
-        item B { pos 200 0; width 20; height 20 }
+        item A { pos 0 0; width 20; height 20; border-color none }
+        item B { pos 200 0; width 20; height 20; border-color none }
         link A B { line-style dashed }
     }
 }`);
@@ -749,13 +749,13 @@ test("each shadow line is a pass under the fill", () => {
 test("line-style dashed sets the dash and its phase on the border", () => {
   const { scene: s } = scene(`element "Screen" {
     item A { width 100; height 40; title ""; line-style dashed }
-    item C { auto-layout row; color none }
+    item C { auto-layout row; color none; border-color none }
 }`);
   assert.deepEqual(paint(s).dashes, [{ dash: [5, 5], phase: 5 }]);
   const dotted = paint(
     scene(`element "Screen" {
     item A { width 100; height 40; title ""; line-style dotted }
-    item C { auto-layout row; color none }
+    item C { auto-layout row; color none; border-color none }
 }`).scene,
   );
   assert.deepEqual(dotted.dashes, [{ dash: [1, 4], phase: 1 }]);

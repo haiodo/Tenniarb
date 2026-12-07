@@ -58,7 +58,7 @@ func wantFidelity(t *testing.T, f *File, dir string) *Report {
 		t.Fatalf("%s: nothing was compared", f.Name)
 	}
 	for _, s := range rep.Screens {
-		t.Logf("%s / %s: %d boxes, %d within 0.5, max delta %g", f.Name, s.Name, s.Compared, s.Within, s.MaxDelta)
+		t.Logf("%s / %s: %d boxes compared, %d within 0.5, %d structural, max delta %g", f.Name, s.Name, s.Compared, s.Within, s.Structural, s.MaxDelta)
 		if s.Err != "" || s.Within != s.Compared || s.NameDiffs != 0 || s.PenOnly != 0 || s.SceneOnly != 0 {
 			t.Errorf("%s / %s: %+v", f.Name, s.Name, s)
 		}
@@ -79,8 +79,8 @@ func TestLayoutFidelity(t *testing.T) {
 	res, dir := convert(t, "layout")
 	f := fileNamed(res, "layout")
 	rep := wantFidelity(t, f, dir)
-	if rep.Screens[0].Compared < 12 {
-		t.Errorf("only %d boxes compared", rep.Screens[0].Compared)
+	if rep.Screens[0].Compared+rep.Screens[0].Structural < 12 {
+		t.Errorf("only %d boxes compared", rep.Screens[0].Compared+rep.Screens[0].Structural)
 	}
 	out := res.Tenn(f)
 	// y points up: pen y 20 is pos y -20

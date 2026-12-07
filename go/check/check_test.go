@@ -15,6 +15,18 @@ func run(args ...string) (int, string, string) {
 	return code, out.String(), errOut.String()
 }
 
+// brokenLink is a scene whose link names an end that is not among the siblings: a value in a scene is
+// a warning now, and this is the one that still fails the check.
+func brokenLink(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "bad_link.tenn")
+	src := "element \"E\" {\n  item A { pos 0 0 }\n  item B { pos 9 0 }\n  link \"A\" \"Gone\"\n}\n"
+	if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 func TestExitCodes(t *testing.T) {
 	td := "../scene/testdata/"
 	tests := []struct {
@@ -25,7 +37,8 @@ func TestExitCodes(t *testing.T) {
 	}{
 		{"clean", []string{td + "slots.tenn"}, ExitOK, "0 errors"},
 		{"warnings only", []string{td + "nested_warn.tenn"}, ExitOK, ": warning: "},
-		{"errors", []string{td + "layout_errors.tenn"}, ExitErrors, ": error: "},
+		{"value warnings in a scene", []string{td + "layout_errors.tenn"}, ExitOK, "0 errors, 6 warnings"},
+		{"errors", []string{brokenLink(t)}, ExitErrors, ": error: "},
 		{"mount cycle", []string{td + "cycle_a.tenn"}, ExitErrors, "import cycle"},
 		{"no files", nil, ExitUsage, ""},
 		{"missing file", []string{td + "nope.tenn"}, ExitUsage, ""},
@@ -48,7 +61,7 @@ func TestJSONShape(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &ds); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if code != ExitErrors || len(ds) == 0 {
+	if code != ExitOK || len(ds) == 0 {
 		t.Fatalf("exit %d, %d diagnostics", code, len(ds))
 	}
 	for _, k := range []string{"file", "line", "col", "severity", "message"} {
@@ -56,8 +69,11 @@ func TestJSONShape(t *testing.T) {
 			t.Errorf("no %q in %v", k, ds[0])
 		}
 	}
-	if ds[0]["file"] != filepath.ToSlash(f) || ds[0]["severity"] != "error" {
+	if ds[0]["file"] != filepath.ToSlash(f) || ds[0]["severity"] != "warning" {
 		t.Errorf("first diagnostic %v", ds[0])
+	}
+	if code, out, _ = run("-json", brokenLink(t)); code != ExitErrors || !strings.Contains(out, `"severity": "error"`) {
+		t.Errorf("link error: exit %d\n%s", code, out)
 	}
 	if _, out, _ = run("-json", "../scene/testdata/slots.tenn"); strings.TrimSpace(out) != "[]" {
 		t.Errorf("clean file prints %q, want []", out)

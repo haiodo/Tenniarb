@@ -401,7 +401,7 @@ func TestRenderPNG(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("render needs CoreGraphics")
 	}
-	cs, _ := workspace(t)
+	cs, root := workspace(t)
 	res, text := call(t, cs, "render", map[string]any{"file": "layout.tenn", "element": "Row", "scale": 2})
 	if res.IsError {
 		t.Fatal(text)
@@ -422,7 +422,12 @@ func TestRenderPNG(t *testing.T) {
 	if !strings.Contains(text, "warnings") {
 		t.Errorf("text part: %q", text)
 	}
-	mustFail(t, cs, "render", map[string]any{"file": "layout_errors.tenn", "element": "E"}, "fix the errors")
+	// a scene value is a warning, so render draws it; a link whose end is not a sibling still fails
+	badLink := "element \"E\" {\n  item A { pos 0 0 }\n  item B { pos 9 0 }\n  link \"A\" \"Gone\"\n}\n"
+	if err := os.WriteFile(filepath.Join(root, "bad_link.tenn"), []byte(badLink), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustFail(t, cs, "render", map[string]any{"file": "bad_link.tenn", "element": "E"}, "fix the errors")
 	mustFail(t, cs, "render", map[string]any{"file": "layout.tenn", "element": "Row", "scale": 100}, "scale")
 }
 

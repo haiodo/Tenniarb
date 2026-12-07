@@ -71,7 +71,8 @@ func TestSceneLinkCommandText(t *testing.T) {
 	if !strings.Contains(cmd, "source-index 1") || !strings.Contains(cmd, "target-index 0") {
 		t.Fatalf("link with indexes: %q", cmd)
 	}
-	tree, err := scene.LoadSource(t.TempDir(), "e.tenn", "element \"E\" {\n  item A { pos 0 0 }\n  item B { pos 9 0 }\n  "+cmd+"\n}\n")
+	// the indexes are the ones a repeated name needs: source-index 1 is the second A of the element
+	tree, err := scene.LoadSource(t.TempDir(), "e.tenn", "element \"E\" {\n  item A { pos 0 0 }\n  item A { pos 0 40 }\n  item B { pos 9 0 }\n  "+cmd+"\n}\n")
 	if err != nil {
 		t.Fatalf("the file does not read: %v", err)
 	}

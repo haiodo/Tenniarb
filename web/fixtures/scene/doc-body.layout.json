@@ -1,6 +1,6 @@
 {
   "element": "Doc",
-  "height": 93,
+  "height": 113,
   "links": [],
   "nodes": [
     {
@@ -19,7 +19,7 @@
         0
       ],
       "rect": {
-        "h": 93,
+        "h": 113,
         "w": 320,
         "x": 0,
         "y": 0
@@ -30,8 +30,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -39,13 +39,13 @@
       "opacity": 1,
       "path": "Page",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 93,
+        "h": 113,
         "w": 320,
         "x": 0,
         "y": 0

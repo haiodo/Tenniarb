@@ -102,22 +102,33 @@ func crossSegments(a, b, c, d gfx.Point) (gfx.Point, bool) {
 	return gfx.Point{X: a.X + t*rx, Y: a.Y + t*ry}, true
 }
 
-// dragPreview moves the drawn items of a classic diagram by the pointer from to to, both in session
-// coordinates: every item lands where the drop rounds its position, so the picture under the pointer is
-// where the commit writes it.
+// dragPreview moves the drawn items or a lone link's control point by the pointer from to to, both in
+// session coordinates: each lands where the drop rounds it, so the commit writes the picture there.
 func (v *Viewer) dragPreview(from, to geometry.Point, tx *gfx.Tx) {
 	sv := v.sv
+	items := v.sessionItems()
+	dx, dy := to.X-from.X, to.Y-from.Y
+	if len(items) == 1 && items[0].IsLink() {
+		// Only a lone link joins the drag: the drop adds the pointer to its pos, so the control point
+		// moves by the rounded delta with the scene's y.
+		link := items[0]
+		x := dragRound(link.X+dx) - link.X
+		y := dragRound(link.Y+dy) - link.Y
+		if sv.screen.MoveLink(tx, sv.classicLinks[link], x, -y) {
+			sv.moved = true
+		}
+		return
+	}
 	if sv.dragBase == nil {
 		// The drawn place of an item moves with the pointer, so the start is kept once per press.
 		sv.dragBase = map[*scene.Placed]gfx.Point{}
-		for _, it := range v.sessionItems() {
+		for _, it := range items {
 			if pl := v.classicPlaced(it); pl != nil {
 				sv.dragBase[pl] = gfx.Point{X: pl.X, Y: pl.Y}
 			}
 		}
 	}
-	dx, dy := to.X-from.X, to.Y-from.Y
-	for _, it := range v.sessionItems() {
+	for _, it := range items {
 		if it.Kind != model.ItemKindItem {
 			continue
 		}

@@ -125,8 +125,8 @@ func TestOverridesAndAt(t *testing.T) {
 	// instance of an instance: own override last, the inner one kept
 	wantBox(t, m, "c2", 0, 0, 170, 30+2+20+2+9)
 	wantBox(t, m, "c2.Head", 0, 0, 170, 30)
-	// the instance of Primary button is found by its normalized name
-	wantBox(t, m, "pb", 0, 0, 77, 31)
+	// the instance of Primary button is found by its normalized name; it is a leaf, so a classic box
+	wantBox(t, m, "pb", 0, 0, 77, classicLine(18)+2*4)
 }
 
 func TestReplace(t *testing.T) {
@@ -247,21 +247,30 @@ func TestAbsAndPlainItems(t *testing.T) {
 // The measurer is gfx.EstimateText: 0.6 em a rune, ascent 0.8 em, descent 0.25 em, font-size 18.
 func TestTextLeaves(t *testing.T) {
 	m := boxes(t, "layout.tenn", "Text")
-	wantBox(t, m, "T.L", 0, 0, 22, 19)   // ceil(2 * 10.8), ceil(18 * 1.05): no padding in a layout context
-	wantBox(t, m, "T.W", 0, 19, 100, 38) // fill: wraps at 100 into two lines
-	if got := strings.Join(m["T.W"].Lines, "|"); got != "aaaa bbbb|cccc" {
+	// a leaf draws classic: the fraction of 2 * 10.8 is kept, the line box is the classic one
+	wantBox(t, m, "T.L", 0, 0, 2*runeWidth(18)+2*4, classicLine(18)+2*4)
+	wantBox(t, m, "T.W", 0, classicLine(18)+2*4, 100, 3*classicLine(18)+2*4) // fill: wraps at 92 into three lines
+	if got := strings.Join(m["T.W"].Lines, "|"); got != "aaaa|bbbb|cccc" {
 		t.Errorf("lines = %q", got)
 	}
 }
 
+// A value the engine cannot use is a warning: a typo of a property is not a defect of the structure.
 func TestLayoutValidation(t *testing.T) {
-	got := loadErrors(t, "layout_errors.tenn")
-	wantIn(t, got,
-		"layout_errors.tenn:3:9: width fill needs auto-layout on the item or on its parent",
-		"layout_errors.tenn:4:22: height hug needs auto-layout on the item or on its parent",
+	tree, err := scene.Load("testdata", "layout_errors.tenn")
+	if err != nil {
+		t.Fatalf("load layout_errors.tenn: %v", err)
+	}
+	var got []string
+	for _, d := range tree.Diagnostics() {
+		got = append(got, d.Error())
+	}
+	wantIn(t, strings.Join(got, "\n"),
+		"layout_errors.tenn:3:9: warning: width fill needs auto-layout on the item or on its parent",
+		"layout_errors.tenn:4:22: warning: height hug needs auto-layout on the item or on its parent",
 		`layout_errors.tenn:8:9: warning: justify space-around is not supported by the layout`,
-		`layout_errors.tenn:9:9: align takes one of start, center, end, got "sideways"`,
-		"layout_errors.tenn:10:9: padding takes 1, 2 or 4 numbers, got 3",
+		`layout_errors.tenn:9:9: warning: align takes one of start, center, end, got "sideways"`,
+		"layout_errors.tenn:10:9: warning: padding takes 1, 2 or 4 numbers, got 3",
 		"layout_errors.tenn:11:9: warning: width: percentages are not supported")
 }
 

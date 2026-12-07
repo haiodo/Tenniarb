@@ -80,8 +80,8 @@ element "Spaces" {
 element "TextBox" {
     item "Col" {
         auto-layout column
-        item "Fits" { title "Expand levels"; font-size 10; width 78; layout left }
-        item "Wraps" { title "Expand levels"; font-size 10; width 77; layout left }
+        item "Fits" { title "Expand levels"; font-size 10; width 86; layout left }
+        item "Wraps" { title "Expand levels"; font-size 10; width 85; layout left }
     }
 }
 

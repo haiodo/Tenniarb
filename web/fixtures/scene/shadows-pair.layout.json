@@ -56,8 +56,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": "#ffffff",
       "gradient": null,
@@ -95,8 +95,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 3,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -104,10 +104,10 @@
       "opacity": 1,
       "path": "Stage.BorderOnly",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        14.5,
+        14.5,
+        14.5,
+        14.5
       ],
       "rect": {
         "h": 100,
@@ -116,13 +116,20 @@
         "y": 30
       },
       "rotate": 0,
-      "shadows": [],
+      "shadows": [
+        {
+          "blur": 18,
+          "color": "#3355ff40",
+          "dx": 0,
+          "dy": -6
+        }
+      ],
       "text": null,
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": "#ffffff",
       "gradient": null,
@@ -130,10 +137,10 @@
       "opacity": 1,
       "path": "Stage.Titled",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 60,

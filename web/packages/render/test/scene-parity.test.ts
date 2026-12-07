@@ -467,7 +467,9 @@ function dump(scene: TennScene): { width: number; height: number; nodes: DumpNod
       border: r.border,
       borderWidth: r.borderWidth,
       textColor: r.textColor,
-      radius: r.radius,
+      // tennlayout reads the radius of a filled or clipped item from BoxRadii: an icon fills its path,
+      // not the box, and the radius it reports is still the box's.
+      radius: r.fill !== null || r.clip ? b.radius : r.radius,
       clip: r.clip,
       opacity: r.own === null || r.base === 0 ? 1 : r.own / r.base,
       rotate: r.rotate,

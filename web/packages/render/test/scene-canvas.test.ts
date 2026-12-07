@@ -15,6 +15,7 @@ const source = `element "Card" {
         width 200
         padding 16
         gap 10
+        border-color none
         title "L"
         font-family Inter
         font-size 40

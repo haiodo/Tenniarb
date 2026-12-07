@@ -10,13 +10,13 @@
       "path": [
         [
           "m",
-          79,
-          13.5
+          66.8,
+          12.5
         ],
         [
           "l",
           200,
-          13.5
+          12.5
         ]
       ],
       "phase": 0,
@@ -30,13 +30,13 @@
       "path": [
         [
           "m",
-          321,
-          12.485
+          308.8,
+          11.823
         ],
         [
           "l",
           413.345,
-          10.936
+          10.522
         ]
       ],
       "phase": 0,
@@ -50,13 +50,13 @@
       "path": [
         [
           "m",
-          568.345,
-          11.034
+          555.745,
+          10.588
         ],
         [
           "l",
           640,
-          12.327
+          11.716
         ]
       ],
       "phase": 0,
@@ -73,12 +73,12 @@
       "path": [
         [
           "m",
-          488.644,
+          482.344,
           29.636
         ],
         [
           "l",
-          478.701,
+          472.401,
           120
         ]
       ],
@@ -96,13 +96,13 @@
       "path": [
         [
           "m",
-          512.626,
+          506.027,
           120
         ],
         [
           "l",
-          680.615,
-          27
+          676.208,
+          25
         ]
       ],
       "phase": 5,
@@ -119,12 +119,12 @@
       "path": [
         [
           "m",
-          263.369,
-          27
+          257.025,
+          25
         ],
         [
           "l",
-          283.131,
+          276.975,
           120
         ]
       ],
@@ -150,7 +150,7 @@
       ],
       "rect": {
         "h": 160,
-        "w": 770,
+        "w": 757.2,
         "x": 0,
         "y": 0
       },
@@ -160,8 +160,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#000000",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -175,8 +175,8 @@
         0
       ],
       "rect": {
-        "h": 27,
-        "w": 79,
+        "h": 25,
+        "w": 66.8,
         "x": 0,
         "y": 0
       },
@@ -186,7 +186,7 @@
       "textColor": null
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#90caf9",
@@ -195,14 +195,14 @@
       "opacity": 1,
       "path": "Sign_up.Box",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
-        "h": 27,
-        "w": 79,
+        "h": 25,
+        "w": 66.8,
         "x": 0,
         "y": 0
       },
@@ -214,8 +214,8 @@
       "textColor": "#000000"
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#000000",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -229,8 +229,8 @@
         0
       ],
       "rect": {
-        "h": 27,
-        "w": 121,
+        "h": 25,
+        "w": 108.8,
         "x": 200,
         "y": 0
       },
@@ -240,7 +240,7 @@
       "textColor": null
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#90caf9",
@@ -249,14 +249,14 @@
       "opacity": 1,
       "path": "Verify_email.Box",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
-        "h": 27,
-        "w": 121,
+        "h": 25,
+        "w": 108.8,
         "x": 200,
         "y": 0
       },
@@ -268,8 +268,8 @@
       "textColor": "#000000"
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#000000",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -284,7 +284,7 @@
       ],
       "rect": {
         "h": 40,
-        "w": 155,
+        "w": 142.4,
         "x": 413.345,
         "y": -10.364
       },
@@ -294,7 +294,7 @@
       "textColor": null
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#90caf9",
@@ -303,14 +303,14 @@
       "opacity": 1,
       "path": "Create_workspace.Box",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 40,
-        "w": 155,
+        "w": 142.4,
         "x": 413.345,
         "y": -10.364
       },
@@ -322,8 +322,8 @@
       "textColor": "#000000"
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#000000",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -338,7 +338,7 @@
       ],
       "rect": {
         "h": 40,
-        "w": 113,
+        "w": 100.4,
         "x": 420,
         "y": 120
       },
@@ -348,7 +348,7 @@
       "textColor": null
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#90caf9",
@@ -357,14 +357,14 @@
       "opacity": 1,
       "path": "Invite_team.Box",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 40,
-        "w": 113,
+        "w": 100.4,
         "x": 420,
         "y": 120
       },
@@ -377,8 +377,8 @@
       "textColor": "#000000"
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#000000",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -392,8 +392,8 @@
         0
       ],
       "rect": {
-        "h": 27,
-        "w": 130,
+        "h": 25,
+        "w": 117.2,
         "x": 640,
         "y": 0
       },
@@ -403,7 +403,7 @@
       "textColor": null
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#a5d6a7",
@@ -412,14 +412,14 @@
       "opacity": 1,
       "path": "First_project.Box",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
-        "h": 27,
-        "w": 130,
+        "h": 25,
+        "w": 117.2,
         "x": 640,
         "y": 0
       },
@@ -431,8 +431,8 @@
       "textColor": "#000000"
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#000000",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -446,8 +446,8 @@
         0
       ],
       "rect": {
-        "h": 27,
-        "w": 172,
+        "h": 25,
+        "w": 159.2,
         "x": 200,
         "y": 120
       },
@@ -457,7 +457,7 @@
       "textColor": null
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#ef9a9a",
@@ -466,14 +466,14 @@
       "opacity": 1,
       "path": "Email_not_received.Box",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
-        "h": 27,
-        "w": 172,
+        "h": 25,
+        "w": 159.2,
         "x": 200,
         "y": 120
       },
@@ -485,5 +485,5 @@
       "textColor": "#000000"
     }
   ],
-  "width": 770
+  "width": 757.2
 }

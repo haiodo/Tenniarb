@@ -3,6 +3,8 @@ package scene
 import (
 	"slices"
 	"strings"
+
+	"github.com/haiodo/tenn/go"
 )
 
 // inheritFont are the text properties an item takes from its parent when it sets none of its own, as
@@ -72,19 +74,25 @@ func applyKidStyles(r *RNode, st *Style) {
 	}
 }
 
-// inheritProps gives an item the text properties of its parent when it sets none itself. They come
-// first, so own and style properties win over them.
+// inheritProps gives an item the text properties of its parent where it sets none itself. A profile
+// default is not a value of its own, so the inherited one replaces it; own and style props still win.
 func inheritProps(k, parent *RNode) {
 	if k.Kind != RItem {
 		return
 	}
 	for _, name := range inheritFont {
-		if k.prop(name) != nil {
+		if pr := k.prop(name); pr != nil && !isBase(pr) {
 			continue
 		}
-		if pr := parent.prop(name); pr != nil {
-			k.Props = append([]*Prop{pr}, k.Props...)
+		pr := parent.prop(name)
+		if pr == nil {
+			continue
 		}
+		if at := slices.IndexFunc(k.Props, func(x *Prop) bool { return isBase(x) && x.Name == name }); at >= 0 {
+			k.Props = slices.Insert(k.Props, at+1, pr)
+			continue
+		}
+		k.Props = append([]*Prop{pr}, k.Props...)
 	}
 }
 
@@ -146,31 +154,94 @@ func dropName(names []string, name string) []string {
 	return out
 }
 
-// classicDefaults gives the nodes of a classic diagram the default look its element declares with
-// styles { item { … } } and styles { line { … } }: go/render reads those two names as the look of every
-// box and every link of the element, not as styles a node has to name.
-func classicDefaults(r *RNode) {
-	if r.Src == nil {
-		return
+// The base sets of the two profiles (spec 5g): the numbers a box of go/render and the design defaults
+// always had, now the first properties of a node, which a style overrides by name. The border of a leaf
+// is the generic grey 0.2 of go/render, #424242.
+var (
+	baseLeaf = []*Prop{
+		{Name: "corner-radius", Args: []*tenn.Node{tenn.NewIntNode(int(classicRadius))}},
+		{Name: "border-color", Args: []*tenn.Node{tenn.NewIdent("#424242")}},
+		{Name: "padding", Args: []*tenn.Node{tenn.NewIntNode(int(classicTextPad))}},
+		{Name: "font-size", Args: []*tenn.Node{tenn.NewIntNode(int(defaultFontSize))}},
 	}
-	item, line := r.Src.Styles["item"], r.Src.Styles["line"]
-	if item == nil && line == nil {
-		return
+	baseContainer = []*Prop{
+		// vertical, horizontal: the 10x6 inset of a design text
+		{Name: "padding", Args: []*tenn.Node{tenn.NewIntNode(int(textPadY)), tenn.NewIntNode(int(textPadX))}},
+		{Name: "font-size", Args: []*tenn.Node{tenn.NewIntNode(int(defaultFontSize))}},
+		{Name: "corner-radius", Args: []*tenn.Node{tenn.NewIntNode(0)}},
+		{Name: "border-color", Args: []*tenn.Node{tenn.NewIdent("black")}},
 	}
-	var walk func(n *RNode)
-	walk = func(n *RNode) {
+	// baseContainerFlow is what a container takes inside a layout context: the flow already gives its
+	// items no fill, no border and no inset, and those two are not a look.
+	baseContainerFlow = []*Prop{baseContainer[1], baseContainer[2]} // font-size, corner-radius
+	// baseOrigin marks the values above: a base value is a default, not something the file said, so a
+	// hairline keeps its square corners and a child still inherits the font size of its parent.
+	baseOrigin = map[*Prop]bool{}
+)
+
+func init() {
+	for _, pr := range baseLeaf {
+		baseOrigin[pr] = true
+	}
+	for _, pr := range baseContainer {
+		baseOrigin[pr] = true
+	}
+}
+
+// isBase reports whether pr is a value the engine wrote itself.
+func isBase(pr *Prop) bool { return baseOrigin[pr] }
+
+// baseOf is the base set of the profile of an item: a leaf takes it wherever it stands, a container only
+// where it stands outside a layout context.
+func baseOf(n *RNode, inCtx bool) []*Prop {
+	switch {
+	case !holdsItems(n):
+		return baseLeaf
+	case inCtx:
+		return baseContainerFlow
+	}
+	return baseContainer
+}
+
+// profileDefaults gives every node the base set of its profile and the styles its element declares: the
+// base set first, then styles { item } of an old file, then styles { leaf } or styles { container } of the
+// profile, so a style overrides a base value by name and nothing removes it (spec 5g).
+func profileDefaults(r *RNode) {
+	var def *Node
+	if r.Src != nil {
+		def = r.Src
+		if r.Def != nil { // the root of an instance takes the styles of what it uses
+			def = r.Def
+		}
+	}
+	var item, line, leaf, container *Style
+	if def != nil {
+		item, line = def.Styles["item"], def.Styles["line"]
+		leaf, container = def.Styles["leaf"], def.Styles["container"]
+	}
+	var walk func(n *RNode, parentAuto bool)
+	walk = func(n *RNode, parentAuto bool) {
 		switch n.Kind {
 		case RItem:
-			n.Props = append(defaultProps("item", item, n), n.Props...)
+			auto := n.prop("auto-layout") != nil
+			props := append([]*Prop{}, baseOf(n, auto || parentAuto)...)
+			props = append(props, defaultProps("item", item, n)...)
+			if holdsItems(n) {
+				props = append(props, defaultProps("container", container, n)...)
+			} else {
+				props = append(props, defaultProps("leaf", leaf, n)...)
+			}
+			n.Props = append(props, n.Props...)
+			parentAuto = auto
 		case RLink:
 			n.Props = append(defaultProps("line", line, n), n.Props...)
 		}
 		for _, k := range n.Kids {
-			walk(k)
+			walk(k, parentAuto)
 		}
 	}
 	for _, k := range r.Kids {
-		walk(k)
+		walk(k, false)
 	}
 }
 

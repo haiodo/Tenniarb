@@ -7,7 +7,7 @@
 //
 // Not ported yet: transitions, CSS @keyframes of the animations (the still picture is their first frame, as
 // in Go). element --from-file and template are ported; the calling side supplies the files (SceneLoadOptions).
-import { TennParser, newCommand, newFloatNode, parseTenn } from "@tenniarb/core";
+import { TennParser, newCommand, newFloatNode, newIdent, newIntNode, parseTenn } from "@tenniarb/core";
 import type { DiagramItem, Element, IExecutionContext, LinkItem, TennNode } from "@tenniarb/core";
 import { MarkdownLexer, getMaxRect } from "@tenniarb/markdown";
 import type { Canvas2D } from "./canvas-types.ts";
@@ -1696,11 +1696,19 @@ function inheritProps(k: RNode, parent: RNode): void {
     return;
   }
   for (const name of inheritFont) {
-    if (prop(k, name) !== null) {
+    const own = prop(k, name);
+    if (own !== null && !isBase(own)) {
       continue;
     }
     const p = prop(parent, name);
-    if (p !== null) {
+    if (p === null) {
+      continue;
+    }
+    // A base font-size is a default, not the file's value: the inherited one stands right after it.
+    const at = k.props.findIndex((x) => isBase(x) && x.name === name);
+    if (at >= 0) {
+      k.props.splice(at + 1, 0, p);
+    } else {
       k.props.unshift(p);
     }
   }
@@ -1747,30 +1755,35 @@ function applyStyles(r: RNode): void {
 }
 
 /**
- * A classic diagram's `styles { item … }` and `styles { line … }` are the look of every box and every
- * link of the element, not a style a node names: go/render read those two names that way.
+ * Base set of the profile, then `styles { item }`, then `styles { leaf }` or `{ container }`: a style
+ * overrides a base value by name and nothing removes it (spec 5g).
  */
-function classicDefaults(r: RNode): void {
-  if (r.src === null) {
-    return;
-  }
-  const item = r.src.styles.get("item");
-  const line = r.src.styles.get("line");
-  if (item === undefined && line === undefined) {
-    return;
-  }
-  const walk = (n: RNode): void => {
+function profileDefaults(r: RNode): void {
+  const def = r.src === null ? null : (r.def ?? r.src);
+  const item = def?.styles.get("item");
+  const line = def?.styles.get("line");
+  const leaf = def?.styles.get("leaf");
+  const container = def?.styles.get("container");
+  const walk = (n: RNode, parentAuto: boolean): void => {
     if (n.kind === "item") {
-      n.props = [...defaultProps("item", item, n), ...n.props];
+      const auto = prop(n, "auto-layout") !== null;
+      const held = holdsItems(n);
+      n.props = [
+        ...baseOf(n, auto || parentAuto),
+        ...defaultProps("item", item, n),
+        ...defaultProps(held ? "container" : "leaf", held ? container : leaf, n),
+        ...n.props,
+      ];
+      parentAuto = auto;
     } else if (n.kind === "link") {
       n.props = [...defaultProps("line", line, n), ...n.props];
     }
     for (const k of n.kids) {
-      walk(k);
+      walk(k, parentAuto);
     }
   };
   for (const k of r.kids) {
-    walk(k);
+    walk(k, false);
   }
 }
 
@@ -2130,7 +2143,7 @@ function inlineImages(prep: Prep, rn: RNode): Map<string, InlineImage> {
   }
   const imgs = new Map<string, InlineImage>();
   prep.inlines.set(rn, imgs);
-  if (!prep.classic) {
+  if (!classicProfile(prep, rn)) {
     return imgs;
   }
   for (const pr of rn.props) {
@@ -2446,7 +2459,7 @@ function splitTitleImages(title: string, imgs: Map<string, InlineImage>): TitleP
 
 /** The picture an item draws as its content: the inline image no title or body names. */
 function inlineBoxImage(prep: Prep, rn: RNode): InlineImage | null {
-  if (!prep.classic) {
+  if (!classicProfile(prep, rn)) {
     return null;
   }
   const pr = prop(rn, "image");
@@ -2951,6 +2964,8 @@ interface TitleLine {
 }
 
 interface TextInfo {
+  /** The classic profile (spec 5g): the line box and the word breaking follow it. */
+  classic: boolean;
   font: Font;
   padX: number;
   padY: number;
@@ -3042,7 +3057,7 @@ function titleLayout(ti: TextInfo, w: number): TitleLine[] {
     const f = partFont(ti, part);
     line.w += fontWidth(f, part.text);
     if (f !== ti.font) {
-      const box = lineBox(ti.prep, f.size);
+      const box = lineBox(ti.classic, f.size);
       line.asc = Math.max(line.asc, box.asc);
       line.desc = Math.max(line.desc, box.desc);
       line.h = Math.max(line.h, box.h);
@@ -3077,7 +3092,7 @@ function titleLayout(ti: TextInfo, w: number): TitleLine[] {
           }
           // A word wider than the line is broken by characters in a classic diagram, as go/render drew a
           // title: the box grows down instead of running over its width.
-          if (ti.prep.classic && w > 0 && text.trim() !== "") {
+          if (ti.classic && w > 0 && text.trim() !== "") {
             while (text !== "") {
               if (fontWidth(f, text) <= w - line.w + 1e-9) {
                 add({ text, img: null, font: part.font, color: part.color });
@@ -3197,6 +3212,8 @@ interface BodyLine {
 
 /** The markdown body of an item, ready to be measured and drawn. */
 interface BodyText {
+  /** The classic profile (spec 5g): line box, word breaking and list indent follow it. */
+  classic: boolean;
   font: Font; // body text, already 2 points below the title
   mono: Font; // code
   color: Color;
@@ -3530,11 +3547,11 @@ function bodyFinish(b: BodyText, l: BodyLine): void {
     if (run.img !== undefined) {
       continue;
     }
-    const box = lineBox(b.prep, run.font.size);
+    const box = lineBox(b.classic, run.font.size);
     l.asc = Math.max(l.asc, box.asc);
     l.desc = Math.max(l.desc, box.desc);
   }
-  l.h = b.prep.classic ? Math.floor(l.asc + l.desc) + 1 : Math.round(l.asc + l.desc);
+  l.h = b.classic ? Math.floor(l.asc + l.desc) + 1 : Math.round(l.asc + l.desc);
   if (b.lineH > 0) {
     l.h = b.lineH;
   }
@@ -3639,7 +3656,7 @@ function bodyWrap(b: BodyText, runs: BodyRun[], width: number, first: number, co
   // classicWord breaks a word wider than the width by characters, as go/render did: an old body grows down
   // instead of running over its box.
   const classicWord = (word: string, run: BodyRun, w: number): boolean => {
-    if (!b.prep.classic || width <= 0 || w <= width + 1e-9) {
+    if (!b.classic || width <= 0 || w <= width + 1e-9) {
       return false;
     }
     while (word !== "") {
@@ -3741,7 +3758,7 @@ function bodyLines(b: BodyText, width: number): BodyLine[] {
           const runs = [{ text: "• ", font: b.font, code: false }, ...item];
           // go/render hangs no indent on a list of a classic body: the bullet stands where the text does
           // and a wrapped line returns to the left edge.
-          const first = b.prep.classic ? 0 : bodyListIndent;
+          const first = b.classic ? 0 : bodyListIndent;
           const ls = bodyWrap(b, runs, width, first, first + bulletW);
           if (j === 0 && out.length > 0 && ls.length > 0) {
             ls[0]!.gap = b.gap;
@@ -3806,7 +3823,7 @@ function bodyNatural(b: BodyText): number {
   for (const l of bodyLines(b, Infinity)) {
     // A line of a list carries the five points go/render reserved beside a bullet (the head indent of its
     // paragraph), so the frame of an item with a list is five points wider than the words in it.
-    w = Math.max(w, l.x + l.w + (l.bullet && b.prep.classic ? 5 : 0));
+    w = Math.max(w, l.x + l.w + (l.bullet && b.classic ? 5 : 0));
   }
   return w;
 }
@@ -3995,6 +4012,7 @@ function bodyOf(prep: Prep, rn: RNode, styleColor: Color, inCtx: boolean): BodyT
   if (pr === null) {
     return null;
   }
+  const classic = classicProfile(prep, rn);
   const at: DiagPos = {
     file: rn.src?.file ?? "",
     line: pr.pos?.line ?? rn.src?.line ?? 0,
@@ -4117,6 +4135,7 @@ function bodyOf(prep: Prep, rn: RNode, styleColor: Color, inCtx: boolean): BodyT
     font.name = "";
   }
   const b: BodyText = {
+    classic,
     font,
     mono: { family: mono, weight: 0, italic: false, size, spacing: 0, name: "" },
     color,
@@ -4125,8 +4144,8 @@ function bodyOf(prep: Prep, rn: RNode, styleColor: Color, inCtx: boolean): BodyT
     lineH,
     gap,
     // go/render insets the body of a classic item by the same 4 points as its title.
-    padX: inCtx ? 0 : prep.classic ? classicTextPad : textPadX,
-    padY: inCtx ? 0 : prep.classic ? classicTextPad : textPadY,
+    padX: inCtx ? 0 : classic ? classicTextPad : textPadX,
+    padY: inCtx ? 0 : classic ? classicTextPad : textPadY,
     blocks: [],
     pos: at,
     from,
@@ -4435,17 +4454,52 @@ const textPadY = 6;
 const classicTextPad = 4;
 /** The corner radius go/render gives a box of a classic diagram. */
 const classicRadius = 8;
-/** The border colour go/render gives a box of a classic diagram: the generic grey 0.2, #424242. */
-const classicBorder: Color = { r: 66 / 255, g: 66 / 255, b: 66 / 255, a: 1 };
 
 /** The parts of the font size go/render takes as the ascent and the descent of a line. */
 const classicAscent = 1980 / 2048;
 const classicDescent = 432 / 2048;
 
-/** The line box of a font at size: a scene estimates it as gfx does, a classic diagram takes the ratios
- *  and the rounding of go/render, so an old file keeps the spacing and the baseline of its picture. */
-function lineBox(prep: Prep, size: number): { asc: number; desc: number; h: number } {
-  if (prep.classic) {
+/** The base sets of the two profiles (spec 5g): the numbers go/render gave a box, now the first
+ *  properties of a node, which a style overrides by name. The border of a leaf is the grey 0.2. */
+const baseLeaf: SceneProp[] = [
+  { name: "corner-radius", args: [newIntNode(classicRadius)], block: null },
+  { name: "border-color", args: [newIdent("#424242")], block: null },
+  { name: "padding", args: [newIntNode(classicTextPad)], block: null },
+  { name: "font-size", args: [newIntNode(defaultFontSize)], block: null },
+];
+const baseContainer: SceneProp[] = [
+  // vertical, horizontal: the 10x6 inset of a design text
+  { name: "padding", args: [newIntNode(textPadY), newIntNode(textPadX)], block: null },
+  { name: "font-size", args: [newIntNode(defaultFontSize)], block: null },
+  { name: "corner-radius", args: [newIntNode(0)], block: null },
+  { name: "border-color", args: [newIdent("black")], block: null },
+];
+/** A container inside a layout context takes only font-size and corner-radius: the flow already gives
+ *  its items no fill, no border and no inset. */
+const baseContainerFlow: SceneProp[] = [baseContainer[1]!, baseContainer[2]!];
+/** The base values are defaults, not something the file said: a hairline keeps square corners, and a
+ *  child still inherits the font size of its parent. */
+const baseOrigin = new WeakSet<SceneProp>();
+for (const p of [...baseLeaf, ...baseContainer]) {
+  baseOrigin.add(p);
+}
+
+/** Whether pr is a value the engine wrote itself. */
+const isBase = (pr: SceneProp): boolean => baseOrigin.has(pr);
+
+/** The base set of the profile of an item: a leaf takes it wherever it stands, a container only where
+ *  it stands outside a layout context. */
+function baseOf(n: RNode, inCtx: boolean): SceneProp[] {
+  if (!holdsItems(n)) {
+    return baseLeaf;
+  }
+  return inCtx ? baseContainerFlow : baseContainer;
+}
+
+/** The line box of a font at size: a scene estimates it as gfx does, the classic profile takes the
+ *  ratios and the rounding of go/render, so an old file keeps its line spacing and baseline. */
+function lineBox(classic: boolean, size: number): { asc: number; desc: number; h: number } {
+  if (classic) {
     const asc = size * classicAscent;
     const desc = size * classicDescent;
     return { asc, desc, h: Math.floor(asc + desc) + 1 };
@@ -4467,7 +4521,17 @@ export interface TennScene {
   /** Draws into a y-up canvas (the caller flips it once, as drawScene does); `at` is where its bottom edge goes. */
   draw(ctx: Canvas2D, at?: Point, moved?: (item: DiagramItem) => Point | null): void;
   /** The laid out items in paint order, for tests and the inspector. */
-  boxes: { name: string; path: string; x: number; y: number; width: number; height: number; depth: number }[];
+  boxes: {
+    name: string;
+    path: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    depth: number;
+    /** The corner radius of the box, as Go's BoxRadii: a picture that is not the box still carries it. */
+    radius: [number, number, number, number];
+  }[];
 }
 
 /** model.SceneElement: scene kinds and scene syntax select the scene renderer (5a.17). */
@@ -4713,7 +4777,7 @@ function sizeOf(prep: Prep, rn: RNode, name: string, inCtx: boolean, parentAuto:
   if (v !== null) {
     // A classic size below one is not written: an old file that computes 0 falls back to its text,
     // so it draws a dot and not an invisible box (go/scene size).
-    if (prep.classic && v < 1) {
+    if (classicProfile(prep, rn) && v < 1) {
       return HUG;
     }
     return fixed(v);
@@ -4764,6 +4828,7 @@ function paddingOf(prep: Prep, rn: RNode): [number, number, number, number] {
 }
 
 function textOf(prep: Prep, rn: RNode, inCtx: boolean): TextInfo | null {
+  const classic = classicProfile(prep, rn);
   // The name of a box that holds items is only a path segment; its text is a title if one is written.
   let title = inCtx || holdsItems(rn) ? "" : rn.name;
   const p = propOf(prep, rn, "title");
@@ -4802,11 +4867,12 @@ function textOf(prep: Prep, rn: RNode, inCtx: boolean): TextInfo | null {
     }
   }
   const ti: TextInfo = {
+    classic,
     font: fontOf(prep, rn, size),
-    padX: inCtx ? 0 : prep.classic ? classicTextPad : textPadX,
-    padY: inCtx ? 0 : prep.classic ? classicTextPad : textPadY,
+    padX: inCtx ? 0 : classic ? classicTextPad : textPadX,
+    padY: inCtx ? 0 : classic ? classicTextPad : textPadY,
     ...(() => {
-      const box = lineBox(prep, size);
+      const box = lineBox(classic, size);
       return { lineH: box.h, asc: box.asc, desc: box.desc };
     })(),
     align: "middle",
@@ -4891,7 +4957,7 @@ function lookOf(prep: Prep, rn: RNode, inCtx: boolean, up: Color): Look {
     fill: inCtx ? noColor : colorWhite,
     grad: null,
     shadows: [],
-    border: inCtx ? noColor : prep.classic ? classicBorder : colorBlack,
+    border: inCtx ? noColor : colorBlack,
     text: up,
     lineW: 1,
     cap: "butt",
@@ -4928,10 +4994,8 @@ function lookOf(prep: Prep, rn: RNode, inCtx: boolean, up: Color): Look {
   const radius = propOf(prep, rn, "corner-radius");
   if (radius !== null) {
     look.radius = radii(prep, radius);
-  } else if (prep.classic) {
-    // go/render rounds every box of a classic diagram by 8 points unless the file says otherwise.
-    look.radius = [classicRadius, classicRadius, classicRadius, classicRadius];
-    look.radiusDefault = true;
+    // The radius of a profile is a default: a hairline box keeps its square corners.
+    look.radiusDefault = isBase(radius);
   }
   const marker = propOf(prep, rn, "marker");
   if (marker !== null) {
@@ -5028,6 +5092,10 @@ function radii(prep: Prep, p: SceneProp): [number, number, number, number] {
 }
 
 const holdsItems = (rn: RNode): boolean => rn.kids.some((k) => k.kind === "item");
+
+/** The profile of a node (spec 5g): an item without kid items is a leaf wherever it stands, an item
+ *  with kid items is a container, and a link follows its element. */
+const classicProfile = (prep: Prep, rn: RNode): boolean => (rn.kind !== "item" ? prep.classic : !holdsItems(rn));
 
 /**
  * Go's prep.paintOrder: background items first, the rest in file order, then hover items; a link is no
@@ -5147,19 +5215,14 @@ function leaf(prep: Prep, rn: RNode, n: LayoutNode, inCtx: boolean): void {
   const ti = textOf(prep, rn, inCtx || icon !== null);
   // An icon has no text body: the path is the content.
   const body = icon === null ? (prep.bodies.get(rn) ?? null) : null;
-  const pad = propOf(prep, rn, "padding");
-  let padX = ti?.padX ?? (inCtx ? 0 : prep.classic ? classicTextPad : textPadX);
-  let padY = ti?.padY ?? (inCtx ? 0 : prep.classic ? classicTextPad : textPadY);
   // padding insets the text whether or not the item has auto-layout: a leaf with a written size reads
   // it as the space between its border and the text.
-  if (pad !== null) {
-    padX = n.pad[3];
-    padY = n.pad[0];
-  }
+  let padX = n.pad[3];
+  let padY = n.pad[0];
   if (ti === null && body === null) {
-    // go/render keeps the inset around a classic item with no text: an eight-point dot, which old
-    // diagrams use as markers and anchors.
-    if (prep.classic && !inCtx) {
+    // go/render keeps the inset around an item with no text: an eight-point dot, which old diagrams
+    // use as markers and anchors. An icon is the content of such a leaf already.
+    if (icon === null) {
       n.leafW = () => 2 * padX;
       n.leafH = () => 2 * padY;
     }
@@ -5179,7 +5242,7 @@ function leaf(prep: Prep, rn: RNode, n: LayoutNode, inCtx: boolean): void {
   n.leafW = () => {
     const w = Math.max(ti === null ? 0 : textNatural(ti), body === null ? 0 : bodyNatural(body));
     // go/render kept the fraction of a measured line; only a scene rounds its leaf to whole points.
-    return (prep.classic ? w : Math.ceil(w)) + 2 * padX;
+    return (classicProfile(prep, rn) ? w : Math.ceil(w)) + 2 * padX;
   };
   n.leafH = (w: number) => {
     const inner = w - 2 * padX;
@@ -5542,16 +5605,23 @@ function roundRectPath(ctx: Canvas2D, x: number, y: number, w: number, h: number
   ctx.closePath();
 }
 
-/** Go's boxPath: an ellipse for display circle, else the rounded rectangle. */
-/**
- * The corner radius of a classic box: go/render keeps a hairline square, since a divider of height 1
- * would otherwise draw rounded ends.
- */
-function boxRadius(look: Look, w: number, h: number): [number, number, number, number] {
-  if (look.radiusDefault && (w < 2 || h < 2)) {
+/** Go's boxRadii: the radius boxPath rounds a box by - its corner-radius, the profile radius on a
+ *  hairline squared, none on a circle, every corner clamped to half the shorter side. */
+function boxRadii(look: Look, w: number, h: number): [number, number, number, number] {
+  if (look.display === "circle") {
     return [0, 0, 0, 0];
   }
-  return look.radius;
+  let radius = look.radius;
+  if (look.radiusDefault && (w < 2 || h < 2)) {
+    radius = [0, 0, 0, 0];
+  }
+  const lim = Math.min(w, h) / 2;
+  return [
+    Math.min(radius[0], lim),
+    Math.min(radius[1], lim),
+    Math.min(radius[2], lim),
+    Math.min(radius[3], lim),
+  ];
 }
 
 function boxPath(
@@ -5817,8 +5887,8 @@ export function buildTennScene(element: Element, options: SceneLoadOptions = {})
     return { width: 0, height: 0, bounds: { x: 0, y: 0, width: 0, height: 0 }, diagnostics: diag.list, draw: () => {}, boxes };
   }
   const classic = !sceneRoot(expanded);
+  profileDefaults(expanded);
   if (classic) {
-    classicDefaults(expanded);
     // A classic diagram takes its expressions from the element model, as go/render's ClassicValues
     // does; the classic renderer builds the same ExecutionContext, so both draw the same values.
     const context = options.context ?? createExecutionContext();
@@ -5842,7 +5912,17 @@ export function buildTennScene(element: Element, options: SceneLoadOptions = {})
     if (ln === undefined) {
       return;
     }
-    boxes.push({ name: rn.name, path, x: ln.rx, y: ln.ry, width: ln.rw, height: ln.rh, depth });
+    const look = prep.looks.get(rn);
+    boxes.push({
+      name: rn.name,
+      path,
+      x: ln.rx,
+      y: ln.ry,
+      width: ln.rw,
+      height: ln.rh,
+      depth,
+      radius: look === undefined ? [0, 0, 0, 0] : boxRadii(look, ln.rw, ln.rh),
+    });
     const nx = ox + ln.rx;
     const ny = oy + ln.ry;
     if (!(rn === expanded && depth === 0)) {
@@ -5901,7 +5981,7 @@ export function buildTennScene(element: Element, options: SceneLoadOptions = {})
             drawText(ctx, ti, w, h, true, look.text, undefined, display);
           }
         } else {
-          const rad = boxRadius(look, w, h);
+          const rad = boxRadii(look, w, h);
           if (look.clip) {
             roundRectPath(ctx, 0, 0, w, h, rad);
             ctx.clip();

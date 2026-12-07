@@ -30,7 +30,7 @@
       "textColor": null
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#eeeeee",
@@ -39,10 +39,10 @@
       "opacity": 1,
       "path": "LeafName",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 40,
@@ -58,7 +58,7 @@
       "textColor": "#000000"
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#eeeeee",
@@ -67,10 +67,10 @@
       "opacity": 1,
       "path": "LeafTitle",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 40,
@@ -112,7 +112,7 @@
       "textColor": null
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#ffffff",
@@ -121,10 +121,10 @@
       "opacity": 1,
       "path": "Box.Inside",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 20,
@@ -140,7 +140,7 @@
       "textColor": "#000000"
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#eeeeee",
@@ -149,10 +149,10 @@
       "opacity": 1,
       "path": "Alias",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 40,

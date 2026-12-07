@@ -1,6 +1,6 @@
 {
   "element": "Palette",
-  "height": 290,
+  "height": 352,
   "links": [],
   "nodes": [
     {
@@ -19,7 +19,7 @@
         0
       ],
       "rect": {
-        "h": 290,
+        "h": 352,
         "w": 520,
         "x": 0,
         "y": 0
@@ -45,7 +45,7 @@
         0
       ],
       "rect": {
-        "h": 290,
+        "h": 352,
         "w": 520,
         "x": 0,
         "y": 0
@@ -71,8 +71,8 @@
         0
       ],
       "rect": {
-        "h": 42,
-        "w": 353,
+        "h": 64,
+        "w": 360.8,
         "x": 32,
         "y": 32
       },
@@ -82,8 +82,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -91,14 +91,14 @@
       "opacity": 1,
       "path": "sheet.Head.Title",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 25,
-        "w": 159,
+        "h": 37,
+        "w": 166.4,
         "x": 32,
         "y": 32
       },
@@ -110,8 +110,8 @@
       "textColor": "#000000"
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -119,16 +119,16 @@
       "opacity": 1,
       "path": "sheet.Head.Note",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 353,
+        "h": 23,
+        "w": 360.8,
         "x": 32,
-        "y": 61
+        "y": 73
       },
       "rotate": 0,
       "shadows": [],
@@ -153,10 +153,10 @@
         12
       ],
       "rect": {
-        "h": 164,
-        "w": 366,
+        "h": 204,
+        "w": 373.6,
         "x": 32,
-        "y": 94
+        "y": 116
       },
       "rotate": 0,
       "shadows": [],
@@ -179,10 +179,10 @@
         0
       ],
       "rect": {
-        "h": 21,
-        "w": 207,
+        "h": 31,
+        "w": 229.6,
         "x": 48,
-        "y": 110
+        "y": 132
       },
       "rotate": 0,
       "shadows": [],
@@ -205,10 +205,10 @@
         0
       ],
       "rect": {
-        "h": 21,
-        "w": 71,
+        "h": 31,
+        "w": 78.4,
         "x": 48,
-        "y": 110
+        "y": 132
       },
       "rotate": 0,
       "shadows": [],
@@ -225,16 +225,16 @@
       "opacity": 1,
       "path": "sheet.Card.Row.primary.Box",
       "radius": [
-        10.5,
-        10.5,
-        10.5,
-        10.5
+        14,
+        14,
+        14,
+        14
       ],
       "rect": {
-        "h": 21,
-        "w": 71,
+        "h": 31,
+        "w": 78.4,
         "x": 48,
-        "y": 110
+        "y": 132
       },
       "rotate": 0,
       "shadows": [],
@@ -242,8 +242,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -251,16 +251,16 @@
       "opacity": 1,
       "path": "sheet.Card.Row.primary.Box.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 51,
+        "h": 23,
+        "w": 58.4,
         "x": 58,
-        "y": 114
+        "y": 136
       },
       "rotate": 0,
       "shadows": [],
@@ -285,10 +285,10 @@
         0
       ],
       "rect": {
-        "h": 21,
-        "w": 56,
-        "x": 127,
-        "y": 110
+        "h": 31,
+        "w": 64,
+        "x": 134.4,
+        "y": 132
       },
       "rotate": 0,
       "shadows": [],
@@ -305,16 +305,16 @@
       "opacity": 1,
       "path": "sheet.Card.Row.quiet.Box",
       "radius": [
-        10.5,
-        10.5,
-        10.5,
-        10.5
+        14,
+        14,
+        14,
+        14
       ],
       "rect": {
-        "h": 21,
-        "w": 56,
-        "x": 127,
-        "y": 110
+        "h": 31,
+        "w": 64,
+        "x": 134.4,
+        "y": 132
       },
       "rotate": 0,
       "shadows": [],
@@ -322,8 +322,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -331,16 +331,16 @@
       "opacity": 1,
       "path": "sheet.Card.Row.quiet.Box.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 36,
-        "x": 137,
-        "y": 114
+        "h": 23,
+        "w": 44,
+        "x": 144.4,
+        "y": 136
       },
       "rotate": 0,
       "shadows": [],
@@ -365,10 +365,10 @@
         0
       ],
       "rect": {
-        "h": 21,
-        "w": 64,
-        "x": 191,
-        "y": 110
+        "h": 31,
+        "w": 71.2,
+        "x": 206.4,
+        "y": 132
       },
       "rotate": 0,
       "shadows": [],
@@ -385,16 +385,16 @@
       "opacity": 1,
       "path": "sheet.Card.Row.danger.Box",
       "radius": [
-        10.5,
-        10.5,
-        10.5,
-        10.5
+        14,
+        14,
+        14,
+        14
       ],
       "rect": {
-        "h": 21,
-        "w": 64,
-        "x": 191,
-        "y": 110
+        "h": 31,
+        "w": 71.2,
+        "x": 206.4,
+        "y": 132
       },
       "rotate": 0,
       "shadows": [],
@@ -402,8 +402,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -411,16 +411,16 @@
       "opacity": 1,
       "path": "sheet.Card.Row.danger.Box.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 44,
-        "x": 201,
-        "y": 114
+        "h": 23,
+        "w": 51.2,
+        "x": 216.4,
+        "y": 136
       },
       "rotate": 0,
       "shadows": [],
@@ -445,10 +445,10 @@
         8
       ],
       "rect": {
-        "h": 57,
-        "w": 334,
+        "h": 77,
+        "w": 341.6,
         "x": 48,
-        "y": 143
+        "y": 175
       },
       "rotate": 0,
       "shadows": [],
@@ -456,8 +456,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -465,16 +465,16 @@
       "opacity": 1,
       "path": "sheet.Card.Well.WellTitle",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 14,
-        "w": 86,
+        "h": 24,
+        "w": 93.8,
         "x": 60,
-        "y": 155
+        "y": 187
       },
       "rotate": 0,
       "shadows": [],
@@ -484,8 +484,8 @@
       "textColor": "#000000"
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -493,16 +493,16 @@
       "opacity": 1,
       "path": "sheet.Card.Well.WellNote",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 13,
-        "w": 310,
+        "h": 23,
+        "w": 317.6,
         "x": 60,
-        "y": 175
+        "y": 217
       },
       "rotate": 0,
       "shadows": [],
@@ -527,10 +527,10 @@
         6
       ],
       "rect": {
-        "h": 30,
-        "w": 334,
+        "h": 40,
+        "w": 341.6,
         "x": 48,
-        "y": 212
+        "y": 264
       },
       "rotate": 0,
       "shadows": [],
@@ -538,8 +538,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -547,16 +547,16 @@
       "opacity": 1,
       "path": "sheet.Card.Banner.t",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 14,
-        "w": 258,
+        "h": 24,
+        "w": 265.4,
         "x": 60,
-        "y": 220
+        "y": 272
       },
       "rotate": 0,
       "shadows": [],

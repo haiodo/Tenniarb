@@ -30,12 +30,13 @@ func warned(s *scene.Screen, part string) bool {
 
 func TestNameIsTextOnlyOutsideLayout(t *testing.T) {
 	m := boxes(t, "props.tenn", "NameText")
-	wantBox(t, m, "Brain", 0, 0, 74, 31) // name "Brain": ceil(5 * 10.8) + 2 * 10, padded 10x6
+	// name "Brain": 5 runes of 10.8 at 18 points, and the line box and inset of a leaf
+	wantBox(t, m, "Brain", 0, 0, 5*runeWidth(18)+2*4, classicLine(18)+2*4)
 	if len(m["Ctx.NoTitle"].Lines) != 0 || len(m["Ctx.Empty"].Lines) != 0 {
 		t.Errorf("name drawn as text in a layout context: %v", m)
 	}
 	wantBox(t, m, "Ctx.NoTitle", 0, 0, 50, 10)
-	wantBox(t, m, "Ctx.Titled", 0, 10, 22, 19)
+	wantBox(t, m, "Ctx.Titled", 0, 10, 2*runeWidth(18)+2*4, classicLine(18)+2*4)
 }
 
 // TestNameOfContainerIsNotText: an item that holds items is a box for them, so its name is a path
@@ -135,13 +136,19 @@ func TestFillRule(t *testing.T) {
 	if n := strings.Count(s, `fill-rule="evenodd"`); n != 1 {
 		t.Errorf("%d evenodd paths, want 1:\n%s", n, s)
 	}
-	_, err := scene.LoadSource(t.TempDir(), "m.tenn", `element "E" {
+	tree, err := scene.LoadSource(t.TempDir(), "m.tenn", `element "E" {
   item "I" { path "M0 0H1V1Z"; fill-rule diag }
   item "L" { auto-layout row; item "C" { } }
 }`)
-	if err == nil || !strings.Contains(err.Error(), "fill-rule takes one of") {
-		t.Errorf("fill-rule diag: err = %v", err)
+	if err != nil {
+		t.Fatalf("a value the engine cannot use is a warning, not an error: %v", err)
 	}
+	for _, d := range tree.Diagnostics() {
+		if strings.Contains(d.Msg, "fill-rule takes one of") {
+			return
+		}
+	}
+	t.Errorf("no warning for fill-rule diag: %v", tree.Diagnostics())
 }
 
 func TestLayoutContextDefaults(t *testing.T) {
@@ -155,8 +162,9 @@ func TestLayoutContextDefaults(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", part, s)
 		}
 	}
-	if strings.Contains(s, `stroke-width="4"`) {
-		t.Errorf("line-width alone drew a border:\n%s", s)
+	// a leaf takes the grey border of its profile in a layout context too, so line-width has a border
+	if !strings.Contains(s, `stroke-width="4"`) {
+		t.Errorf("line-width drew no border:\n%s", s)
 	}
 	// black text on no fill, white text on a black fill
 	if !strings.Contains(s, `rgb(255,255,255)">x<`) || !strings.Contains(s, `rgb(0,0,0)">y<`) {
@@ -198,9 +206,9 @@ func TestExpressionWarningOnlyInScenes(t *testing.T) {
 func TestSpacesInTitleAreKept(t *testing.T) {
 	m := boxes(t, "props.tenn", "Spaces")
 	// 6 per rune at font-size 10: leading and trailing spaces are text and widen a hugging leaf
-	wantBox(t, m, "Col.Lead", 0, 0, 24, 11)
-	wantBox(t, m, "Col.Trail", 0, 11, 24, 11)
-	wantBox(t, m, "Col.Plain", 0, 22, 12, 11)
+	wantBox(t, m, "Col.Lead", 0, 0, 4*6+2*4, classicLine(10)+2*4)
+	wantBox(t, m, "Col.Trail", 0, classicLine(10)+2*4, 4*6+2*4, classicLine(10)+2*4)
+	wantBox(t, m, "Col.Plain", 0, 2*(classicLine(10)+2*4), 2*6+2*4, classicLine(10)+2*4)
 	if got := strings.Join(m["Col.Lead"].Lines, "|"); got != "  ab" {
 		t.Errorf("lines = %q", got)
 	}
@@ -208,19 +216,21 @@ func TestSpacesInTitleAreKept(t *testing.T) {
 
 func TestExplicitWidthIsTheTextBox(t *testing.T) {
 	m := boxes(t, "props.tenn", "TextBox")
+	// 6 a rune at font-size 10 in text boxes of 78 and 77 points inside the 4 point inset of a leaf
 	if got := strings.Join(m["Col.Fits"].Lines, "|"); got != "Expand levels" {
-		t.Errorf("width 78 = text width wraps: %q", got)
+		t.Errorf("width 86 = text width 78 wraps: %q", got)
 	}
 	if got := strings.Join(m["Col.Wraps"].Lines, "|"); got != "Expand|levels" {
-		t.Errorf("width 77 lines = %q", got)
+		t.Errorf("text box 77 lines = %q", got)
 	}
 }
 
 func TestPaddingInsetsLeafText(t *testing.T) {
 	m := boxes(t, "props.tenn", "LeafPadding")
-	// font 18: ceil(10.8), ceil(18 * 1.05), plus 2 * 8 on each axis, with or without auto-layout
-	wantBox(t, m, "Col.Ignored", 0, 0, 27, 35)
-	wantBox(t, m, "Col.Own", 0, 35, 27, 35)
+	// font 18: the fraction of 10.8 is kept, the line box is the classic one, plus 2 * 8 on each axis,
+	// with or without auto-layout
+	wantBox(t, m, "Col.Ignored", 0, 0, runeWidth(18)+2*8, classicLine(18)+2*8)
+	wantBox(t, m, "Col.Own", 0, classicLine(18)+2*8, runeWidth(18)+2*8, classicLine(18)+2*8)
 }
 
 // A bare title with spaces is several arguments in a scene; a classic diagram drops them, as go/render did.

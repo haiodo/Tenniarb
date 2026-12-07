@@ -165,9 +165,7 @@ func (t *Tree) build(tx *gfx.Tx, parent *gfx.Node, o Options, expand func() *RNo
 	// ${kind} picks a style by its value (spec 5c, 6).
 	p := newPrep(t, o)
 	p.classic = !sceneRoot(rn)
-	if p.classic {
-		classicDefaults(rn)
-	}
+	profileDefaults(rn)
 	if p.classic && p.opts.Classic != nil {
 		p.classicRefs(rn)
 	}
@@ -258,6 +256,7 @@ func (t *Tree) validate() {
 			// validate lays out without an evaluator: an expression is a value check cannot know, not a
 			// problem of the file (the build with Options.Eval and check report it).
 			p := newPrep(t, Options{noExprWarn: true})
+			profileDefaults(rn)
 			p.root(rn).Layout()
 			p.warnOutside(rn)
 			p.warnBodyFit(rn)
@@ -450,18 +449,31 @@ func (b *builder) picture(rn *RNode, ln *layout.Node, st style) *gfx.Picture {
 	return r.Finish()
 }
 
-// boxPath is the outline of the box of an item: an ellipse for display circle, else its rounded rectangle.
-func boxPath(st style, w, h float64) *gfx.Path {
+// boxRadii is the corner radius boxPath rounds the box of an item by: its corner-radius, the profile
+// radius on a hairline squared, none on a circle, every corner clamped to half the shorter side.
+func boxRadii(st style, w, h float64) [4]float64 {
 	if st.display == "circle" {
-		return gfx.EllipsePath(gfx.R(0, 0, w, h))
+		return [4]float64{}
 	}
 	radius := st.radius
 	if st.radiusDefault && (w < 2 || h < 2) {
 		// A hairline is a divider, not a pill: the classic renderer keeps it square.
 		radius = [4]float64{}
 	}
+	lim := math.Min(w, h) / 2
+	for i := range radius {
+		radius[i] = math.Min(radius[i], lim)
+	}
+	return radius
+}
+
+// boxPath is the outline of the box of an item: an ellipse for display circle, else its rounded rectangle.
+func boxPath(st style, w, h float64) *gfx.Path {
+	if st.display == "circle" {
+		return gfx.EllipsePath(gfx.R(0, 0, w, h))
+	}
 	p := &gfx.Path{}
-	p.RoundRect4(0, 0, w, h, radius)
+	p.RoundRect4(0, 0, w, h, boxRadii(st, w, h))
 	return p
 }
 
@@ -613,7 +625,7 @@ func (s *Screen) MoveItem(tx *gfx.Tx, pl *Placed, x, y float64) bool {
 			continue
 		}
 		if ln := s.gfx[k]; ln != nil {
-			if pic, path, ok := b.linkPicture(pl.Parent.r, k); ok {
+			if pic, path, ok := b.linkPicture(pl.Parent.r, k, gfx.Point{}); ok {
 				tx.SetPicture(ln, pic)
 				if k.Src != nil {
 					b.linkPaths[k.Src] = path
@@ -622,6 +634,49 @@ func (s *Screen) MoveItem(tx *gfx.Tx, pl *Placed, x, y float64) bool {
 		}
 	}
 	return true
+}
+
+// MoveLink moves a dragged link's control point by dx, dy in the parent's coordinates and draws it
+// again; the pos prop stays, so a zero shift draws the committed picture. An elbow is refused.
+func (s *Screen) MoveLink(tx *gfx.Tx, lk *Node, dx, dy float64) bool {
+	rn, parent := s.linkRNode(lk)
+	if rn == nil || parent == nil || s.p.isElbow(rn) {
+		return false
+	}
+	ln := s.gfx[rn]
+	if ln == nil {
+		return false
+	}
+	b := &builder{p: s.p, tx: tx, linkPaths: s.linkPaths}
+	pic, path, ok := b.linkPicture(parent, rn, gfx.Point{X: dx, Y: dy})
+	if !ok {
+		return false
+	}
+	tx.SetPicture(ln, pic)
+	if rn.Src != nil {
+		b.linkPaths[rn.Src] = path
+	}
+	return true
+}
+
+// linkRNode is the last resolved link drawn for the command lk and the node it is drawn in: it is the
+// picture LinkPath names when a use draws the same command more than once.
+func (s *Screen) linkRNode(lk *Node) (*RNode, *RNode) {
+	if s == nil || s.tree == nil || lk == nil {
+		return nil, nil
+	}
+	var rn, parent *RNode
+	var walk func(*RNode)
+	walk = func(n *RNode) {
+		for _, k := range n.Kids {
+			if k.Kind == RLink && k.Src == lk && s.gfx[k] != nil {
+				rn, parent = k, n
+			}
+			walk(k)
+		}
+	}
+	walk(s.tree)
+	return rn, parent
 }
 
 // shiftPlaced moves the boxes under pl with it: they are in root coordinates, while the gfx nodes
@@ -638,7 +693,7 @@ func shiftPlaced(pl *Placed, dx, dy float64) {
 // the elbow the link asks for, or through the control point its pos gives.
 func (b *builder) link(parent, lk *RNode, node *gfx.Node) {
 	b.p.checkRoute(lk)
-	pic, path, ok := b.linkPicture(parent, lk)
+	pic, path, ok := b.linkPicture(parent, lk, gfx.Point{})
 	if !ok {
 		return
 	}
@@ -651,9 +706,9 @@ func (b *builder) link(parent, lk *RNode, node *gfx.Node) {
 	}
 }
 
-// linkPicture is the stroke and the arrow of lk where the boxes of its ends are now, so a link is redrawn
-// without being built again when a dragged item moves.
-func (b *builder) linkPicture(parent, lk *RNode) (*gfx.Picture, *gfx.Path, bool) {
+// linkPicture is the stroke and the arrow of lk where its ends' boxes are now, so a dragged item
+// redraws the link without a rebuild; shift moves the control point.
+func (b *builder) linkPicture(parent, lk *RNode, shift gfx.Point) (*gfx.Picture, *gfx.Path, bool) {
 	ends, ok := b.p.ends[lk]
 	if !ok {
 		return nil, nil, false
@@ -670,6 +725,15 @@ func (b *builder) linkPicture(parent, lk *RNode) (*gfx.Picture, *gfx.Path, bool)
 		to   gfx.Point
 	)
 	ctrl, hasCtrl := linkControl(b.p.prop(lk, "pos"), pa, pc)
+	if shift != (gfx.Point{}) {
+		// A dragged link previews the control point its drop writes, a pos that is not there yet included.
+		if !hasCtrl {
+			ctrl = gfx.Point{X: (pa.X + pc.X) / 2, Y: (pa.Y + pc.Y) / 2}
+		}
+		ctrl.X += shift.X
+		ctrl.Y += shift.Y
+		hasCtrl = true
+	}
 	switch {
 	case b.p.isElbow(lk):
 		points := b.elbow(parent, lk)
@@ -798,7 +862,7 @@ type style struct {
 	dash               []float64 // line-style dashed or dotted; nil is a solid line
 	dashPhase          float64
 	radius             [4]float64 // top left, top right, bottom right, bottom left
-	radiusDefault      bool       // the radius of a classic diagram, which a hairline does not take
+	radiusDefault      bool       // the radius of a profile, which a hairline does not take
 	marker             string     // the text an old file draws in front of the title, an emoji of a mind map
 	display            string     // rect when unset; no-fill, circle, stack, text or none
 	layer              int        // draw order among the siblings
@@ -837,18 +901,19 @@ func (p *prep) color(rn *RNode, name string, def gfx.Color) gfx.Color {
 func (p *prep) style(rn *RNode, inCtx bool, up gfx.Color) style {
 	st := style{lineW: 1, opacity: 1}
 	fill, border := white, black
-	if inCtx || fileImage(rn.prop("image")) {
+	pic := fileImage(rn.prop("image"))
+	if inCtx || pic {
 		// A picture is the content of the box: the white default would show through a transparent PNG,
 		// and the black frame around every photo is not what a box of content draws.
 		fill, border = gfx.Color{}, gfx.Color{}
 	}
-	if p.classic && !inCtx && border.A > 0 {
-		// The border of a classic box is the grey go/render gives it, not the black of a scene.
-		border = classicBorder
-	}
 	st.fill, st.grad = p.fill(rn, fill)
 	st.shadows = p.shadows(rn)
-	st.border = p.color(rn, "border-color", border)
+	if pic && isBase(p.prop(rn, "border-color")) {
+		st.border = border // the base border of a profile is not a frame around a photo
+	} else {
+		st.border = p.color(rn, "border-color", border)
+	}
 	text := up // inherited from the parent, black at the root
 	if st.fill.A > 0 {
 		text = contrast(st.fill)
@@ -878,10 +943,8 @@ func (p *prep) style(rn *RNode, inCtx bool, up gfx.Color) style {
 	st.dash, st.dashPhase = p.dash(rn)
 	if pr := p.prop(rn, "corner-radius"); pr != nil {
 		st.radius = p.radii(pr)
-	} else if p.classic {
-		// The classic renderer rounds every box by 8 points unless the file says otherwise.
-		st.radius = [4]float64{classicRadius, classicRadius, classicRadius, classicRadius}
-		st.radiusDefault = true
+		// The radius of a profile is a default: a hairline box keeps its square corners.
+		st.radiusDefault = isBase(pr)
 	}
 	if pr := p.prop(rn, "marker"); pr != nil {
 		// go/render draws the marker in front of the title: an emoji of a mind map is the text of its box.

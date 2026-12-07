@@ -124,7 +124,7 @@ func inlineImage(pr *Prop) bool {
 // check and validate pass.
 func (p *prep) loadImage(rn *RNode) *itemImage {
 	pr := p.prop(rn, "image")
-	if p.classic && inlineImage(pr) {
+	if p.classicProfile(rn) && inlineImage(pr) {
 		// An image the text names with @(name) is drawn there; one it does not name is the content of
 		// the box, as a file image is.
 		name, _ := pr.text(0)
@@ -176,7 +176,7 @@ func (p *prep) loadImage(rn *RNode) *itemImage {
 // inlineImages collects the classic `image "name" @(data)` of rn by name: the pictures its text draws
 // with @(name) or @(name|width).
 func (p *prep) inlineImages(rn *RNode) map[string]*itemImage {
-	if !p.classic {
+	if !p.classicProfile(rn) {
 		return nil
 	}
 	if imgs, ok := p.inlines[rn]; ok {

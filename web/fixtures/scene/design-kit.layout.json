@@ -1,6 +1,6 @@
 {
   "element": "Button",
-  "height": 28,
+  "height": 38,
   "links": [],
   "nodes": [
     {
@@ -19,8 +19,8 @@
         0
       ],
       "rect": {
-        "h": 28,
-        "w": 75,
+        "h": 38,
+        "w": 82.8,
         "x": 0,
         "y": 0
       },
@@ -45,8 +45,8 @@
         7
       ],
       "rect": {
-        "h": 28,
-        "w": 75,
+        "h": 38,
+        "w": 82.8,
         "x": 0,
         "y": 0
       },
@@ -56,8 +56,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -65,14 +65,14 @@
       "opacity": 1,
       "path": "Btn.Label",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        7.5,
+        7.5,
+        7.5,
+        7.5
       ],
       "rect": {
-        "h": 14,
-        "w": 47,
+        "h": 24,
+        "w": 54.8,
         "x": 14,
         "y": 7
       },
@@ -84,5 +84,5 @@
       "textColor": "#ffffff"
     }
   ],
-  "width": 75
+  "width": 82.8
 }

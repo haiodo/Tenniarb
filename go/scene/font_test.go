@@ -122,7 +122,7 @@ func TestWrapKeepsTextThatFitsWhole(t *testing.T) {
 	for _, b := range screen.Boxes() {
 		m[b.Path] = b
 	}
-	if b, ok := m["Row.T"]; !ok || b.H != 10 {
+	if b, ok := m["Row.T"]; !ok || len(b.Lines) != 1 {
 		t.Errorf("a hug text of natural width wrapped or is missing: %+v in %v", b, m)
 	}
 }

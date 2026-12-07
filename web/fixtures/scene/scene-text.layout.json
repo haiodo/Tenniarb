@@ -56,8 +56,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": "#eeeeee",
       "gradient": null,
@@ -65,10 +65,10 @@
       "opacity": 1,
       "path": "Stage.LeafName",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 40,
@@ -82,8 +82,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": "#eeeeee",
       "gradient": null,
@@ -91,10 +91,10 @@
       "opacity": 1,
       "path": "Stage.LeafTitle",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 40,
@@ -136,8 +136,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": "#ffffff",
       "gradient": null,
@@ -145,10 +145,10 @@
       "opacity": 1,
       "path": "Stage.Box.InBox",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 20,
@@ -192,8 +192,8 @@
       "textColor": "#000000"
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": "#ffffff",
       "gradient": null,
@@ -201,10 +201,10 @@
       "opacity": 1,
       "path": "Stage.TitledBox.InTitled",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 20,
@@ -218,8 +218,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": "#eeeeee",
       "gradient": null,
@@ -227,10 +227,10 @@
       "opacity": 1,
       "path": "Stage.LeafBody",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 80,
@@ -273,8 +273,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": "#ffffff",
       "gradient": null,
@@ -282,10 +282,10 @@
       "opacity": 1,
       "path": "Stage.Column.Named",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 18,
@@ -299,8 +299,8 @@
       "textColor": null
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": "#ffffff",
       "gradient": null,
@@ -308,10 +308,10 @@
       "opacity": 1,
       "path": "Stage.Column.Titled",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 18,
@@ -327,8 +327,8 @@
       "textColor": "#000000"
     },
     {
-      "border": null,
-      "borderWidth": null,
+      "border": "#424242",
+      "borderWidth": 1,
       "clip": false,
       "fill": "#eeeeee",
       "gradient": null,
@@ -336,10 +336,10 @@
       "opacity": 1,
       "path": "Stage.Alias",
       "radius": [
-        0,
-        0,
-        0,
-        0
+        8,
+        8,
+        8,
+        8
       ],
       "rect": {
         "h": 40,

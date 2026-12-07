@@ -83,16 +83,17 @@ type bodyLine struct {
 
 // bodyText is the markdown body of an item, ready to be measured and drawn.
 type bodyText struct {
-	m      gfx.TextMeasurer
-	font   gfx.Font // body text, already 2 points below the title
-	mono   gfx.Font // code
-	color  gfx.Color
-	codeBg gfx.Color
-	bar    gfx.Color // the bar of a quote
-	lineH  float64   // 0: the font's rounded line box
-	gap    float64   // between blocks
-	padX   float64
-	padY   float64
+	classic bool // drawn by the classic profile (spec 5g)
+	m       gfx.TextMeasurer
+	font    gfx.Font // body text, already 2 points below the title
+	mono    gfx.Font // code
+	color   gfx.Color
+	codeBg  gfx.Color
+	bar     gfx.Color // the bar of a quote
+	lineH   float64   // 0: the font's rounded line box
+	gap     float64   // between blocks
+	padX    float64
+	padY    float64
 	// sep joins the lines of a paragraph: a space in a scene, where a line break is soft, and a
 	// newline in a classic diagram, where go/render breaks the line as written.
 	sep     string
@@ -193,7 +194,11 @@ func (p *prep) bodyInfo(rn *RNode, st style, inCtx bool) *bodyText {
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
-	if p.classic {
+	// The commands of an old body read as go/render reads them; how the text is drawn is the profile of
+	// the node itself (spec 5g).
+	model := p.classic
+	classic := p.classicProfile(rn)
+	if model {
 		// go/render reads a text `\n` of a body as a newline; a scene keeps the backslash, it is an
 		// ordinary character of its strings (spec 4.3).
 		text = strings.ReplaceAll(text, `\n`, "\n")
@@ -205,7 +210,7 @@ func (p *prep) bodyInfo(rn *RNode, st style, inCtx bool) *bodyText {
 		}
 	}
 	text = strings.ReplaceAll(dedent(text), "\t", "    ")
-	if p.classic {
+	if model {
 		// After the dedent, so the offsets of the lexer are the offsets of this text.
 		text = classicBreaks(text)
 	}
@@ -216,9 +221,9 @@ func (p *prep) bodyInfo(rn *RNode, st style, inCtx bool) *bodyText {
 	if size <= 0 {
 		size = 1
 	}
-	b := &bodyText{m: p.opts.Measurer, font: p.fontOf(rn, size), color: color, lineH: lineH, gap: gap,
+	b := &bodyText{classic: classic, m: p.opts.Measurer, font: p.fontOf(rn, size), color: color, lineH: lineH, gap: gap,
 		metrics: map[gfx.Font]gfx.TextMetrics{}, widths: map[bodyWidthKey]float64{}, pos: pr.Pos, from: from, p: p}
-	if p.classic {
+	if model {
 		b.imgs = p.inlineImages(rn)
 		b.prov = inlineProvider(b.imgs)
 		b.sep = "\n" // a line break of a classic body is a break, as in go/render
@@ -232,7 +237,7 @@ func (p *prep) bodyInfo(rn *RNode, st style, inCtx bool) *bodyText {
 	switch {
 	case inCtx:
 		b.padX, b.padY = 0, 0
-	case p.classic:
+	case classic:
 		// go/render insets the body of a classic item by the same 4 points as its title.
 		b.padX, b.padY = classicTextPad, classicTextPad
 	default:
@@ -811,7 +816,7 @@ func (b *bodyText) lines(width float64) []bodyLine {
 			// go/render hangs no indent on a list of a classic body: the bullet stands where the text does
 			// and a wrapped line returns to the left edge.
 			first := bodyListIndent
-			if b.p != nil && b.p.classic {
+			if b.classic {
 				first = 0
 			}
 			for j, item := range blk.items {
@@ -944,7 +949,7 @@ func (b *bodyText) wrap(runs []bodyRun, width, first, cont float64) []bodyLine {
 	}
 	// classicWord breaks a word wider than the width by characters, at most the line each time.
 	classicWord := func(word string, run bodyRun, w float64) bool {
-		if !b.classic() || width <= 0 || w <= width+1e-9 {
+		if !b.classic || width <= 0 || w <= width+1e-9 {
 			return false
 		}
 		for word != "" {
@@ -1004,9 +1009,6 @@ func (b *bodyText) wrap(runs []bodyRun, width, first, cont float64) []bodyLine {
 	return lines
 }
 
-// classic is whether this body is the body of a classic diagram.
-func (b *bodyText) classic() bool { return b.p != nil && b.p.classic }
-
 // fitPrefix is the longest prefix of s that fits avail, in whole characters; "" when not even one does.
 func (b *bodyText) fitPrefix(s string, f gfx.Font, avail float64) string {
 	if avail <= 0 {
@@ -1065,9 +1067,9 @@ func splitSpaces(s string) []string {
 }
 
 func (b *bodyText) finishLine(l *bodyLine) {
-	if b.p != nil && b.p.classic {
+	if b.classic {
 		for _, run := range l.runs {
-			asc, desc, _ := b.p.lineBox(run.font)
+			asc, desc, _ := b.p.lineBox(true, run.font)
 			l.asc = math.Max(l.asc, asc)
 			l.desc = math.Max(l.desc, desc)
 		}
@@ -1107,7 +1109,7 @@ func (b *bodyText) natural() float64 {
 // classicListIndent is the head indent go/render puts on the paragraph of a bullet: five points, so the box
 // of an item with a list is wider than its words by that much.
 func (b *bodyText) classicListIndent() float64 {
-	if b.p == nil || !b.p.classic {
+	if !b.classic {
 		return 0
 	}
 	return 5
