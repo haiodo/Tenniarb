@@ -112,7 +112,7 @@
       "textColor": null
     },
     {
-      "border": "#424242",
+      "border": "#000000",
       "borderWidth": 1,
       "clip": false,
       "fill": "#ffffff",
@@ -121,10 +121,10 @@
       "opacity": 1,
       "path": "Box.Inside",
       "radius": [
-        8,
-        8,
-        8,
-        8
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
         "h": 20,

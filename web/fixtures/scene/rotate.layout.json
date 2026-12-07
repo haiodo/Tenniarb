@@ -82,8 +82,8 @@
       "textColor": null
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -91,10 +91,10 @@
       "opacity": 1,
       "path": "Stage.Card.T",
       "radius": [
-        7.5,
-        7.5,
-        7.5,
-        7.5
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
         "h": 20,
@@ -110,8 +110,8 @@
       "textColor": "#000000"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": "#3355ff",
       "gradient": null,
@@ -119,10 +119,10 @@
       "opacity": 1,
       "path": "Stage.Slant",
       "radius": [
-        8,
-        8,
-        8,
-        8
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
         "h": 160,

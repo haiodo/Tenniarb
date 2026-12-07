@@ -112,8 +112,8 @@ element "Screen" {
 	if w := m["col.icon.Btn"].W; w != 44 {
 		t.Errorf("icon width %v, want the number 44 of the expression", w)
 	}
-	// hug is the title "Hi" of the frac measurer, 10 a letter, and the 4 point inset of a leaf
-	if w := m["col.text.Btn"].W; w != 20+2*4 {
+	// hug is the title "Hi" of the frac measurer, 10 a letter; a nested leaf has no inset of its own
+	if w := m["col.text.Btn"].W; w != 20 {
 		t.Errorf("text width %v, want the hug size 20 of the expression", w)
 	}
 	if len(screen.Warnings) != 0 {
@@ -151,7 +151,7 @@ element "Screen" {
 	if w := m["col.icon.Btn"].W; w != 44 {
 		t.Errorf("icon width %v, want 44 from the style row", w)
 	}
-	if w := m["col.text.Btn"].W; w != 20+2*4 {
+	if w := m["col.text.Btn"].W; w != 20 {
 		t.Errorf("text width %v, want the hug size 20 from the style row", w)
 	}
 	if len(screen.Warnings) != 0 {

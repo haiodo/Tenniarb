@@ -30,13 +30,13 @@ func warned(s *scene.Screen, part string) bool {
 
 func TestNameIsTextOnlyOutsideLayout(t *testing.T) {
 	m := boxes(t, "props.tenn", "NameText")
-	// name "Brain": 5 runes of 10.8 at 18 points, and the line box and inset of a leaf
+	// name "Brain": 5 runes of 10.8 at 18 points, and the line box and inset of a top-level leaf
 	wantBox(t, m, "Brain", 0, 0, 5*runeWidth(18)+2*4, classicLine(18)+2*4)
 	if len(m["Ctx.NoTitle"].Lines) != 0 || len(m["Ctx.Empty"].Lines) != 0 {
 		t.Errorf("name drawn as text in a layout context: %v", m)
 	}
 	wantBox(t, m, "Ctx.NoTitle", 0, 0, 50, 10)
-	wantBox(t, m, "Ctx.Titled", 0, 10, 2*runeWidth(18)+2*4, classicLine(18)+2*4)
+	wantBox(t, m, "Ctx.Titled", 0, 10, 2*runeWidth(18), classicLine(18))
 }
 
 // TestNameOfContainerIsNotText: an item that holds items is a box for them, so its name is a path
@@ -162,9 +162,9 @@ func TestLayoutContextDefaults(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", part, s)
 		}
 	}
-	// a leaf takes the grey border of its profile in a layout context too, so line-width has a border
-	if !strings.Contains(s, `stroke-width="4"`) {
-		t.Errorf("line-width drew no border:\n%s", s)
+	// a nested leaf has no base border, so line-width alone draws nothing
+	if strings.Contains(s, `stroke-width="4"`) {
+		t.Errorf("line-width drew a border without a colour:\n%s", s)
 	}
 	// black text on no fill, white text on a black fill
 	if !strings.Contains(s, `rgb(255,255,255)">x<`) || !strings.Contains(s, `rgb(0,0,0)">y<`) {
@@ -206,9 +206,9 @@ func TestExpressionWarningOnlyInScenes(t *testing.T) {
 func TestSpacesInTitleAreKept(t *testing.T) {
 	m := boxes(t, "props.tenn", "Spaces")
 	// 6 per rune at font-size 10: leading and trailing spaces are text and widen a hugging leaf
-	wantBox(t, m, "Col.Lead", 0, 0, 4*6+2*4, classicLine(10)+2*4)
-	wantBox(t, m, "Col.Trail", 0, classicLine(10)+2*4, 4*6+2*4, classicLine(10)+2*4)
-	wantBox(t, m, "Col.Plain", 0, 2*(classicLine(10)+2*4), 2*6+2*4, classicLine(10)+2*4)
+	wantBox(t, m, "Col.Lead", 0, 0, 4*6, classicLine(10))
+	wantBox(t, m, "Col.Trail", 0, classicLine(10), 4*6, classicLine(10))
+	wantBox(t, m, "Col.Plain", 0, 2*classicLine(10), 2*6, classicLine(10))
 	if got := strings.Join(m["Col.Lead"].Lines, "|"); got != "  ab" {
 		t.Errorf("lines = %q", got)
 	}
@@ -216,9 +216,9 @@ func TestSpacesInTitleAreKept(t *testing.T) {
 
 func TestExplicitWidthIsTheTextBox(t *testing.T) {
 	m := boxes(t, "props.tenn", "TextBox")
-	// 6 a rune at font-size 10 in text boxes of 78 and 77 points inside the 4 point inset of a leaf
+	// 6 a rune at font-size 10 in text boxes of 78 and 77 points: a nested leaf has no inset of its own
 	if got := strings.Join(m["Col.Fits"].Lines, "|"); got != "Expand levels" {
-		t.Errorf("width 86 = text width 78 wraps: %q", got)
+		t.Errorf("width 78 = text width 78 wraps: %q", got)
 	}
 	if got := strings.Join(m["Col.Wraps"].Lines, "|"); got != "Expand|levels" {
 		t.Errorf("text box 77 lines = %q", got)

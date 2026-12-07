@@ -56,8 +56,8 @@
       "textColor": null
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": "#ff000030",
       "gradient": null,
@@ -65,10 +65,10 @@
       "opacity": 1,
       "path": "Stage.Back",
       "radius": [
-        8,
-        8,
-        8,
-        8
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
         "h": 70,
@@ -82,8 +82,8 @@
       "textColor": null
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": "#ddeeff",
       "gradient": null,
@@ -91,10 +91,10 @@
       "opacity": 1,
       "path": "Stage.Rect",
       "radius": [
-        8,
-        8,
-        8,
-        8
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
         "h": 60,
@@ -262,8 +262,8 @@
       "textColor": null
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": "#0000ff30",
       "gradient": null,
@@ -271,10 +271,10 @@
       "opacity": 1,
       "path": "Stage.Middle",
       "radius": [
-        8,
-        8,
-        8,
-        8
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
         "h": 70,
@@ -290,8 +290,8 @@
       "textColor": "#ffffff"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": "#00aa0030",
       "gradient": null,
@@ -299,10 +299,10 @@
       "opacity": 1,
       "path": "Stage.Front",
       "radius": [
-        8,
-        8,
-        8,
-        8
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
         "h": 70,

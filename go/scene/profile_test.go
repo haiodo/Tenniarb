@@ -38,37 +38,36 @@ func profilePadding(t *testing.T, s *Screen, name string) [4]float64 {
 	return [4]float64{}
 }
 
-// TestProfilePerNode: the drawing is decided per item, not per element: an item without kids draws the
-// classic profile, an item with kids the design one, in the same file (spec 5g).
-func TestProfilePerNode(t *testing.T) {
+// TestNestedItemTakesNoBaseSet: a nested item has no radius, frame or inset, and its font size
+// comes from its container; only a top-level item gets a base set (spec 5g).
+func TestNestedItemTakesNoBaseSet(t *testing.T) {
 	s := buildScreen(t, `element "E" {
   item Row {
     auto-layout row
+    font-size 30
     item Leaf { title "ab" }
-    item Card { width 40; height 20; item Inner { width 5; height 5 } }
+    item Card { item Inner { width 5; height 5 } }
   }
 }`, Options{})
 	leaf, card := s.p.styles[nodeOf(t, s, "Leaf")], s.p.styles[nodeOf(t, s, "Card")]
-	if leaf.radius != [4]float64{classicRadius, classicRadius, classicRadius, classicRadius} {
-		t.Errorf("leaf radius %v, want the 8 of the leaf base set", leaf.radius)
+	if leaf.radius != [4]float64{} || leaf.radiusDefault {
+		t.Errorf("nested leaf radius %v, want square corners that are not a default", leaf.radius)
 	}
-	if card.radius != [4]float64{} {
-		t.Errorf("container radius %v, want the square corners of the container base set", card.radius)
+	if leaf.border.A != 0 || card.border.A != 0 {
+		t.Errorf("nested items draw a frame: leaf %v, container %v", leaf.border, card.border)
 	}
-	if !leaf.radiusDefault {
-		t.Error("the 8 of the leaf base set is not a default: a hairline leaf would take it")
-	}
-	if border := gfx.RGBA(66, 66, 66, 1); leaf.border != border {
-		t.Errorf("leaf border %v, want %v", leaf.border, border)
-	}
-	if card.border.A != 0 {
-		t.Errorf("container in a layout context draws a frame: %v", card.border)
-	}
-	if got := profilePadding(t, s, "Leaf"); got != [4]float64{classicTextPad, classicTextPad, classicTextPad, classicTextPad} {
-		t.Errorf("leaf padding %v, want 4 on every side", got)
+	if got := profilePadding(t, s, "Leaf"); got != [4]float64{} {
+		t.Errorf("nested leaf padding %v, want none", got)
 	}
 	if got := profilePadding(t, s, "Card"); got != [4]float64{} {
-		t.Errorf("container padding %v, want none in a layout context", got)
+		t.Errorf("nested container padding %v, want none", got)
+	}
+	fs := s.p.prop(nodeOf(t, s, "Leaf"), "font-size")
+	if fs == nil {
+		t.Fatal("nested leaf has no font size")
+	}
+	if got, _ := fs.num(0); got != 30 {
+		t.Errorf("nested leaf font size %v, want the 30 of its container", got)
 	}
 }
 
@@ -164,9 +163,9 @@ func TestFlatFileKeepsClassicNumbers(t *testing.T) {
 	}
 }
 
-// TestLeafTitleIsTextOfTheBaseSet: a hugging leaf of a scene is one classic line box tall plus the 4 point
-// inset of its base set.
-func TestLeafTitleIsTextOfTheBaseSet(t *testing.T) {
+// TestNestedLeafHugIsTextWithoutInset: a leaf inside an item has no padding, so its height is one
+// classic line box.
+func TestNestedLeafHugIsTextWithoutInset(t *testing.T) {
 	s := buildScreen(t, `element "E" {
   item Row { auto-layout row; item Leaf { title "ab" } }
 }`, Options{})
@@ -180,8 +179,8 @@ func TestLeafTitleIsTextOfTheBaseSet(t *testing.T) {
 		t.Fatal("no leaf box")
 	}
 	_, _, line := s.p.lineBox(true, gfx.Font{Size: defaultFontSize})
-	if want := line + 2*classicTextPad; got.H != want {
-		t.Errorf("leaf height %v, want %v", got.H, want)
+	if got.H != line {
+		t.Errorf("leaf height %v, want %v", got.H, line)
 	}
 }
 

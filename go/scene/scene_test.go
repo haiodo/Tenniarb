@@ -247,10 +247,11 @@ func TestAbsAndPlainItems(t *testing.T) {
 // The measurer is gfx.EstimateText: 0.6 em a rune, ascent 0.8 em, descent 0.25 em, font-size 18.
 func TestTextLeaves(t *testing.T) {
 	m := boxes(t, "layout.tenn", "Text")
-	// a leaf draws classic: the fraction of 2 * 10.8 is kept, the line box is the classic one
-	wantBox(t, m, "T.L", 0, 0, 2*runeWidth(18)+2*4, classicLine(18)+2*4)
-	wantBox(t, m, "T.W", 0, classicLine(18)+2*4, 100, 3*classicLine(18)+2*4) // fill: wraps at 92 into three lines
-	if got := strings.Join(m["T.W"].Lines, "|"); got != "aaaa|bbbb|cccc" {
+	// a leaf draws classic: the fraction of 2 * 10.8 is kept, the line box is the classic one; a nested
+	// leaf has no inset of its own
+	wantBox(t, m, "T.L", 0, 0, 2*runeWidth(18), classicLine(18))
+	wantBox(t, m, "T.W", 0, classicLine(18), 100, 2*classicLine(18)) // fill: wraps at 100 into two lines
+	if got := strings.Join(m["T.W"].Lines, "|"); got != "aaaa bbbb|cccc" {
 		t.Errorf("lines = %q", got)
 	}
 }

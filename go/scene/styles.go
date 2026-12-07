@@ -191,8 +191,8 @@ func init() {
 // isBase reports whether pr is a value the engine wrote itself.
 func isBase(pr *Prop) bool { return baseOrigin[pr] }
 
-// baseOf is the base set of the profile of an item: a leaf takes it wherever it stands, a container only
-// where it stands outside a layout context.
+// baseOf is the base set of the profile of a top-level item: a leaf takes it wherever it stands, a
+// container only where it stands outside a layout context.
 func baseOf(n *RNode, inCtx bool) []*Prop {
 	switch {
 	case !holdsItems(n):
@@ -203,9 +203,8 @@ func baseOf(n *RNode, inCtx bool) []*Prop {
 	return baseContainer
 }
 
-// profileDefaults gives every node the base set of its profile and the styles its element declares: the
-// base set first, then styles { item } of an old file, then styles { leaf } or styles { container } of the
-// profile, so a style overrides a base value by name and nothing removes it (spec 5g).
+// profileDefaults gives a top-level item the base set of its profile and every node the styles its
+// element declares, so a style overrides a base value by name and nothing removes it (spec 5g).
 func profileDefaults(r *RNode) {
 	var def *Node
 	if r.Src != nil {
@@ -219,12 +218,17 @@ func profileDefaults(r *RNode) {
 		item, line = def.Styles["item"], def.Styles["line"]
 		leaf, container = def.Styles["leaf"], def.Styles["container"]
 	}
-	var walk func(n *RNode, parentAuto bool)
-	walk = func(n *RNode, parentAuto bool) {
+	var walk func(n *RNode, parentAuto, top bool)
+	walk = func(n *RNode, parentAuto, top bool) {
 		switch n.Kind {
 		case RItem:
 			auto := n.prop("auto-layout") != nil
-			props := append([]*Prop{}, baseOf(n, auto || parentAuto)...)
+			var props []*Prop
+			// Only an item whose parent is the element takes a base set: an item inside an item takes
+			// its text by inheritance and the rest from styles and its own properties (spec 5g).
+			if top {
+				props = append(props, baseOf(n, auto || parentAuto)...)
+			}
 			props = append(props, defaultProps("item", item, n)...)
 			if holdsItems(n) {
 				props = append(props, defaultProps("container", container, n)...)
@@ -237,11 +241,11 @@ func profileDefaults(r *RNode) {
 			n.Props = append(defaultProps("line", line, n), n.Props...)
 		}
 		for _, k := range n.Kids {
-			walk(k, parentAuto)
+			walk(k, parentAuto, false)
 		}
 	}
 	for _, k := range r.Kids {
-		walk(k, false)
+		walk(k, false, r.Src == nil || r.Src.Kind == KElement || r.Src.Kind == KFile)
 	}
 }
 

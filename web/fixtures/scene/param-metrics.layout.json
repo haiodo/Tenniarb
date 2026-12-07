@@ -1,6 +1,6 @@
 {
   "element": "Metrics",
-  "height": 279,
+  "height": 239,
   "links": [],
   "nodes": [
     {
@@ -19,7 +19,7 @@
         0
       ],
       "rect": {
-        "h": 279,
+        "h": 239,
         "w": 1054,
         "x": 0,
         "y": 0
@@ -45,7 +45,7 @@
         0
       ],
       "rect": {
-        "h": 279,
+        "h": 239,
         "w": 1054,
         "x": 0,
         "y": 0
@@ -71,8 +71,8 @@
         0
       ],
       "rect": {
-        "h": 59,
-        "w": 188,
+        "h": 43,
+        "w": 180,
         "x": 32,
         "y": 32
       },
@@ -82,8 +82,8 @@
       "textColor": null
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -91,14 +91,14 @@
       "opacity": 1,
       "path": "canvas.Head.Title",
       "radius": [
-        7.5,
-        7.5,
-        7.5,
-        7.5
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
-        "h": 32,
-        "w": 116,
+        "h": 24,
+        "w": 108,
         "x": 32,
         "y": 32
       },
@@ -110,8 +110,8 @@
       "textColor": "#000000"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -119,16 +119,16 @@
       "opacity": 1,
       "path": "canvas.Head.Note",
       "radius": [
-        7.5,
-        7.5,
-        7.5,
-        7.5
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
-        "h": 23,
-        "w": 188,
+        "h": 15,
+        "w": 180,
         "x": 32,
-        "y": 68
+        "y": 60
       },
       "rotate": 0,
       "shadows": [],
@@ -153,10 +153,10 @@
         0
       ],
       "rect": {
-        "h": 136,
+        "h": 112,
         "w": 990,
         "x": 32,
-        "y": 111
+        "y": 95
       },
       "rotate": 0,
       "shadows": [],
@@ -179,10 +179,10 @@
         0
       ],
       "rect": {
-        "h": 136,
+        "h": 112,
         "w": 232,
         "x": 32,
-        "y": 111
+        "y": 95
       },
       "rotate": 0,
       "shadows": [],
@@ -205,10 +205,10 @@
         12
       ],
       "rect": {
-        "h": 136,
+        "h": 112,
         "w": 232,
         "x": 32,
-        "y": 111
+        "y": 95
       },
       "rotate": 0,
       "shadows": [],
@@ -216,8 +216,8 @@
       "textColor": null
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -225,16 +225,16 @@
       "opacity": 1,
       "path": "canvas.Row.mrr.Card.label",
       "radius": [
-        7.5,
-        7.5,
-        7.5,
-        7.5
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
-        "h": 23,
-        "w": 29.6,
+        "h": 15,
+        "w": 21.6,
         "x": 48,
-        "y": 127
+        "y": 111
       },
       "rotate": 0,
       "shadows": [],
@@ -244,8 +244,8 @@
       "textColor": "#5a667e"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -253,16 +253,16 @@
       "opacity": 1,
       "path": "canvas.Row.mrr.Card.Value",
       "radius": [
-        7.5,
-        7.5,
-        7.5,
-        7.5
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
-        "h": 38,
-        "w": 101.6,
+        "h": 30,
+        "w": 93.6,
         "x": 48,
-        "y": 160
+        "y": 136
       },
       "rotate": 0,
       "shadows": [],
@@ -272,8 +272,8 @@
       "textColor": "#0f121a"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -281,16 +281,16 @@
       "opacity": 1,
       "path": "canvas.Row.mrr.Card.Delta",
       "radius": [
-        7.5,
-        7.5,
-        7.5,
-        7.5
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
-        "h": 23,
-        "w": 51.2,
+        "h": 15,
+        "w": 43.2,
         "x": 48,
-        "y": 208
+        "y": 176
       },
       "rotate": 0,
       "shadows": [],
@@ -315,10 +315,10 @@
         0
       ],
       "rect": {
-        "h": 136,
+        "h": 112,
         "w": 232,
         "x": 280,
-        "y": 111
+        "y": 95
       },
       "rotate": 0,
       "shadows": [],
@@ -341,10 +341,10 @@
         12
       ],
       "rect": {
-        "h": 136,
+        "h": 112,
         "w": 232,
         "x": 280,
-        "y": 111
+        "y": 95
       },
       "rotate": 0,
       "shadows": [],
@@ -352,8 +352,8 @@
       "textColor": null
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -361,16 +361,16 @@
       "opacity": 1,
       "path": "canvas.Row.signups.Card.label",
       "radius": [
-        7.5,
-        7.5,
-        7.5,
-        7.5
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
-        "h": 23,
-        "w": 65.6,
+        "h": 15,
+        "w": 57.6,
         "x": 296,
-        "y": 127
+        "y": 111
       },
       "rotate": 0,
       "shadows": [],
@@ -380,8 +380,8 @@
       "textColor": "#5a667e"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -389,16 +389,16 @@
       "opacity": 1,
       "path": "canvas.Row.signups.Card.Value",
       "radius": [
-        7.5,
-        7.5,
-        7.5,
-        7.5
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
-        "h": 38,
-        "w": 86,
+        "h": 30,
+        "w": 78,
         "x": 296,
-        "y": 160
+        "y": 136
       },
       "rotate": 0,
       "shadows": [],
@@ -408,8 +408,8 @@
       "textColor": "#0f121a"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -417,16 +417,16 @@
       "opacity": 1,
       "path": "canvas.Row.signups.Card.Delta",
       "radius": [
-        7.5,
-        7.5,
-        7.5,
-        7.5
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
-        "h": 23,
-        "w": 44,
+        "h": 15,
+        "w": 36,
         "x": 296,
-        "y": 208
+        "y": 176
       },
       "rotate": 0,
       "shadows": [],
@@ -451,10 +451,10 @@
         0
       ],
       "rect": {
-        "h": 136,
+        "h": 112,
         "w": 232,
         "x": 528,
-        "y": 111
+        "y": 95
       },
       "rotate": 0,
       "shadows": [],
@@ -477,10 +477,10 @@
         12
       ],
       "rect": {
-        "h": 136,
+        "h": 112,
         "w": 232,
         "x": 528,
-        "y": 111
+        "y": 95
       },
       "rotate": 0,
       "shadows": [],
@@ -488,8 +488,8 @@
       "textColor": null
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -497,16 +497,16 @@
       "opacity": 1,
       "path": "canvas.Row.churn.Card.label",
       "radius": [
-        7.5,
-        7.5,
-        7.5,
-        7.5
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
-        "h": 23,
-        "w": 44,
+        "h": 15,
+        "w": 36,
         "x": 544,
-        "y": 127
+        "y": 111
       },
       "rotate": 0,
       "shadows": [],
@@ -516,8 +516,8 @@
       "textColor": "#5a667e"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -525,16 +525,16 @@
       "opacity": 1,
       "path": "canvas.Row.churn.Card.Value",
       "radius": [
-        7.5,
-        7.5,
-        7.5,
-        7.5
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
-        "h": 38,
-        "w": 70.4,
+        "h": 30,
+        "w": 62.4,
         "x": 544,
-        "y": 160
+        "y": 136
       },
       "rotate": 0,
       "shadows": [],
@@ -544,8 +544,8 @@
       "textColor": "#0f121a"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -553,16 +553,16 @@
       "opacity": 1,
       "path": "canvas.Row.churn.Card.Delta",
       "radius": [
-        7.5,
-        7.5,
-        7.5,
-        7.5
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
-        "h": 23,
-        "w": 44,
+        "h": 15,
+        "w": 36,
         "x": 544,
-        "y": 208
+        "y": 176
       },
       "rotate": 0,
       "shadows": [],
@@ -587,10 +587,10 @@
         0
       ],
       "rect": {
-        "h": 136,
+        "h": 112,
         "w": 232,
         "x": 776,
-        "y": 111
+        "y": 95
       },
       "rotate": 0,
       "shadows": [],
@@ -613,10 +613,10 @@
         12
       ],
       "rect": {
-        "h": 136,
+        "h": 112,
         "w": 232,
         "x": 776,
-        "y": 111
+        "y": 95
       },
       "rotate": 0,
       "shadows": [],
@@ -624,8 +624,8 @@
       "textColor": null
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -633,16 +633,16 @@
       "opacity": 1,
       "path": "canvas.Row.nps.Card.label",
       "radius": [
-        7.5,
-        7.5,
-        7.5,
-        7.5
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
-        "h": 23,
-        "w": 29.6,
+        "h": 15,
+        "w": 21.6,
         "x": 792,
-        "y": 127
+        "y": 111
       },
       "rotate": 0,
       "shadows": [],
@@ -652,8 +652,8 @@
       "textColor": "#5a667e"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -661,16 +661,16 @@
       "opacity": 1,
       "path": "canvas.Row.nps.Card.Value",
       "radius": [
-        7.5,
-        7.5,
-        7.5,
-        7.5
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
-        "h": 38,
-        "w": 39.2,
+        "h": 30,
+        "w": 31.2,
         "x": 792,
-        "y": 160
+        "y": 136
       },
       "rotate": 0,
       "shadows": [],
@@ -680,8 +680,8 @@
       "textColor": "#0f121a"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -689,16 +689,16 @@
       "opacity": 1,
       "path": "canvas.Row.nps.Card.Delta",
       "radius": [
-        7.5,
-        7.5,
-        7.5,
-        7.5
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
-        "h": 23,
-        "w": 72.8,
+        "h": 15,
+        "w": 64.8,
         "x": 792,
-        "y": 208
+        "y": 176
       },
       "rotate": 0,
       "shadows": [],

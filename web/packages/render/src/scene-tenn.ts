@@ -1755,8 +1755,8 @@ function applyStyles(r: RNode): void {
 }
 
 /**
- * Base set of the profile, then `styles { item }`, then `styles { leaf }` or `{ container }`: a style
- * overrides a base value by name and nothing removes it (spec 5g).
+ * A top-level item gets the base set of its profile, every node the styles its element declares: a
+ * style overrides a base value by name and nothing removes it (spec 5g).
  */
 function profileDefaults(r: RNode): void {
   const def = r.src === null ? null : (r.def ?? r.src);
@@ -1764,12 +1764,14 @@ function profileDefaults(r: RNode): void {
   const line = def?.styles.get("line");
   const leaf = def?.styles.get("leaf");
   const container = def?.styles.get("container");
-  const walk = (n: RNode, parentAuto: boolean): void => {
+  const walk = (n: RNode, parentAuto: boolean, top: boolean): void => {
     if (n.kind === "item") {
       const auto = prop(n, "auto-layout") !== null;
       const held = holdsItems(n);
+      // Only an item whose parent is the element takes a base set: an item inside an item takes its
+      // text by inheritance and the rest from styles and its own properties (spec 5g).
       n.props = [
-        ...baseOf(n, auto || parentAuto),
+        ...(top ? baseOf(n, auto || parentAuto) : []),
         ...defaultProps("item", item, n),
         ...defaultProps(held ? "container" : "leaf", held ? container : leaf, n),
         ...n.props,
@@ -1779,11 +1781,11 @@ function profileDefaults(r: RNode): void {
       n.props = [...defaultProps("line", line, n), ...n.props];
     }
     for (const k of n.kids) {
-      walk(k, parentAuto);
+      walk(k, parentAuto, false);
     }
   };
   for (const k of r.kids) {
-    walk(k, false);
+    walk(k, false, r.src === null || r.src.kind === "element" || r.src.kind === "file");
   }
 }
 

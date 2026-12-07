@@ -153,7 +153,7 @@ test("body: a heading, a list, a code block, a quote and inline looks", () => {
 });
 
 test("body: height of a title line plus the body lines and gaps", () => {
-  // A leaf takes the classic profile: the padding of 4, the title line of 18 points 22, a body line of
+  // A leaf inside an item takes no inset of its own: the title line of 18 points 22, a body line of
   // 16 points 19, a gap of 5 between blocks.
   const s = scene(`element "E" {
     item "Col" {
@@ -181,13 +181,13 @@ test("body: height of a title line plus the body lines and gaps", () => {
         } }
     }
 }`);
-  assert.equal(height(s, "A"), 4 + 22 + 19 + 4);
-  assert.equal(height(s, "B"), 4 + 22 + 2 * 19 + 4);
-  assert.equal(height(s, "G"), 4 + 22 + 19 + 5 + 19 + 4);
-  assert.equal(height(s, "L"), 4 + 22 + 2 * 19 + 4);
+  assert.equal(height(s, "A"), 22 + 19);
+  assert.equal(height(s, "B"), 22 + 2 * 19);
+  assert.equal(height(s, "G"), 22 + 19 + 5 + 19);
+  assert.equal(height(s, "L"), 22 + 2 * 19);
   // A heading adds 10 to the gap of a block (h1, 6 + 6 points, and a line of 26) or 6 (h2, 24).
-  assert.equal(height(s, "H1"), 4 + 22 + 19 + 5 + 10 + 26 + 4);
-  assert.equal(height(s, "H2"), 4 + 22 + 19 + 5 + 6 + 24 + 4);
+  assert.equal(height(s, "H1"), 22 + 19 + 5 + 10 + 26);
+  assert.equal(height(s, "H2"), 22 + 19 + 5 + 6 + 24);
 });
 
 test("body: a wrapped bullet hangs at the width of its marker", () => {
@@ -207,7 +207,7 @@ test("body: a wrapped bullet hangs at the width of its marker", () => {
 });
 
 test("body: without a width the item grows to the widest line", () => {
-  // 4 and 6 runes at 9.6 points and the 4 points of the body padding on each side.
+  // 4 and 6 runes at 9.6 points; a leaf inside an item has no padding of its own.
   const s = scene(`element "E" {
     item "Col" {
         auto-layout column
@@ -215,8 +215,8 @@ test("body: without a width the item grows to the widest line", () => {
         item "L" { title "T"; body "aaaaaa" }
     }
 }`);
-  assert.equal(width(s, "S"), 46.4);
-  assert.equal(width(s, "L"), 65.6);
+  assert.equal(width(s, "S"), 4 * 9.6);
+  assert.equal(width(s, "L"), 6 * 9.6);
 });
 
 test("body: a box that holds items shows them instead of its body", () => {
@@ -232,8 +232,8 @@ test("body: a box that holds items shows them instead of its body", () => {
         }
     }
 }`);
-  // Padding 20, the title of the child 4 + 22 + 4, padding 20: the body of a container is not drawn.
-  assert.equal(height(s, "Card"), 20 + 30 + 20);
+  // Padding 20, the title of the child 22, padding 20: the body of a container is not drawn.
+  assert.equal(height(s, "Card"), 20 + 22 + 20);
   const { texts } = painted(s);
   const title = texts.find((it) => it.text === "Head");
   assert.ok(title !== undefined, "the title of the child is drawn");
@@ -251,9 +251,9 @@ test("body: a body on a container does not change its height", () => {
         body "one two three four five"
     }
 }`);
-  // The title of the child is 4 + 22 + 4, the padding 10 on each side; the five lines of the body would
+  // The title of the child is 22, the padding 10 on each side; the five lines of the body would
   // add 5 * 19 if it were drawn.
-  assert.equal(height(s, "Card"), 10 + 30 + 10);
+  assert.equal(height(s, "Card"), 10 + 22 + 10);
 });
 
 test("body: the three forms of the classic command", () => {

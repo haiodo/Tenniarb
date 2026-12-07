@@ -124,8 +124,8 @@
       "textColor": null
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": "#ddeeff",
       "gradient": null,
@@ -133,10 +133,10 @@
       "opacity": 1,
       "path": "Stage.A",
       "radius": [
-        8,
-        8,
-        8,
-        8
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
         "h": 50,
@@ -152,8 +152,8 @@
       "textColor": "#000000"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": "#ddeeff",
       "gradient": null,
@@ -161,10 +161,10 @@
       "opacity": 1,
       "path": "Stage.B",
       "radius": [
-        8,
-        8,
-        8,
-        8
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
         "h": 50,
@@ -180,8 +180,8 @@
       "textColor": "#000000"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": "#ddeeff",
       "gradient": null,
@@ -189,10 +189,10 @@
       "opacity": 1,
       "path": "Stage.C",
       "radius": [
-        8,
-        8,
-        8,
-        8
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
         "h": 50,
@@ -208,8 +208,8 @@
       "textColor": "#000000"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": "#ddeeff",
       "gradient": null,
@@ -217,10 +217,10 @@
       "opacity": 1,
       "path": "Stage.D",
       "radius": [
-        8,
-        8,
-        8,
-        8
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
         "h": 50,
@@ -236,8 +236,8 @@
       "textColor": "#000000"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": "#ddeeff",
       "gradient": null,
@@ -245,10 +245,10 @@
       "opacity": 1,
       "path": "Stage.Q",
       "radius": [
-        8,
-        8,
-        8,
-        8
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
         "h": 50,
@@ -264,8 +264,8 @@
       "textColor": "#000000"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": "#ddeeff",
       "gradient": null,
@@ -273,10 +273,10 @@
       "opacity": 1,
       "path": "Stage.R",
       "radius": [
-        8,
-        8,
-        8,
-        8
+        0,
+        0,
+        0,
+        0
       ],
       "rect": {
         "h": 50,
