@@ -70,8 +70,8 @@ func TestNestedItemUsesSceneDefaults(t *testing.T) {
 	if st.radius != [4]float64{} {
 		t.Errorf("scene radius = %v, want square corners", st.radius)
 	}
-	if st.border != black {
-		t.Errorf("scene border = %+v, want the scene default black", st.border)
+	if border := gfx.RGBA(66, 66, 66, 1); st.border != border {
+		t.Errorf("scene border = %+v, want the scene default %v", st.border, border)
 	}
 	text := sc.p.texts[a]
 	if text == nil || text.padX != textPadX || text.padY != textPadY {

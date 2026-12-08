@@ -4462,7 +4462,7 @@ const classicAscent = 1980 / 2048;
 const classicDescent = 432 / 2048;
 
 /** The base sets of the two profiles (spec 5g): the numbers go/render gave a box, now the first
- *  properties of a node, which a style overrides by name. The border of a leaf is the grey 0.2. */
+ *  properties of a node, which a style overrides by name. The border of both sets is the grey 0.2. */
 const baseLeaf: SceneProp[] = [
   { name: "corner-radius", args: [newIntNode(classicRadius)], block: null },
   { name: "border-color", args: [newIdent("#424242")], block: null },
@@ -4474,7 +4474,7 @@ const baseContainer: SceneProp[] = [
   { name: "padding", args: [newIntNode(textPadY), newIntNode(textPadX)], block: null },
   { name: "font-size", args: [newIntNode(defaultFontSize)], block: null },
   { name: "corner-radius", args: [newIntNode(0)], block: null },
-  { name: "border-color", args: [newIdent("black")], block: null },
+  { name: "border-color", args: [newIdent("#424242")], block: null },
 ];
 /** A container inside a layout context takes only font-size and corner-radius: the flow already gives
  *  its items no fill, no border and no inset. */

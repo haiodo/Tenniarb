@@ -72,14 +72,14 @@ func TestNestedItemTakesNoBaseSet(t *testing.T) {
 }
 
 // TestContainerOutsideLayout: outside a layout context a container takes the design defaults of its base
-// set: a black frame, square corners and a 10x6 inset.
+// set: a grey frame, square corners and a 10x6 inset.
 func TestContainerOutsideLayout(t *testing.T) {
 	s := buildScreen(t, `element "E" {
   item Card { item Inner { width 5; height 5 } }
 }`, Options{})
 	card := s.p.styles[nodeOf(t, s, "Card")]
-	if card.border != black {
-		t.Errorf("container border %v, want the black of its base set", card.border)
+	if border := gfx.RGBA(66, 66, 66, 1); card.border != border {
+		t.Errorf("container border %v, want the grey of its base set", card.border)
 	}
 	if card.radius != [4]float64{} {
 		t.Errorf("container radius %v, want 0", card.radius)

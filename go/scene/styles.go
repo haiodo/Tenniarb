@@ -155,8 +155,8 @@ func dropName(names []string, name string) []string {
 }
 
 // The base sets of the two profiles (spec 5g): the numbers a box of go/render and the design defaults
-// always had, now the first properties of a node, which a style overrides by name. The border of a leaf
-// is the generic grey 0.2 of go/render, #424242.
+// always had, now the first properties of a node, which a style overrides by name. The border of both
+// sets is the generic grey 0.2 of go/render, #424242.
 var (
 	baseLeaf = []*Prop{
 		{Name: "corner-radius", Args: []*tenn.Node{tenn.NewIntNode(int(classicRadius))}},
@@ -169,7 +169,7 @@ var (
 		{Name: "padding", Args: []*tenn.Node{tenn.NewIntNode(int(textPadY)), tenn.NewIntNode(int(textPadX))}},
 		{Name: "font-size", Args: []*tenn.Node{tenn.NewIntNode(int(defaultFontSize))}},
 		{Name: "corner-radius", Args: []*tenn.Node{tenn.NewIntNode(0)}},
-		{Name: "border-color", Args: []*tenn.Node{tenn.NewIdent("black")}},
+		{Name: "border-color", Args: []*tenn.Node{tenn.NewIdent("#424242")}},
 	}
 	// baseContainerFlow is what a container takes inside a layout context: the flow already gives its
 	// items no fill, no border and no inset, and those two are not a look.
