@@ -30,8 +30,8 @@
       "textColor": null
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": "#dddddd",
       "gradient": null,

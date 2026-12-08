@@ -38,8 +38,8 @@ func profilePadding(t *testing.T, s *Screen, name string) [4]float64 {
 	return [4]float64{}
 }
 
-// TestNestedItemTakesNoBaseSet: a nested item has no radius, frame or inset, and its font size
-// comes from its container; only a top-level item gets a base set (spec 5g).
+// TestNestedItemTakesNoBaseSet: a nested item has no radius or inset, and its font size comes from its
+// container; only a top-level item gets a base set, and the frame is the renderer default (spec 5g).
 func TestNestedItemTakesNoBaseSet(t *testing.T) {
 	s := buildScreen(t, `element "E" {
   item Row {
@@ -71,15 +71,15 @@ func TestNestedItemTakesNoBaseSet(t *testing.T) {
 	}
 }
 
-// TestContainerOutsideLayout: outside a layout context a container takes the design defaults of its base
-// set: a grey frame, square corners and a 10x6 inset.
+// TestContainerOutsideLayout: outside a layout context a container takes the design defaults of its
+// base set - square corners and a 10x6 inset - and the grey frame the renderer draws.
 func TestContainerOutsideLayout(t *testing.T) {
 	s := buildScreen(t, `element "E" {
   item Card { item Inner { width 5; height 5 } }
 }`, Options{})
 	card := s.p.styles[nodeOf(t, s, "Card")]
 	if border := gfx.RGBA(66, 66, 66, 1); card.border != border {
-		t.Errorf("container border %v, want the grey of its base set", card.border)
+		t.Errorf("container border %v, want the grey frame", card.border)
 	}
 	if card.radius != [4]float64{} {
 		t.Errorf("container radius %v, want 0", card.radius)
@@ -160,6 +160,23 @@ func TestFlatFileKeepsClassicNumbers(t *testing.T) {
 	}
 	if got, _ := fs.num(0); got != defaultFontSize {
 		t.Errorf("font size %v, want 18", got)
+	}
+}
+
+// TestNestedItemFrame: a nested item outside a layout context has no base set, so the renderer's grey
+// frame is what keeps it visible; border-color transparent still removes it.
+func TestNestedItemFrame(t *testing.T) {
+	s := buildScreen(t, `element "E" {
+  item A {
+    item B { width 5; height 5 }
+    item C { width 5; height 5; border-color transparent }
+  }
+}`, Options{})
+	if b := s.p.styles[nodeOf(t, s, "B")]; b.border != gfx.RGBA(66, 66, 66, 1) {
+		t.Errorf("nested item border %v, want the grey frame", b.border)
+	}
+	if c := s.p.styles[nodeOf(t, s, "C")]; c.border.A != 0 {
+		t.Errorf("border-color transparent left the frame %v", c.border)
 	}
 }
 

@@ -880,6 +880,8 @@ const (
 var (
 	white = gfx.Color{R: 1, G: 1, B: 1, A: 1}
 	black = gfx.Color{A: 1}
+	// the 0.2 grey of go/render, #424242: the frame of an item that writes no border-color
+	grey = gfx.RGBA(0x42, 0x42, 0x42, 1)
 )
 
 func (p *prep) color(rn *RNode, name string, def gfx.Color) gfx.Color {
@@ -896,24 +898,20 @@ func (p *prep) color(rn *RNode, name string, def gfx.Color) gfx.Color {
 	return c
 }
 
-// style reads the look of an item: Tenniarb's defaults are a white fill and a black 1 point border;
-// in a layout context there is no fill and no border until color or border-color is given.
+// style reads the look of an item: Tenniarb's defaults are a white fill and the grey 1 point frame of
+// go/render, #424242; black stays with links. In a layout context there is no fill and no border.
 func (p *prep) style(rn *RNode, inCtx bool, up gfx.Color) style {
 	st := style{lineW: 1, opacity: 1}
-	fill, border := white, black
+	fill, border := white, grey
 	pic := fileImage(rn.prop("image"))
 	if inCtx || pic {
 		// A picture is the content of the box: the white default would show through a transparent PNG,
-		// and the black frame around every photo is not what a box of content draws.
+		// and the frame around every photo is not what a box of content draws.
 		fill, border = gfx.Color{}, gfx.Color{}
 	}
 	st.fill, st.grad = p.fill(rn, fill)
 	st.shadows = p.shadows(rn)
-	if pic && isBase(p.prop(rn, "border-color")) {
-		st.border = border // the base border of a profile is not a frame around a photo
-	} else {
-		st.border = p.color(rn, "border-color", border)
-	}
+	st.border = p.color(rn, "border-color", border)
 	text := up // inherited from the parent, black at the root
 	if st.fill.A > 0 {
 		text = contrast(st.fill)

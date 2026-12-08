@@ -4259,6 +4259,8 @@ interface SceneShadow {
 
 const colorBlack: Color = { r: 0, g: 0, b: 0, a: 1 };
 const colorWhite: Color = { r: 1, g: 1, b: 1, a: 1 };
+/** The 0.2 grey of go/render, #424242: the frame of an item that writes no border-color. */
+const colorFrame: Color = { r: 66 / 255, g: 66 / 255, b: 66 / 255, a: 1 };
 const noColor: Color = { r: 0, g: 0, b: 0, a: 0 };
 
 /** Go's parseColor plus none/transparent. */
@@ -4462,23 +4464,23 @@ const classicAscent = 1980 / 2048;
 const classicDescent = 432 / 2048;
 
 /** The base sets of the two profiles (spec 5g): the numbers go/render gave a box, now the first
- *  properties of a node, which a style overrides by name. The border of both sets is the grey 0.2. */
+ *  properties of a node, which a style overrides by name. */
 const baseLeaf: SceneProp[] = [
   { name: "corner-radius", args: [newIntNode(classicRadius)], block: null },
-  { name: "border-color", args: [newIdent("#424242")], block: null },
   { name: "padding", args: [newIntNode(classicTextPad)], block: null },
   { name: "font-size", args: [newIntNode(defaultFontSize)], block: null },
+];
+/** A container inside a layout context takes only font-size and corner-radius: the flow already gives
+ *  its items no fill, no border and no inset. */
+const baseContainerFlow: SceneProp[] = [
+  { name: "font-size", args: [newIntNode(defaultFontSize)], block: null },
+  { name: "corner-radius", args: [newIntNode(0)], block: null },
 ];
 const baseContainer: SceneProp[] = [
   // vertical, horizontal: the 10x6 inset of a design text
   { name: "padding", args: [newIntNode(textPadY), newIntNode(textPadX)], block: null },
-  { name: "font-size", args: [newIntNode(defaultFontSize)], block: null },
-  { name: "corner-radius", args: [newIntNode(0)], block: null },
-  { name: "border-color", args: [newIdent("#424242")], block: null },
+  ...baseContainerFlow,
 ];
-/** A container inside a layout context takes only font-size and corner-radius: the flow already gives
- *  its items no fill, no border and no inset. */
-const baseContainerFlow: SceneProp[] = [baseContainer[1]!, baseContainer[2]!];
 /** The base values are defaults, not something the file said: a hairline keeps square corners, and a
  *  child still inherits the font size of its parent. */
 const baseOrigin = new WeakSet<SceneProp>();
@@ -4959,7 +4961,7 @@ function lookOf(prep: Prep, rn: RNode, inCtx: boolean, up: Color): Look {
     fill: inCtx ? noColor : colorWhite,
     grad: null,
     shadows: [],
-    border: inCtx ? noColor : colorBlack,
+    border: inCtx ? noColor : colorFrame,
     text: up,
     lineW: 1,
     cap: "butt",

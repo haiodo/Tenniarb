@@ -160,8 +160,8 @@
       "textColor": null
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -186,7 +186,7 @@
       "textColor": null
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#90caf9",
@@ -214,8 +214,8 @@
       "textColor": "#000000"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -240,7 +240,7 @@
       "textColor": null
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#90caf9",
@@ -268,8 +268,8 @@
       "textColor": "#000000"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -294,7 +294,7 @@
       "textColor": null
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#90caf9",
@@ -322,8 +322,8 @@
       "textColor": "#000000"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -348,7 +348,7 @@
       "textColor": null
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#90caf9",
@@ -377,8 +377,8 @@
       "textColor": "#000000"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -403,7 +403,7 @@
       "textColor": null
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#a5d6a7",
@@ -431,8 +431,8 @@
       "textColor": "#000000"
     },
     {
-      "border": "#424242",
-      "borderWidth": 1,
+      "border": null,
+      "borderWidth": null,
       "clip": false,
       "fill": null,
       "gradient": null,
@@ -457,7 +457,7 @@
       "textColor": null
     },
     {
-      "border": "#000000",
+      "border": "#424242",
       "borderWidth": 1,
       "clip": false,
       "fill": "#ef9a9a",

@@ -153,7 +153,7 @@ func TestFillRule(t *testing.T) {
 
 func TestLayoutContextDefaults(t *testing.T) {
 	s, _ := svgOf(t, "Defaults")
-	// outside a layout context: white fill and black border; inside: only what is asked for
+	// outside a layout context: white fill and grey border; inside: only what is asked for
 	if n := strings.Count(s, `fill="rgb(255,255,255)"/>`); n != 1 {
 		t.Errorf("%d white fills, want 1 (the brain item):\n%s", n, s)
 	}
