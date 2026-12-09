@@ -59,6 +59,9 @@ jobs:
       - name: Vet and test
         run: cd go && go vet ./... && go test ./...
 
+      - name: Vet and test the demo driver
+        run: cd demos && go vet ./... && go test ./...
+
       - name: Check the Intabia example
         if: runner.os == 'Linux'
         run: make examples-check

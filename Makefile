@@ -21,7 +21,7 @@ EMBED_SRC := $(shell find web/packages/core/src web/packages/markdown/src web/pa
 .DEFAULT_GOAL := help
 N ?= 2000
 BLOG ?= ../haiodo.blog
-.PHONY: help build run swift-run test test-only golden swift-png perf lint lint-fix format format-check ci clean web web-test go-test examples-check icons app go-mcp go-mcp-install go-cli-install opencode-mcp codex-mcp claude-mcp agent-install skill-install kill-running install go-fuzz go-pkg-mac go-pkg-win go-pkg-linux go-pkg tenn-bench embed view render tenn-fuzz md-fuzz blog web-demo
+.PHONY: help build run swift-run test test-only golden swift-png perf lint lint-fix format format-check ci clean web web-test go-test examples-check icons app go-mcp go-mcp-install go-cli-install opencode-mcp codex-mcp claude-mcp agent-install skill-install kill-running install go-fuzz go-pkg-mac go-pkg-win go-pkg-linux go-pkg tenn-bench embed view render tenn-fuzz md-fuzz blog web-demo demo demo-ci
 
 help: ## Show available targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -77,6 +77,22 @@ go-test: ## Go port (go/): vet + tests
 
 examples-check: ## Validate every .tenn of the Intabia example, not just its entry
 	cd go && go run ./cmd/tenniarb check -root .. $$(find ../examples/intabia-fusion -name '*.tenn' | sort)
+
+DEMO_IMAGE ?= tenniarb-demos
+DEMO_SCENARIO ?= $(abspath demos/scenario/smoke.txt)
+DEMO_OUT ?= .work/demos
+DEMO_APP ?= $(abspath build/go/app/Tenniarb.app/Contents/MacOS/Tenniarb)
+
+demo: ## Record a demo scenario: make demo SCENARIO=demos/scenario/smoke.txt APP=path/to/tenniarb
+	mkdir -p $(DEMO_OUT)
+	cd demos && go build -o $(abspath $(DEMO_OUT))/driver ./driver
+	cd demos && $(abspath $(DEMO_OUT))/driver -scenario $(DEMO_SCENARIO) -out $(abspath $(DEMO_OUT)) -app $(DEMO_APP)
+
+demo-ci: ## Run the smoke scenario on Linux in a container, without recording
+	docker build -q -t $(DEMO_IMAGE) -f demos/Dockerfile .
+	docker run --rm -v $(CURDIR):/src:ro -v $(DEMO_IMAGE)-cache:/cache -w /src $(DEMO_IMAGE) sh -c \
+		'cd go && go build -o /tmp/tenniarb ./cmd/tenniarb && cd ../demos && go build -o /tmp/driver ./driver && \
+		/tmp/driver -record off -scenario /src/demos/scenario/smoke.txt -out /tmp/out -app /tmp/tenniarb'
 
 ICONS_DIR = /tmp/lucide-static
 

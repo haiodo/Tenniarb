@@ -1,0 +1,88 @@
+# A library component placed on the canvas: the kit is mounted, the Items pane switches to the
+# component browser, SidebarRow is dragged out of the pane, and the new instance is moved into the
+# screen row. Coordinates are of the client area: the window is placed at the top-left of the screen.
+
+window 1600 940
+
+# 00: the board as it opens, one empty element named Root
+wait 1000
+shot 00-board
+
+# 01: the element gets a name of its own through the inspector, as in smoke.txt; without it the
+# screen and the component land on separate pages of the document
+click 199 60
+wait 1200
+click 1479 140
+wait 400
+key ctrl+a
+wait 200
+type Mockup
+wait 400
+key Return
+wait 800
+shot 01-renamed
+
+# 02: mount the kit through the Code pane: clicking the canvas applies the text
+# The mount path is read from the board's folder, which is .work/demos two levels under the repo.
+click 330 805
+wait 500
+key End
+wait 300
+key Return
+wait 300
+type element "kit" --from-file "../../demos/kit/app-kit.tenn"
+wait 800
+shot 02-mount-typed
+click 700 400
+wait 1500
+shot 03-mounted
+
+# 03: Element > New Screen > Desktop gives the component a screen to land on, then the screen gets
+# a fill so it reads as a screen
+click 111 12
+wait 600
+move 189 315
+wait 900
+click 539 316
+wait 1600
+click 1489 688
+wait 300
+key ctrl+a
+type #e2e8f0
+key Return
+wait 800
+shot 04-screen
+
+# 04: the toggle in the Items pane header shows the components instead of the scene tree
+# (ToolbarButton, SidebarRow, InspectorRow, PanelTitle); the tooltip of the row under the pointer
+# covers the list, so the pointer moves to the canvas first
+click 27 437
+wait 1000
+move 700 350
+wait 500
+shot 05-components
+
+# 05: drag SidebarRow onto the screen: the drop writes a use at the pointer and selects the new
+# instance. The use goes to the element, not into the screen, so the Items pane is switched back
+# and the use row is dragged onto the Screen row
+drag 100 495 600 350
+wait 1500
+move 900 650
+wait 600
+shot 06-use-on-canvas
+click 27 437
+wait 1200
+move 700 350
+wait 500
+shot 07-items
+drag 100 495 100 471
+wait 2000
+move 700 350
+wait 600
+
+# 06: the screen row shows the instance inside the screen
+click 100 471
+wait 1500
+move 700 350
+wait 500
+shot 08-in-screen

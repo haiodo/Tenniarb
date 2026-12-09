@@ -1,0 +1,139 @@
+# The ten-step run that already recorded fine on Linux: a scene mockup on the board.
+# Coordinates are of the client area: the window is placed at the top-left of the screen.
+
+window 1600 940
+
+# 00: the board as it opens
+wait 1000
+shot 00-board
+
+# 01: a top-level element, renamed through the inspector
+click 111 12
+wait 600
+click 199 60
+wait 1200
+click 1479 140
+wait 400
+key ctrl+a
+wait 200
+type Mockup
+wait 400
+key Return
+wait 800
+shot 01-new-element
+
+# 02: Element > New Screen > Desktop, the element turns into a scene
+click 111 12
+wait 600
+move 189 315
+wait 900
+click 539 316
+wait 1600
+shot 02-new-screen
+
+# 03: Items + > Frame inside the screen, renamed Card
+click 243 435
+wait 800
+click 288 446
+wait 1200
+type Card
+wait 300
+key Return
+wait 1000
+shot 03-frame
+
+# 04: the frame gets its size and a fill of its own
+click 1433 351
+wait 300
+key ctrl+a
+type 320
+key Return
+wait 600
+click 1533 351
+wait 300
+key ctrl+a
+type 220
+key Return
+wait 600
+click 1489 688
+wait 300
+key ctrl+a
+type #f4f5f7
+key Return
+wait 800
+shot 04-frame-properties
+
+# 05: a row inside the frame
+click 243 435
+wait 800
+click 288 469
+wait 1200
+key Return
+wait 1000
+shot 05-row
+
+# 06: a box in the row, renamed Avatar, sized and filled
+click 243 435
+wait 800
+click 288 515
+wait 1200
+type Avatar
+wait 300
+key Return
+wait 1000
+click 1433 351
+wait 300
+key ctrl+a
+type 64
+key Return
+wait 500
+click 1533 351
+wait 300
+key ctrl+a
+type 64
+key Return
+wait 500
+click 1489 688
+wait 300
+key ctrl+a
+type #cfe0ff
+key Return
+wait 800
+shot 06-box-avatar
+
+# 07: select the row, a text next to the box, its title and size typed in the inspector
+click 134 517
+wait 700
+click 243 435
+wait 800
+click 288 492
+wait 1200
+click 1479 765
+wait 400
+key ctrl+a
+type Sign in
+key Return
+wait 600
+click 1482 832
+wait 300
+key ctrl+a
+type 18
+key Return
+wait 800
+shot 07-text
+
+# 08: drag the Avatar row above the Row: it leaves the first place
+drag 134 541 134 517
+wait 1200
+shot 08-reorder
+
+# 09: File > Export > Export as PNG, saved into the run directory
+click 26 12
+wait 700
+click 60 237
+wait 900
+click 354 236
+wait 2000
+click 1302 877
+wait 2500
+shot 09-export

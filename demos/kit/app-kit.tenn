@@ -1,0 +1,86 @@
+// App chrome for the main window: mount with Element > Add Library.
+// Every component is an element with one item, so a use places as one block.
+element ToolbarButton {
+    kind Component
+    export let label = "New"
+    item Button {
+        auto-layout row
+        gap 6
+        height 28
+        padding 0 8
+        align center
+        corner-radius 6
+        color #ffffff
+        item Dot {
+            width 8
+            height 8
+            corner-radius 4
+            color #2f6bff
+        }
+        item Label {
+            title ${label}
+            font-size 13
+            text-color #24272b
+        }
+    }
+}
+
+element SidebarRow {
+    kind Component
+    export let label = "Item"
+    item Row {
+        auto-layout row
+        width fill
+        height 28
+        padding 0 8
+        align center
+        corner-radius 6
+        item Label {
+            title ${label}
+            font-size 13
+            text-color #24272b
+        }
+    }
+}
+
+element InspectorRow {
+    kind Component
+    export let label = "Name"
+    export let value = "Value"
+    item Row {
+        auto-layout row
+        width fill
+        height 28
+        gap 8
+        align center
+        item Label {
+            title ${label}
+            font-size 13
+            text-color #5f6368
+            width 90
+        }
+        item Value {
+            title ${value}
+            font-size 13
+            width fill
+            height 24
+            padding 0 6
+            color #ffffff
+            border-color #e0e2e6
+            line-width 1
+            corner-radius 4
+        }
+    }
+}
+
+element PanelTitle {
+    kind Component
+    export let label = "Panel"
+    item Heading {
+        title ${label}
+        font-size 13
+        font-weight 600
+        text-color #24272b
+        height 20
+    }
+}

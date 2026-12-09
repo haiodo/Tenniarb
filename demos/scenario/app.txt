@@ -1,0 +1,366 @@
+# The long demo: a screen of our own app is built from the mounted kit, then two more windows
+# (Settings and Palette) are laid over it and the screen is exported as PNG. Coordinates are of
+# the client area; the window is placed at the top-left of the screen.
+
+window 1600 940
+
+# 00: the board as it opens, one empty element named Root
+wait 1000
+shot 00-board
+
+# 01: the element gets a name of its own, so the screen and the components share one page
+click 199 60
+wait 1200
+click 1479 140
+wait 400
+key ctrl+a
+wait 200
+type Mockup
+wait 400
+key Return
+wait 800
+
+# 02: mount the kit through the Code pane; clicking the canvas applies the text
+click 330 805
+wait 500
+key End
+wait 300
+key Return
+wait 300
+type element "kit" --from-file "../../demos/kit/app-kit.tenn"
+wait 800
+click 700 400
+wait 1500
+
+# 03: Element > New Screen > Desktop gives the app a screen; the closest fixed size is Desktop,
+# then W/H are typed in the inspector
+click 111 12
+wait 600
+move 189 315
+wait 900
+click 539 316
+wait 1600
+shot 04-screen
+click 1433 351
+key ctrl+a
+type 1180
+key Return
+wait 500
+click 1533 351
+key ctrl+a
+type 760
+key Return
+wait 800
+
+# 04: the screen stacks its children; `abs` lets the three windows overlap
+click 1479 278
+wait 700
+key Down
+wait 200
+key Return
+wait 800
+
+# 05: a Frame inside the screen is the window; its default column, padding 8 and gap 8 are the
+# window frame, and the fill is the app's panel grey
+click 243 437
+wait 800
+click 288 446
+wait 1200
+type Window
+key Return
+wait 800
+click 1433 351
+key ctrl+a
+type 1180
+key Return
+wait 500
+click 1533 351
+key ctrl+a
+type 760
+key Return
+wait 500
+click 1489 688
+key ctrl+a
+type #f4f5f7
+key Return
+wait 800
+
+# 06: the toolbar is a Row 52 high across the window; the buttons sit centered in it
+click 100 495
+wait 600
+click 243 437
+wait 800
+click 288 469
+wait 1200
+type Toolbar
+key Return
+wait 800
+click 1533 351
+key ctrl+a
+type 52
+key Return
+wait 500
+click 1531 387
+wait 400
+click 1479 544
+wait 600
+key Down
+wait 200
+key Down
+wait 200
+key Return
+wait 800
+
+# 07: the body Row fills the rest of the window and holds the three columns
+click 100 495
+wait 600
+click 243 437
+wait 800
+click 288 469
+wait 1200
+type Body
+key Return
+wait 800
+click 1531 387
+wait 400
+click 1531 430
+wait 400
+click 1489 688
+key ctrl+a
+type #f4f5f7
+key Return
+wait 800
+
+# 08: the sidebar is a 264-wide Frame with the panel title and the rows
+click 100 543
+wait 600
+click 243 437
+wait 800
+click 288 446
+wait 1200
+type Sidebar
+key Return
+wait 800
+click 1433 351
+key ctrl+a
+type 264
+key Return
+wait 500
+click 1531 430
+wait 400
+
+# 09: the content Frame takes the width and height left between the columns; its white fill and
+# radius are set in the inspector
+click 100 543
+wait 600
+click 243 437
+wait 800
+click 288 446
+wait 1200
+type Content
+key Return
+wait 800
+click 1531 387
+wait 400
+click 1531 430
+wait 400
+click 1489 688
+key ctrl+a
+type #ffffff
+key Return
+wait 500
+click 1479 662
+wait 500
+click 1479 704
+wait 500
+click 1479 870
+key ctrl+a
+type 12
+key Return
+wait 800
+
+# 10: the inspector is a 280-wide Frame on the right
+click 100 543
+wait 600
+click 243 437
+wait 800
+click 288 446
+wait 1200
+type Inspector
+key Return
+wait 800
+click 1433 351
+key ctrl+a
+type 280
+key Return
+wait 500
+click 1531 430
+wait 400
+
+# 11: the Items pane switches to the component browser; a component dropped on a frame of the canvas
+# lands inside that frame, so each use is placed where the design wants it
+click 27 437
+wait 1000
+move 700 350
+wait 500
+shot 12-components
+
+# 12: two toolbar buttons land in the 52-high Toolbar, near its left edge; the drop selects the new
+# use and its label is the first row of the Parameters section, so the real word goes there
+drag 100 470 450 168
+wait 1500
+click 1480 275
+key ctrl+a
+type Open
+key Return
+drag 100 470 600 168
+wait 1500
+click 1480 275
+key ctrl+a
+type Export
+key Return
+wait 400
+
+# 13: the sidebar takes a panel title and three rows; each row is labelled, then the Fill button of
+# the W row stretches it to the 248 the 264-wide frame leaves inside its 8 padding
+drag 100 547 430 230
+wait 1500
+click 1480 275
+key ctrl+a
+type Library
+key Return
+drag 100 495 430 400
+wait 1500
+click 1480 275
+key ctrl+a
+type Files
+key Return
+click 1522 475
+wait 600
+drag 100 495 430 450
+wait 1500
+click 1480 275
+key ctrl+a
+type Boards
+key Return
+click 1522 475
+wait 600
+drag 100 495 430 500
+wait 1500
+click 1480 275
+key ctrl+a
+type Trash
+key Return
+click 1522 475
+wait 600
+
+# 14: two rows go to the inspector; its 280-wide frame leaves 264, and the second parameter row
+# pushes the W Fill button 29 px down
+drag 100 520 950 350
+wait 1500
+click 1480 275
+key ctrl+a
+type Width
+key Return
+click 1480 309
+key ctrl+a
+type 1180
+key Return
+click 1522 504
+wait 600
+drag 100 520 950 400
+wait 1500
+click 1480 275
+key ctrl+a
+type Height
+key Return
+click 1480 309
+key ctrl+a
+type 760
+key Return
+click 1522 504
+wait 600
+shot 15-window-complete
+
+# 15: back to the tree, and the window screen folds to one row so the screens that follow stack
+# right below it
+click 27 437
+wait 800
+click 21 470
+wait 800
+
+# 16: a second screen for Settings at 720x560; its body is typed into the Code pane, where the new
+# block goes before the closing brace of the screen: a Dialog with 24 of screen padding around it
+click 111 12
+wait 600
+move 189 315
+wait 900
+click 539 316
+wait 1600
+click 1433 351
+key ctrl+a
+type 720
+key Return
+wait 400
+click 1533 351
+key ctrl+a
+type 560
+key Return
+wait 400
+click 330 805
+wait 500
+key End
+key Left
+type ; padding 24; item Dialog { width fill; height fill; auto-layout column; justify space-between; gap 10; padding 12; color #ffffff; border-color #d0d4da; line-width 1; use kit.PanelTitle as TitleRow { label "Settings" }; use kit.InspectorRow as ThemeRow { label "Theme"; value "Dark"; width fill }; use kit.InspectorRow as FontRow { label "Font"; value "Inter"; width fill }; use kit.InspectorRow as ScaleRow { label "Scale"; value "100%"; width fill }; item SaveButton { width 120; height 36; auto-layout row; align center; justify center; corner-radius 6; color #2f6bff; item Cap { title "Save"; text-color #ffffff; font-size 13 } } }
+wait 800
+click 700 400
+wait 1500
+shot 16-settings
+click 21 500
+wait 600
+
+# 17: a third screen for Palette at 560x420: a search row over four commands, typed the same way
+click 111 12
+wait 600
+move 189 315
+wait 900
+click 539 316
+wait 1600
+click 1433 351
+key ctrl+a
+type 560
+key Return
+wait 400
+click 1533 351
+key ctrl+a
+type 420
+key Return
+wait 400
+click 330 805
+wait 500
+key End
+key Left
+type ; padding 16; item Palette { width fill; height fill; auto-layout column; gap 8; padding 12; color #ffffff; border-color #d0d4da; line-width 1; item Search { width fill; height 36; padding 0 10; corner-radius 6; color #f4f5f7; title "Search commands"; text-color #5f6368; font-size 13 }; use kit.SidebarRow as OpenFile { label "Open file"; width fill }; use kit.SidebarRow as NewScreen { label "New screen"; width fill }; use kit.SidebarRow as ExportPNG { label "Export PNG"; width fill }; use kit.SidebarRow as PrefsRow { label "Settings"; width fill } }
+wait 800
+click 700 400
+wait 1500
+shot 17-palette
+click 21 529
+wait 600
+
+# 18: the tree picks the window screen again and the canvas pans back to it
+click 100 470
+wait 1500
+shot 18-main-screen
+
+# 19: File > Export > Export as PNG keeps the screen that is selected; the save dialog writes it
+# into the run directory
+click 26 12
+wait 700
+click 60 237
+wait 900
+click 354 236
+wait 2000
+click 1302 877
+wait 2500
+shot 19-export
