@@ -221,8 +221,8 @@ func TestInspector(t *testing.T) {
 	app.Settle()
 }
 
-// TestInspectorSceneLink: a selected scene link shows its label, place and line, and none of the item
-// sections or the element size.
+// TestInspectorSceneLink: a selected scene link shows its label, place, line and route, and none of
+// the item sections or the element size.
 func TestInspectorSceneLink(t *testing.T) {
 	if os.Getenv("GOWT_GUI_TEST") == "" {
 		t.Skip("set GOWT_GUI_TEST=1 to open windows")
@@ -231,7 +231,7 @@ func TestInspectorSceneLink(t *testing.T) {
 	a := h.app
 	file := filepath.Join(t.TempDir(), "link.tenn")
 	text := "element \"E\" {\n" +
-		"    item Frame { auto-layout column; item A; item B; link A B { label yes; color #e0684b; line-width 2 } }\n" +
+		"    item Frame { auto-layout column; item A; item B; link A B { label yes; color #e0684b; line-width 2; route elbow } }\n" +
 		"}\n"
 	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
@@ -254,10 +254,22 @@ func TestInspectorSceneLink(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	a.Settle()
 	for _, id := range []string{"scene-link-label", "scene-link-pos-x", "scene-link-color", "scene-link-width",
-		"scene-link-style", "scene-link-display"} {
+		"scene-link-style", "scene-link-display", "scene-link-font-size", "scene-link-label-color",
+		"scene-link-cap", "scene-link-join", "scene-link-route", "scene-link-radius"} {
 		if !visible(id) {
 			t.Errorf("link inspector lacks %s", id)
 		}
+	}
+	// the radius follows the route: an elbow bends the corners, a straight link has none
+	a.Find(qa.ID("scene-link-route")).Select(0)
+	a.Settle()
+	if visible("scene-link-radius") {
+		t.Errorf("a straight link shows scene-link-radius")
+	}
+	a.Find(qa.ID("scene-link-route")).Select(1)
+	a.Settle()
+	if !visible("scene-link-radius") {
+		t.Errorf("an elbow link lacks scene-link-radius")
 	}
 	for _, id := range []string{"scene-width", "scene-text-color", "scene-border-color", "scene-display", "scene-opacity"} {
 		if visible(id) {

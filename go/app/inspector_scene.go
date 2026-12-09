@@ -120,6 +120,9 @@ func (in *inspector) sceneSections() g.Option {
 		n := v.shownNode()
 		return k == kindScene && n != nil && n.Kind == scene.KLink
 	}
+	elbowLink := func(k selKind) bool {
+		return isLink(k) && linkRouteChoice(src().get("route"), src().get("layout")) == "elbow"
+	}
 	nodeNotLink := func(k selKind) bool { return node(k) && !isLink(k) }
 	screenNotLink := func(k selKind) bool { return scr(k) && !isLink(k) }
 	t := func(id, name string) entryCfg { return entryCfg{id: id, name: name, src: src} }
@@ -212,6 +215,8 @@ func (in *inspector) sceneSections() g.Option {
 		in.section(title, scr,
 			in.info("Name", screenNotLink, nameOf),
 			in.text("Label", isLink, entryCfg{id: "scene-link-label", name: "label", src: src}),
+			in.text("Size", isLink, num("scene-link-font-size", "font-size", 0)),
+			in.color("Color", isLink, entryCfg{id: "scene-link-label-color", name: "border-color", src: src}),
 			in.text("Title", elem, entryCfg{id: "scene-element-title", name: "title", src: src}),
 			in.combo("Kind", kindChoice, "scene-kind", "kind", []string{noneChoice, "Screen", "Component"}, noneChoice, src),
 			in.row("Component", isUse, compText,
@@ -227,6 +232,11 @@ func (in *inspector) sceneSections() g.Option {
 			in.color("Color", isLink, entryCfg{id: "scene-link-color", name: "color", src: src}),
 			in.text("Width", isLink, num("scene-link-width", "line-width", 0)),
 			in.combo("Style", isLink, "scene-link-style", "line-style", []string{noneChoice, "solid", "dashed", "dotted"}, noneChoice, src),
+			in.combo("Cap", isLink, "scene-link-cap", "line-cap", []string{noneChoice, "butt", "round", "square"}, noneChoice, src),
+			in.combo("Join", isLink, "scene-link-join", "line-join", []string{noneChoice, "miter", "round", "bevel"}, noneChoice, src),
+			in.linkRoute(isLink, src),
+			// go/scene bends an elbow by elbowRadius before the file writes corner-radius.
+			in.text("Radius", elbowLink, entryCfg{id: "scene-link-radius", name: "corner-radius", idx: 0, numeric: true, src: src, hint: "12"}),
 			in.combo("Display", isLink, "scene-link-display", "display", []string{"solid", "arrow"}, "solid", src)),
 		in.section(sectionTitle("Parameters"), hasParams,
 			in.sceneParams(hasParams)),
@@ -256,6 +266,58 @@ func (in *inspector) sceneSections() g.Option {
 			in.combo("Preset", node, "scene-shadow", "shadow", []string{noneChoice, "soft", "floating", customShadow}, noneChoice, v.shadowSrc),
 			in.shadowList(own, "scene-shadow-list", v.sceneShadows, nil, v.setSceneShadows),
 			in.toggle("Hidden", node, "scene-hidden", "hidden", []string{"yes"}, src)))
+}
+
+// linkRouteChoice is the Route choice of a link: straight when neither command is written, elbow for
+// route elbow, curve for layout quad, and "" when the links of a selection disagree.
+func linkRouteChoice(route, layout editor.Prop) string {
+	switch {
+	case route.Mixed || layout.Mixed:
+		return ""
+	case route.Set && route.Arg(0).Text == "elbow":
+		return "elbow"
+	case layout.Set && layout.Arg(0).Text == "quad":
+		return "curve"
+	}
+	return "straight"
+}
+
+// linkRoute adds the Route row of a link: route and layout share one choice, so a choice writes its
+// command and removes the other as one undo step.
+func (in *inspector) linkRoute(when func(selKind) bool, src func() propSrc) func() g.Option {
+	if src == nil {
+		src = in.src
+	}
+	options := []string{"straight", "elbow", "curve"}
+	var c *g.ComboView
+	refresh := func(selKind) {
+		i := slices.Index(options, linkRouteChoice(src().get("route"), src().get("layout")))
+		in.loading = true
+		c.Select(i)
+		in.loading = false
+	}
+	ctl := g.Combo(options, g.ReadOnly(), g.ID("scene-link-route"), g.Ref(&c), g.GrowX(), g.Size(g.Scaled(60), 0),
+		g.Init(func(c *g.ComboView) {
+			c.OnSelect(func(i int) {
+				if in.loading || i < 0 || i >= len(options) || in.v.session == nil {
+					return
+				}
+				in.v.session.Batch(func() {
+					switch options[i] {
+					case "elbow":
+						src().set("layout")
+						src().set("route", "elbow")
+					case "curve":
+						src().set("route")
+						src().set("layout", "quad")
+					default:
+						src().set("route")
+						src().set("layout")
+					}
+				})
+			})
+		}))
+	return in.row("Route", when, refresh, ctl)
 }
 
 // sceneStyles is the Styles section of a scene: the groups the nearest styles block above the selected
