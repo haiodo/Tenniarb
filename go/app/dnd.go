@@ -388,6 +388,11 @@ func (v *Viewer) takeComponentDrop(text string, x, y int) bool {
 // dropComponent is the canvas accepting a component dragged out of the browser: the use goes where the
 // pointer was, and the new instance is selected.
 func (v *Viewer) dropComponent(path string, x, y int) {
+	v.dropComponentAt(path, v.dropPoint(x, y))
+}
+
+// dropComponentAt is dropComponent with the content point of the drop, nil when it cannot be known.
+func (v *Viewer) dropComponentAt(path string, at *gfx.Point) {
 	if v.componentOfPath(path) == nil || !v.ensureSceneElement() {
 		return // a browser built for another library, or a document that cannot take a component
 	}
@@ -395,14 +400,17 @@ func (v *Viewer) dropComponent(path string, x, y int) {
 	if i := strings.LastIndexByte(name, '.'); i >= 0 {
 		name = name[i+1:]
 	}
-	v.insertUseAt(nil, "", path, name, v.dropPoint(x, y))
+	into, pos := v.sv.dropTarget(at)
+	v.insertUseAt(into, "", path, name, pos)
 }
 
-// dropPoint is the scene point of a view point of the canvas: where a drop put the pointer.
+// dropPoint is the content point of a view point of the canvas: where a drop put the pointer.
 func (v *Viewer) dropPoint(x, y int) *gfx.Point {
-	if v.view == nil {
+	if v.view == nil || v.sv == nil {
 		return nil
 	}
 	p := ViewToScene(v.view.Compositor().Camera(), gfx.Point{X: float64(x), Y: float64(y)})
+	p.X -= v.sv.off.X
+	p.Y -= v.sv.off.Y
 	return &p
 }

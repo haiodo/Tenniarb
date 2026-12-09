@@ -39,6 +39,23 @@ func (sv *sceneView) hitScene(p gfx.Point) *scene.Placed {
 	return found
 }
 
+// dropTarget is where a component dropped at the content point at lands: the nearest item written in
+// the element under it, with at in the coordinates of that item. nil keeps the free spot on the canvas.
+func (sv *sceneView) dropTarget(at *gfx.Point) (*scene.Node, *gfx.Point) {
+	if at == nil || sv == nil {
+		return nil, nil
+	}
+	for pl := sv.hitScene(*at); pl != nil; pl = pl.Parent {
+		n := sv.nodeOf[pl]
+		if n == nil || n.Kind != scene.KItem {
+			continue
+		}
+		p := gfx.Point{X: at.X - pl.X, Y: pl.Y - at.Y}
+		return n, &p
+	}
+	return nil, nil
+}
+
 // paintedAt is the deepest node at p that draws something of its own or holds one that does: what a press
 // finds before a transparent layer over it.
 func (sv *sceneView) paintedAt(p gfx.Point) *scene.Placed {

@@ -106,7 +106,8 @@ func (v *Viewer) insertUse(into *scene.Node, slot, path, name string) {
 	v.insertUseAt(into, slot, path, name, nil)
 }
 
-// insertUseAt is insertUse with the spot of the dropped use: nil keeps the free spot the button picks.
+// insertUseAt is insertUse with the point of the dropped use in the coordinates of into; a nil point
+// leaves the position out, except at the element root, which takes the free spot.
 func (v *Viewer) insertUseAt(into *scene.Node, slot, path, name string, at *gfx.Point) {
 	target := into
 	if target == nil {
@@ -115,11 +116,12 @@ func (v *Viewer) insertUseAt(into *scene.Node, slot, path, name string, at *gfx.
 	name = FreeName(target, name)
 	use := CommandText("use", path, "as", name)
 	cmd := SlotCommand(slot, use)
-	if into == nil {
+	switch {
+	case at != nil && slot == "":
+		use += " { " + CommandText("pos", numText(at.X), numText(at.Y)) + " }"
+		cmd = use
+	case into == nil:
 		x, y := v.freeSpot()
-		if at != nil {
-			x, y = at.X, at.Y
-		}
 		use += " { " + CommandText("pos", numText(x), numText(y)) + " }"
 		cmd = use
 	}

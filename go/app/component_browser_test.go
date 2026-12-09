@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/haiodo/gowt/gfx"
+
+	"github.com/haiodo/tenniarb/go/scene"
 )
 
 // importC4 writes a document that mounts a copy of libraries/c4.tenn (a library has to be inside the
@@ -32,7 +34,7 @@ func importC4(t *testing.T) *Viewer {
 		t.Fatal(err)
 	}
 	text := "element \"c4\" --from-file \"lib/c4.tenn\"\n" +
-		"element \"Screen\" {\n    item Frame { width 300; height 200 }\n}\n"
+		"element \"Screen\" {\n    item Frame { pos 40 30; width 300; height 200 }\n}\n"
 	path := filepath.Join(dir, "browser.tenn")
 	v := newDoc(t, &Shell{dir: dir}, path, text)
 	if v.stree == nil {
@@ -105,6 +107,71 @@ func TestComponentBrowserRowsAndDrop(t *testing.T) {
 	if !strings.Contains(text, "pos ") {
 		t.Errorf("the dropped use has no position of the drop:\n%s", text)
 	}
+}
+
+// A component dropped onto an item goes inside it, at the point of the drop in the item's coordinates.
+func TestComponentDropLandsInsideItemUnderPointer(t *testing.T) {
+	v := importC4(t)
+	v.setItemsMode(true)
+	v.sv.index(v.sv.placed) // what realizeScene does before the canvas can hit-test
+	v.dropComponentAt("c4.Person", &gfx.Point{X: 60, Y: -10})
+
+	text := v.fileText("browser.tenn")
+	tree, err := scene.LoadSource(filepath.Dir(v.state.Doc.Path), "browser.tenn", text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	use := NodeAt(screenOf(t, tree), "Frame.Person")
+	if use == nil || use.Kind != scene.KUse {
+		t.Fatalf("the use is not a child of the frame:\n%s", text)
+	}
+	pos := ownProp(use, "pos")
+	if pos == nil || strings.Join(pos.Values(), " ") != "20 -20" {
+		t.Fatalf("the use is not at the drop point in the frame: pos=%v\n%s", pos, text)
+	}
+}
+
+// A drop outside every item keeps the element root and the free spot.
+func TestComponentDropOutsideItemUsesFreeSpot(t *testing.T) {
+	v := importC4(t)
+	v.setItemsMode(true)
+	v.sv.index(v.sv.placed)
+	x, y := v.freeSpot()
+	v.dropComponentAt("c4.Person", &gfx.Point{X: 600, Y: 300})
+
+	text := v.fileText("browser.tenn")
+	tree, err := scene.LoadSource(filepath.Dir(v.state.Doc.Path), "browser.tenn", text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := screenOf(t, tree)
+	if use := NodeAt(screen, "Frame.Person"); use != nil {
+		t.Fatalf("the use landed inside the frame:\n%s", text)
+	}
+	use := NodeAt(screen, "Person")
+	if use == nil || use.Kind != scene.KUse {
+		t.Fatalf("the use is not on the canvas:\n%s", text)
+	}
+	pos := ownProp(use, "pos")
+	if pos == nil || strings.Join(pos.Values(), " ") != numText(x)+" "+numText(y) {
+		t.Fatalf("the use is not at the free spot %v,%v: pos=%v\n%s", x, y, pos, text)
+	}
+}
+
+// screenOf is the element Screen of a loaded browser test document.
+func screenOf(t *testing.T, tree *scene.Tree) *scene.Node {
+	t.Helper()
+	f := tree.File("browser.tenn")
+	if f == nil {
+		t.Fatalf("no browser.tenn in %v", tree.Files())
+	}
+	for _, e := range f.Elems {
+		if e.Name == "Screen" {
+			return e
+		}
+	}
+	t.Fatal("no element Screen")
+	return nil
 }
 
 // A text drop that is not a component is left to the other handlers, and a component the library does not
