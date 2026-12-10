@@ -40,6 +40,24 @@ func (v *Viewer) scenePressPlan(at gfx.Point, mods g.Mods, count int) (hit, move
 	return hit, move, nil
 }
 
+// sceneEditAt is the node a double click at the content point at opens the title of: no node of a file
+// this one mounts, and no part of an instance, which the use around it overrides instead.
+func (v *Viewer) sceneEditAt(at gfx.Point, count int) (*scene.Placed, bool) {
+	sv := v.sv
+	if sv == nil || count < 2 {
+		return nil, false
+	}
+	pl := sv.hitScene(at)
+	n := sv.nodeOf[pl]
+	if n == nil || v.ownFileOf(n) != v.rel() {
+		return nil, false
+	}
+	if _, inst := sv.inst[pl]; inst {
+		return nil, false
+	}
+	return pl, true
+}
+
 // picksUp reports whether a press at at grabs the selected pl: anywhere on its box, or on the frame
 // drawn round it when it moves itself. A line one point high is under the pointer only at its frame.
 func picksUp(pl *scene.Placed, at gfx.Point) bool {
@@ -63,6 +81,12 @@ func (v *Viewer) scenePointer(p *view.Pointer) {
 		if p.Mods == (g.Mods{}) {
 			if l, ok := sv.bodyLinkAt(at); ok {
 				v.openBodyLink(l, at)
+				return
+			}
+			// The second click on a written node opens its title, and the field takes the rest.
+			if pl, ok := v.sceneEditAt(at, p.Count); ok {
+				v.selectScene([]string{sv.pathOf[pl]})
+				v.editSceneTitle(pl)
 				return
 			}
 		}

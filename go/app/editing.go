@@ -12,6 +12,7 @@ import (
 	"github.com/haiodo/tenniarb/go/editor"
 	"github.com/haiodo/tenniarb/go/geometry"
 	"github.com/haiodo/tenniarb/go/model"
+	"github.com/haiodo/tenniarb/go/scene"
 )
 
 // overlayZ keeps the selection node above every drawable.
@@ -284,9 +285,15 @@ func (v *Viewer) inlineRect(item *model.DiagramItem, t editor.EditTarget) gfx.Re
 // inlineOpts draw the editor as the control it covers: rounded like the item and filled, so the item's
 // own text does not show through the bare native field.
 func (v *Viewer) inlineOpts(item *model.DiagramItem, r gfx.Rect) []g.Option {
-	radius := 8.0
-	if n, ok := propNum(item, "corner-radius"); ok && n > 0 {
-		radius = n
+	radius, _ := propNum(item, "corner-radius")
+	return v.fieldOpts(radius, r)
+}
+
+// fieldOpts is the look of an inline field over a box rounded by radius, the 8 of the field when the item
+// writes no corner-radius.
+func (v *Viewer) fieldOpts(radius float64, r gfx.Rect) []g.Option {
+	if radius <= 0 {
+		radius = 8
 	}
 	zoom := v.view.Compositor().Camera().Zoom
 	round := int(math.Round(radius * zoom))
@@ -304,6 +311,55 @@ func (v *Viewer) inlineOpts(item *model.DiagramItem, r gfx.Rect) []g.Option {
 		g.FieldStroke(g.RGB{R: 0x80, G: 0x80, B: 0x80}.Alpha(0x40)),
 		g.Radius(round),
 	}
+}
+
+// editSceneTitle opens the inline field over the box of pl, the frame the classic editor uses, with the
+// title the node shows: a node without one starts empty, so a first title can be typed.
+func (v *Viewer) editSceneTitle(pl *scene.Placed) {
+	r := gfx.R(pl.X+v.sv.off.X, pl.Y+v.sv.off.Y, pl.W, pl.H)
+	font := 18.0 // the size go/scene draws a title with when the node writes no font-size
+	if size := parseNum(scenePropText(pl, "font-size")); size > 0 {
+		font = size
+	}
+	ed := v.view.Edit(view.EditOptions{
+		Rect: r,
+		Text: scenePropText(pl, "title"),
+		Font: g.Font{Px: font},
+		Opts: v.fieldOpts(parseNum(scenePropText(pl, "corner-radius")), r),
+		OnCommit: func(text string) {
+			v.inline, v.activeText = nil, nil
+			v.setSceneTitle(pl, text)
+		},
+		OnCancel: func() { v.inline, v.activeText = nil, nil },
+	})
+	if ed == nil {
+		return
+	}
+	v.inline, v.activeText = ed, ed.Widget().Unwrap()
+}
+
+// setSceneTitle writes title into the source of the node pl draws, as one edit and one undo step; a title
+// the node already shows writes nothing.
+func (v *Viewer) setSceneTitle(pl *scene.Placed, title string) bool {
+	n := v.sv.nodeOf[pl]
+	if n == nil || scenePropText(pl, "title") == title {
+		return false
+	}
+	file := v.ownFileOf(n)
+	e, ok := SetPropEdit(v.fileText(file), n, "title", title)
+	return ok && v.sceneEditIn(file, n, e)
+}
+
+// scenePropText is the first value written for name in effect on pl, "" when it writes none.
+func scenePropText(pl *scene.Placed, name string) string {
+	p := pl.Prop(name)
+	if p == nil {
+		return ""
+	}
+	if vals := p.Values(); len(vals) > 0 {
+		return vals[0]
+	}
+	return ""
 }
 
 // showOperation is the box of Space: a line of operations to apply to the selection.
