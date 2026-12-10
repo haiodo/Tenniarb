@@ -164,6 +164,9 @@ func (v *Viewer) classicPlaced(it *model.DiagramItem) *scene.Placed {
 // of its parent is the n-th item of the element, a mounted element's file included.
 func classicItemAt(e *model.Element, n *scene.Node) *model.DiagramItem { return classic.ItemAt(e, n) }
 
+// classicLinkAt is the model link of a drawn classic link, told from the two ends it joins.
+func classicLinkAt(e *model.Element, n *scene.Node) *model.DiagramItem { return classic.LinkAt(e, n) }
+
 // classicNamed is where the scene draws the classic item with the model name name, the way a comment or a
 // mark names an item.
 func (v *Viewer) classicNamed(name string) *scene.Placed {

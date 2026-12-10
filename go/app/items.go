@@ -350,33 +350,54 @@ func (v *Viewer) componentOfPath(path string) *Component {
 	return nil
 }
 
-// itemRows are the top rows for the canvas.
+// itemRows are the top rows for the canvas: the nodes of the element on it, a classic diagram's too.
 func (v *Viewer) itemRows() []ItemRow {
 	switch {
 	case v.itemsUI.components:
 		return v.componentRows()
-	case v.sceneMode():
-		if v.sv.node == nil {
-			return nil
-		}
-		return SceneRows(v.sv.node, "")
-	case v.session != nil:
-		return DiagramRows(v.session.Element())
+	case v.sv == nil || v.sv.node == nil:
+		return nil
 	}
-	return nil
+	return v.withClassicItems(v.sv.node, SceneRows(v.sv.node, ""))
+}
+
+// withClassicItems gives every row the item of the classic element that its node writes: one row then
+// names both, so a click, a command and the export keep their item. A scene row keeps nil.
+func (v *Viewer) withClassicItems(n *scene.Node, rows []ItemRow) []ItemRow {
+	if v.sceneMode() {
+		return rows
+	}
+	for i := range rows {
+		if k := NodeAt(n, rows[i].Path); k != nil {
+			rows[i].Item = v.classicItemOf(k)
+		}
+	}
+	return rows
+}
+
+// classicItemOf is the item written by the node of a classic element: the model pairs them by file
+// order, a link by its ends.
+func (v *Viewer) classicItemOf(n *scene.Node) *model.DiagramItem {
+	if v.sceneMode() || n == nil || v.state.Current == nil {
+		return nil
+	}
+	if n.Kind == scene.KLink {
+		return classicLinkAt(v.state.Current, n)
+	}
+	return classicItemAt(v.state.Current, n)
 }
 
 // rowsAt are the rows under the node of path p: the drawn kids of an instance, which hold the parts of
 // its component, else the nodes written under it.
 func (v *Viewer) rowsAt(p string) []ItemRow {
-	if !v.sceneMode() {
+	if !v.sceneDrawn() {
 		return nil
 	}
-	if v.sv.opensParts(p) {
+	if v.sceneMode() && v.sv.opensParts(p) {
 		return v.sv.instRows(v.sv.byPath[p])
 	}
 	if n := NodeAt(v.sv.node, p); n != nil {
-		return v.writtenRows(n, p)
+		return v.withClassicItems(n, v.writtenRows(n, p))
 	}
 	return nil
 }
@@ -535,14 +556,30 @@ func (v *Viewer) onItemSelect(n *g.Node) {
 	if !ok {
 		return
 	}
+	v.selectItemRow(r)
+	switch {
+	case v.sceneMode():
+		v.revealNode()
+	case r.Item != nil:
+		v.revealItem(r.Item)
+	}
+}
+
+// selectItemRow selects what a row names: the scene node of its path and the classic item of it, so a
+// row of a classic diagram drives the canvas, the commands and the export as the item alone did.
+func (v *Viewer) selectItemRow(r *ItemRow) {
 	switch {
 	case r.Component || r.Kind == "group":
 		return // not a node of the canvas: selecting the row changes nothing there
-	case r.Path != "" && v.sceneMode():
-		v.selectItemPath(r.Path)
+	case v.sceneMode():
+		if r.Path != "" {
+			v.selectScene([]string{r.Path})
+		}
 	case r.Item != nil && v.session != nil:
 		v.session.Select([]*model.DiagramItem{r.Item})
-		v.revealItem(r.Item)
+		if r.Path != "" {
+			v.selectScene([]string{r.Path})
+		}
 	}
 }
 

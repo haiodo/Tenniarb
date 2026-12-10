@@ -257,6 +257,7 @@ func (v *Viewer) dragComponents() {
 			if l.components {
 				return r.Component
 			}
+			// A classic row drags the same way: its text edit keeps the text before and undoes in one step.
 			if v.sv == nil || (r.Kind != "item" && r.Kind != "use") {
 				return false
 			}
