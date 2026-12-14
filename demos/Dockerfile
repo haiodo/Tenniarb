@@ -1,4 +1,4 @@
-FROM golang:1.27 AS toolchain
+FROM golang:1.27.5 AS toolchain
 
 FROM ubuntu:24.04
 
