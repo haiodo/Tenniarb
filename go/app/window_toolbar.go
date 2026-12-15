@@ -3,22 +3,18 @@
 package app
 
 import (
-	"runtime"
 	"slices"
 
 	g "github.com/haiodo/gowt"
 	"github.com/haiodo/gowt/look"
 )
 
+const resetZoomSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M9.5 9.5l1-1v5"/></svg>`
+
 // toolbar is the unified window toolbar: element, item pane and sidebar buttons, zoom, new item, inspector, and the
 // Goto Item search.
 func (v *Viewer) toolbar() {
-	// macOS puts the inspector items in the window bar, where the Goto Item field has room; Windows and
-	// Linux put them at the top of the panel, so there the field is a popover opened by this button.
 	searchItem := look.ToolbarItem{Title: "Goto Item", ID: "goto", Symbol: "magnifyingglass", Inspector: true, Small: true, OnClick: v.showSearch}
-	if runtime.GOOS == "darwin" {
-		searchItem = look.ToolbarItem{Title: "Goto Item", ID: "goto-field", Inspector: true, Small: true, OnSearch: v.searchTo}
-	}
 	itemWidth := v.measuredSidebarItemWidth()
 	if v.sidebarMetric != itemWidth {
 		v.sidebarMetric = itemWidth
@@ -34,7 +30,7 @@ func (v *Viewer) toolbar() {
 		look.ToolbarItem{Title: "Zoom Out", Symbol: "minus.magnifyingglass", Small: true, OnClick: func() { v.zoomBy(1 / ZoomStep) }},
 		look.ToolbarItem{Title: "Zoom In", Symbol: "plus.magnifyingglass", Small: true, OnClick: func() { v.zoomBy(ZoomStep) }},
 		look.ToolbarItem{Title: "Fit to Window", Symbol: "arrow.up.left.and.arrow.down.right", Small: true, OnClick: v.fitCommand},
-		look.ToolbarItem{Title: "Reset Zoom", Text: v.zoomText, Small: true, OnClick: v.resetZoom},
+		look.ToolbarItem{Title: "Reset Zoom", Symbol: "1.magnifyingglass", IconSVG: []byte(resetZoomSVG), Small: true, OnClick: v.resetZoom},
 		look.ToolbarItem{Title: "Comment Mode (C)", Symbol: "text.bubble", Small: true, ID: "comment-mode", OnClick: v.toggleCommentMode},
 		look.ToolbarItem{Space: true, Inspector: true},
 		searchItem,

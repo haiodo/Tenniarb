@@ -3,8 +3,6 @@
 package app
 
 import (
-	"fmt"
-	"math"
 	"os"
 	"runtime"
 	"time"
@@ -73,7 +71,6 @@ type Viewer struct {
 	syncing     bool // the outline selection is being set by code
 	outlineAuto bool // code cleared the outline selection: the toolkit may select the first row itself
 	zoomSeen    float64
-	zoomText    *rx.State[string] // the toolbar zoom item, like Swift zoomLabel
 	titleText   *rx.State[string] // the document title in the canvas card
 	exporting   exportProgress    // the pages export running in the background, a toolbar item until done
 	ind         indicators
@@ -138,7 +135,7 @@ type viewerInit struct {
 
 // newViewer opens a window for a file or an untitled document.
 func (sh *Shell) newViewer(in viewerInit) *Viewer {
-	v := &Viewer{app: sh.app, sh: sh, scene: gfx.NewScene(), zoomText: rx.New("100%"), titleText: rx.New(""), nextID: 1, docCore: &docCore{state: NewState(&Document{}), others: sh.othersText, peer: sh.peerDoc}, id: in.id}
+	v := &Viewer{app: sh.app, sh: sh, scene: gfx.NewScene(), titleText: rx.New(""), nextID: 1, docCore: &docCore{state: NewState(&Document{}), others: sh.othersText, peer: sh.peerDoc}, id: in.id}
 	v.autosave = &Debounce{Delay: AutosaveDelay, After: sh.app.After, Fn: v.autosaveNow}
 	v.frameSave = &Debounce{Delay: FrameDelay, After: sh.app.After, Fn: v.saveFrame}
 	prev := sh.active
@@ -407,7 +404,6 @@ func (v *Viewer) initView(vw *view.View) {
 		}
 		if r.Zoom != v.zoomSeen {
 			v.zoomSeen = r.Zoom
-			v.zoomText.Set(fmt.Sprintf("%d%%", int(math.Round(r.Zoom*100))))
 			if v.session != nil {
 				// The window draws the glow in screen points, so the picture does not depend on the zoom.
 				v.session.SetZoom(r.Zoom)

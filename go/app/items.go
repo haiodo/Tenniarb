@@ -10,7 +10,6 @@ import (
 	g "github.com/haiodo/gowt"
 	"github.com/haiodo/gowt/gfx"
 	"github.com/haiodo/gowt/icons"
-	"github.com/haiodo/gowt/look"
 	"github.com/haiodo/gowt/swt"
 
 	"github.com/haiodo/tenniarb/go/model"
@@ -65,7 +64,7 @@ func (v *Viewer) itemsPane() g.Option {
 	return g.VBox(g.Ref(&l.box), g.Grow(), g.Padding(0), g.Gap(0),
 		g.HBox(g.GrowX(), g.Padding(4), g.Gap(g.Scaled(4)),
 			g.HBox(g.GrowX(), v.itemsModeButton()),
-			g.Button("", look.GlassButton(), g.Size(g.Spacing.ControlHeight, g.Spacing.ControlHeight),
+			g.Button("", g.Borderless(), g.Size(g.Spacing.ControlHeight, g.Spacing.ControlHeight),
 				g.ID("items-add"), g.Ref(&l.addBtn), g.Tooltip("Add an item"),
 				g.Init(func(b *g.ButtonView) {
 					b.SetImage(icons.Get(v.app, "add", icons.Size(12)))
@@ -279,7 +278,7 @@ func rowsSig(rows []ItemRow) string {
 // inserted, as one toggle; the icon names what the pane shows now.
 func (v *Viewer) itemsModeButton() g.Option {
 	l := &v.itemsUI
-	return g.Button("", look.GlassButton(), g.Size(g.Spacing.ControlHeight, g.Spacing.ControlHeight),
+	return g.Button("", g.Borderless(), g.Size(g.Spacing.ControlHeight, g.Spacing.ControlHeight),
 		g.ID("items-mode"), g.Ref(&l.itemsBtn), g.Tooltip("Items of the element; click for the components to insert"),
 		g.Init(func(b *g.ButtonView) {
 			b.SetImage(v.itemsModeIcon())

@@ -7,7 +7,6 @@ import (
 
 	g "github.com/haiodo/gowt"
 	"github.com/haiodo/gowt/icons"
-	"github.com/haiodo/gowt/look"
 )
 
 // navUI is Back and Forward over what the Code panel showed: the history, the buttons of the panel
@@ -23,7 +22,7 @@ type navUI struct {
 // codeHeader is the slim row over the code: Back and Forward as icon buttons.
 func (v *Viewer) codeHeader() g.Option {
 	button := func(icon, tip string, ref **g.ButtonView, dir int) g.Option {
-		return g.Button("", look.GlassButton(), g.Tooltip(tip), g.Disabled(), g.Ref(ref), g.Init(func(b *g.ButtonView) {
+		return g.Button("", g.Borderless(), g.Tooltip(tip), g.Disabled(), g.Ref(ref), g.Init(func(b *g.ButtonView) {
 			b.SetImage(icons.Get(v.app, icon, icons.Size(12)))
 			b.OnClick(func() { v.navGo(dir) })
 		}))

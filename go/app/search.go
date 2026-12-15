@@ -5,14 +5,13 @@ package app
 import (
 	g "github.com/haiodo/gowt"
 	"github.com/haiodo/gowt/gfx"
-	"github.com/haiodo/gowt/look"
 
 	"github.com/haiodo/tenniarb/go/editor"
 	"github.com/haiodo/tenniarb/go/link"
 	"github.com/haiodo/tenniarb/go/model"
 )
 
-// search is the state of the Goto Item field of the toolbar.
+// search is the state of the Goto Item popover.
 type search struct {
 	el      *model.Element
 	results []*model.DiagramItem
@@ -23,17 +22,13 @@ type search struct {
 	asked int
 }
 
-// showSearch is Cmd+F: the focus goes to the Goto Item field, the toolbar one on macOS where it sits
-// in the window bar, else the popover one.
+// showSearch is Cmd+F: the Goto Item popover opens with its field focused.
 func (v *Viewer) showSearch() {
 	v.search.asked++
-	if !look.FocusSearch(v.win) {
-		v.openSearch()
-	}
+	v.openSearch()
 }
 
-// openSearch is the Goto Item field over the canvas: Windows and Linux draw the toolbar items at the
-// top of the panel, where a field made the panel wider than its buttons and hung off the edge.
+// openSearch is the Goto Item field over the canvas, on every platform.
 func (v *Viewer) openSearch() {
 	v.closePopover()
 	p := v.win.Popover(g.Gap(6), g.Padding(8))
@@ -61,7 +56,7 @@ func (v *Viewer) gotoItem(item *model.DiagramItem) {
 	v.setCamera(CenterOn(comp.Camera(), gfx.Point{X: c.X, Y: c.Y}, float64(w), float64(h)))
 }
 
-// searchTo is the Goto Item field of the toolbar: it shows the first item whose name or text has the
+// searchTo is the Goto Item field: it shows the first item whose name or text has the
 // query, and the next one each time the same query comes again (Return). An empty query clears it.
 // A link in the field is opened instead.
 func (v *Viewer) searchTo(q string) {

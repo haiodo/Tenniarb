@@ -1024,22 +1024,19 @@ func TestPanels(t *testing.T) {
 		t.Fatalf("saved file lacks the item typed in the panel: %v", read())
 	}
 
-	// Goto Item: Cmd+F focuses the field (in the toolbar on macOS, in a popover elsewhere), typing
-	// selects and centers the first result, Enter goes to the next one, Esc clears the field
+	// Goto Item: Cmd+F opens the popover with the field focused, typing selects and centers the
+	// first result, Enter goes to the next one, Esc closes the popover
 	asked := gotoAsked(t, app)
 	canvas.Key("Mod+F")
 	if gotoAsked(t, app) != asked+1 {
 		t.Fatal("Cmd+F did not reach Goto Item")
 	}
 	gotoField := app.Find(qa.ID("goto-field"))
-	for i := 0; i < 20 && !gotoField.Node().Focused; i++ { // on macOS the focus comes with a layout of the toolbar
+	for i := 0; i < 20 && !gotoField.Node().Focused; i++ {
 		time.Sleep(100 * time.Millisecond)
 	}
 	if !gotoField.Node().Focused {
-		if runtime.GOOS != "darwin" {
-			t.Fatalf("Cmd+F did not focus the Goto Item field: %+v", gotoField.Node())
-		}
-		t.Log("macOS: the Goto Item field is not focused after Cmd+F (gowt FocusSearch is asynchronous)")
+		t.Fatalf("Cmd+F did not focus the Goto Item field: %+v", gotoField.Node())
 	}
 	gotoField.Type("'Ctrl'")
 	s = panels(t, app)
@@ -1055,11 +1052,7 @@ func TestPanels(t *testing.T) {
 	app.Settle()
 	gotoField.Key("Esc")
 	app.Settle()
-	if runtime.GOOS == "darwin" { // the native search field clears on Esc, the gowt Text of the toolbar does not
-		if v := gotoField.Node().Value; v != "" {
-			t.Fatalf("Esc left %q in the field", v)
-		}
-	} else if app.Find(qa.ID("goto-field")).Exists() { // the field is a popover here: Esc closes it
+	if app.Find(qa.ID("goto-field")).Exists() {
 		t.Fatal("Esc left the Goto Item popover open")
 	}
 

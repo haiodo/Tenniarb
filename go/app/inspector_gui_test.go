@@ -180,8 +180,8 @@ func TestInspector(t *testing.T) {
 		t.Fatalf("saved file lacks the element default:\n%s", got)
 	}
 
-	// Goto Item through the toolbar search, sidebar and inspector toggles
-	app.Key("Mod+F") // the field is a popover where the inspector items sit in the panel
+	// Goto Item popover, sidebar and inspector toggles
+	app.Key("Mod+F")
 	app.Settle()
 	field("goto-field").Type("'Ctrl'")
 	app.Settle()
