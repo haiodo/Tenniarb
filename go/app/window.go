@@ -327,6 +327,7 @@ func (v *Viewer) build() {
 	look.SetInspector(v.win, content, v.insp.panel, inspectorWidth())
 	look.SetInspectorContentFullHeight(v.win, true)
 	look.SetInspectorEdgeLineVisible(v.win, false)
+	look.SetToolbarTrailingInset(v.win, 4)
 	look.OnInspectorChange(v.win, func(_ bool, width int) {
 		if width < inspectorMinWidth() {
 			look.SetInspectorWidth(v.win, inspectorMinWidth())

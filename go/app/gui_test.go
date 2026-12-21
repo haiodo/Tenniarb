@@ -4,6 +4,8 @@ package app_test
 
 import (
 	"encoding/json"
+	"image"
+	"image/png"
 	"math"
 	"os"
 	"os/exec"
@@ -85,6 +87,7 @@ type viewerState struct {
 	Canvas             []int
 	InspectorWidth     int
 	TitleToolbarHeight int
+	Frame              []int
 }
 
 // emptyPoint is a canvas point no item covers: a click there clears the selection, a right click opens
@@ -352,12 +355,73 @@ func TestWorkspaceCards(t *testing.T) {
 		app.Shot("workspace-sidebar-drag")
 		dragSidebar(264)
 	}
-	app.Shot("workspace-cards-light")
+	checkTrailing := func(stage, shot string) {
+		t.Helper()
+		if runtime.GOOS != "darwin" {
+			return
+		}
+		s := state(t, app)
+		if len(s.Frame) != 4 || s.Frame[2] <= 0 {
+			t.Fatalf("%s: window frame %v", stage, s.Frame)
+		}
+		f, err := os.Open(shot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := png.Decode(f)
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		scale := float64(img.Bounds().Dx()) / float64(s.Frame[2])
+		toolItem := func(text string) qa.Node {
+			var found []qa.Node
+			for _, n := range app.Find(qa.Class("ToolItem")).Nodes() {
+				if n.Text == text {
+					found = append(found, n)
+				}
+			}
+			if len(found) != 1 {
+				t.Fatalf("%s: %d ToolItem %q, want 1", stage, len(found), text)
+			}
+			return found[0]
+		}
+		for _, tc := range []struct {
+			cardID, text, id string
+		}{
+			{"canvas-card", "Comment Mode (C)", "comment-mode"},
+			{"inspector-card", "Hide Inspector", ""},
+		} {
+			card := app.Find(qa.ID(tc.cardID)).Node()
+			icon := toolItem(tc.text)
+			if tc.id != "" && icon.ID != tc.id {
+				t.Fatalf("%s: %s ID %q, want %q", stage, tc.text, icon.ID, tc.id)
+			}
+			if !card.Visible || !icon.Visible || icon.Bounds[2] <= 0 || icon.Bounds[3] <= 0 {
+				t.Fatalf("%s: %s or %s is not visible: card %+v icon %+v", stage, tc.cardID, tc.text, card, icon)
+			}
+			cardRight := float64(card.Bounds[0] + card.Bounds[2])
+			if icon.Bounds[0] < card.Bounds[0] || float64(icon.Bounds[0]+icon.Bounds[2]) > cardRight {
+				t.Fatalf("%s: %s is not inside %s: icon %v card %v", stage, tc.text, tc.cardID, icon.Bounds, card.Bounds)
+			}
+			right, ok := toolbarGlyphRight(img, icon.Bounds, cardRight, scale)
+			if !ok {
+				t.Fatalf("%s: no %s ink in %v", stage, tc.text, icon.Bounds)
+			}
+			gap := cardRight - right
+			if gap < 11 || gap > 13 {
+				t.Fatalf("%s: %s ink ends %.1f pt left of %s, want 12 +/- 1; icon %v card %v", stage, tc.text, gap, tc.cardID, icon.Bounds, card.Bounds)
+			}
+		}
+	}
+	lightShot := app.Shot("workspace-cards-light")
+	checkTrailing("light", lightShot)
 	app.State("command", "name", "appearance", "mode", "dark")
 	time.Sleep(500 * time.Millisecond)
 	app.Settle()
 	checkNative("dark")
-	app.Shot("workspace-cards-dark")
+	darkShot := app.Shot("workspace-cards-dark")
+	checkTrailing("dark", darkShot)
 	app.State("command", "name", "appearance", "mode", "light")
 	app.Settle()
 	checkNative("light")
@@ -394,6 +458,49 @@ func TestWorkspaceCards(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(shot), "scene-dump.json"), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// toolbarGlyphRight finds the right edge in window points of the ink drawn inside the toolbar
+// item viewer whose frame is b, scanning left of cardRight so the card edge is not taken for ink.
+func toolbarGlyphRight(img image.Image, b [4]int, cardRight, scale float64) (float64, bool) {
+	tb := img.Bounds()
+	px := func(v float64) int { return int(v * scale) }
+	x0 := px(float64(b[0]) + float64(b[2])*0.06)
+	x1 := min(px(float64(b[0]+b[2])-4), px(cardRight-4))
+	y0 := px(float64(b[1]) + float64(b[3])*0.25)
+	y1 := px(float64(b[1]) + float64(b[3])*0.75)
+	right := -1
+	for y := y0; y < y1; y++ {
+		if y < tb.Min.Y || y >= tb.Max.Y {
+			continue
+		}
+		rr, rg, rb, _ := img.At(x0, y).RGBA()
+		for x := x0 + 1; x <= x1; x++ {
+			if x < tb.Min.X || x >= tb.Max.X {
+				continue
+			}
+			r, g, bl, _ := img.At(x, y).RGBA()
+			d := int(r>>8) - int(rr>>8)
+			if d < 0 {
+				d = -d
+			}
+			e := int(g>>8) - int(rg>>8)
+			if e < 0 {
+				e = -e
+			}
+			f := int(bl>>8) - int(rb>>8)
+			if f < 0 {
+				f = -f
+			}
+			if d+e+f > 60 && x > right {
+				right = x
+			}
+		}
+	}
+	if right < 0 {
+		return 0, false
+	}
+	return float64(right+1) / scale, true
 }
 
 func TestViewer(t *testing.T) {
