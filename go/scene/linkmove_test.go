@@ -1,6 +1,7 @@
 package scene
 
 import (
+	"math"
 	"testing"
 
 	"github.com/haiodo/gowt/gfx"
@@ -97,12 +98,25 @@ func TestMoveLinkShiftsControlPoint(t *testing.T) {
 	}
 }
 
+// linkMid is the middle of the two boxes a link joins: the base a control point is offset from. The
+// boxes come from the text metrics, so their middle is not the middle of the edge points.
+func linkMid(t *testing.T, sc *Screen, ln *Node) gfx.Point {
+	t.Helper()
+	rn, _ := sc.linkRNode(ln)
+	ends, ok := sc.p.ends[rn]
+	if !ok {
+		t.Fatal("the link has no ends")
+	}
+	a, c := sc.p.frames[ends[0]], sc.p.frames[ends[1]]
+	return gfx.Point{X: (a.RX + a.RW/2 + c.RX + c.RW/2) / 2, Y: (a.RY + a.RH/2 + c.RY + c.RH/2) / 2}
+}
+
 // A straight link has no pos yet: the preview draws the control point the drop writes, from the middle
 // of the ends.
 func TestMoveLinkPreviewsNewControlPoint(t *testing.T) {
 	sc, gs := buildLinkScreen(t, `element "E" {
-  item A { pos 0 0; size 40 }
-  item B { pos 200 0; size 40 }
+  item A { pos 0 0; size 40; title "A" }
+  item B { pos 200 0; size 40; title "WWWW" }
   link A B { display arrow }
 }
 `)
@@ -117,9 +131,11 @@ func TestMoveLinkPreviewsNewControlPoint(t *testing.T) {
 	if len(after) != 3 {
 		t.Fatalf("preview path has %d points, want 3", len(after))
 	}
-	mid := gfx.Point{X: (before[0].X + before[1].X) / 2, Y: (before[0].Y + before[1].Y) / 2}
-	if after[1].X != mid.X+15 || after[1].Y != mid.Y+25 {
-		t.Errorf("control point %v, want %v", after[1], gfx.Point{X: mid.X + 15, Y: mid.Y + 25})
+	want := linkMid(t, sc, ln)
+	want.X += 15
+	want.Y += 25
+	if math.Abs(after[1].X-want.X) > 1e-9 || math.Abs(after[1].Y-want.Y) > 1e-9 {
+		t.Errorf("control point %v, want %v", after[1], want)
 	}
 }
 

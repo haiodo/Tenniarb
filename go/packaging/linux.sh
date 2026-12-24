@@ -8,6 +8,7 @@ id=io.github.haiodo.Tenniarb
 rm -rf "$stage"; mkdir -p "$stage"
 cp "$bin" "$stage/tenniarb"
 cp "$embed" "$stage/"
+cp -R "$root/libraries" "$stage/libraries"
 cp "$root/Tenniarb/Assets.xcassets/AppIcon.appiconset/Icon-v3.png" "$stage/tenniarb.png"
 cp "$here/install.sh" "$stage/"
 # Exec is rewritten by install.sh to the install location. The second MimeType is the tenniarb:// scheme.

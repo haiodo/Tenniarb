@@ -151,7 +151,7 @@ kill-running: ## Stop the app, the MCP proxy and the service that keep the old b
 # Go app packaging (go/packaging). Unsigned: no codesign identity, no notarization.
 GOPKG := build/go
 # The Go app is versioned here, apart from the Swift release tags (v1.x) that trigger release.yml.
-GO_SHORT := 2.4.0
+GO_SHORT := 2.5.0
 GO_VERSION = $(GO_SHORT)-$(shell git describe --always --dirty --exclude '*')
 GO_BUILD_NO = $(shell git rev-list --count HEAD)
 GO_LDFLAGS = -s -w -X github.com/haiodo/tenniarb/go/app.Version=$(GO_VERSION)
@@ -198,6 +198,7 @@ go-pkg-win: $(EMBED) ## Go app: build/go/tenniarb-<ver>-windows-amd64.zip (cross
 	cd go && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags '$(GO_LDFLAGS) -H=windowsgui' -o ../$(GOPKG)/win/tenniarb.exe ./cmd/tenniarb
 	cd go && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags '$(GO_LDFLAGS)' -o ../$(GOPKG)/win/tenniarb-mcp.exe ./cmd/tenniarb-mcp
 	cp $(EMBED) $(GOPKG)/win/
+	cp -R libraries $(GOPKG)/win/libraries
 	rm -f $(GOPKG)/tenniarb-$(GO_VERSION)-windows-amd64.zip
 	cd $(GOPKG)/win && zip -q -r ../tenniarb-$(GO_VERSION)-windows-amd64.zip .
 

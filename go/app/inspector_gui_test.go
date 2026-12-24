@@ -286,10 +286,7 @@ func TestInspectorElementKind(t *testing.T) {
 	}
 	h := qaHelpers{t: t, app: qatest.App(t)}
 	a := h.app
-	menu(a, "New")
-	a.Settle()
-	a.State("command", "name", "close-others")
-	a.Settle()
+	openText(t, a, "element Screen { kind Component }\n", "Screen")
 	for _, id := range []string{"scene-element-title", "scene-kind"} {
 		if !a.Find(qa.ID(id)).Exists() {
 			t.Fatalf("%s is missing on the element", id)

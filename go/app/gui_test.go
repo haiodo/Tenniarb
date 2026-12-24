@@ -102,10 +102,23 @@ func emptyPoint(t *testing.T, app *qatest.Client) (x, y float64) {
 	if err := json.Unmarshal(app.State("state"), &s); err != nil {
 		t.Fatal(err)
 	}
+	// the screen map is keyed by name, so items that share a name keep one box; the scene map is
+	// keyed by path and keeps them all
+	var scene map[string]struct{ Box []float64 }
+	if err := json.Unmarshal(app.State("scene"), &scene); err != nil {
+		t.Fatal(err)
+	}
+	boxes := make([][]float64, 0, len(s.Screen)+len(scene))
+	for _, r := range s.Screen {
+		boxes = append(boxes, r)
+	}
+	for _, n := range scene {
+		boxes = append(boxes, n.Box)
+	}
 	for yy := 10.0; yy < float64(s.Canvas[1]); yy += 40 {
 		for xx := 10.0; xx < float64(s.Canvas[0]); xx += 40 {
 			free := true
-			for _, r := range s.Screen {
+			for _, r := range boxes {
 				if xx >= r[0] && xx <= r[0]+r[2] && yy >= r[1] && yy <= r[1]+r[3] {
 					free = false
 					break
@@ -116,7 +129,8 @@ func emptyPoint(t *testing.T, app *qatest.Client) (x, y float64) {
 			}
 		}
 	}
-	return 10, 10
+	t.Fatal("no empty point on the canvas outside item and link bounds")
+	return 0, 0
 }
 
 func state(t *testing.T, app *qatest.Client) viewerState {

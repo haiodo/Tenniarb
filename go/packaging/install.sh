@@ -8,6 +8,8 @@ share=${XDG_DATA_HOME:-$HOME/.local/share}
 id=io.github.haiodo.Tenniarb
 mkdir -p "$dest" "$share/applications" "$share/mime/packages" "$share/icons/hicolor/512x512/apps"
 cp "$here/tenniarb" "$here/tenniarb-mcp" "$here/tenniarb-embed.min.js" "$dest/"
+mkdir -p "$dest/libraries"
+cp -R "$here/libraries/." "$dest/libraries/"
 sed "s|^Exec=.*|Exec=$dest/tenniarb %U|" "$here/$id.desktop" >"$share/applications/$id.desktop"
 cp "$here/tenniarb-mime.xml" "$share/mime/packages/tenniarb.xml"
 cp "$here/tenniarb.png" "$share/icons/hicolor/512x512/apps/tenniarb.png"

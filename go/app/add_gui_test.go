@@ -963,6 +963,7 @@ func TestOutlineTabCreatesItems(t *testing.T) {
 	a.Settle()
 	before = h.text()
 	a.Find(qa.Text("Unnamed diagram").In(qa.ID("outline"))).Click()
+	a.Find(qa.ID("outline")).Focus()
 	a.Settle()
 	a.Key("Tab")
 	a.Settle()
