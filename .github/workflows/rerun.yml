@@ -1,0 +1,51 @@
+name: rerun
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  rerun:
+    runs-on: ubuntu-24.04
+    if: github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled'
+    steps:
+      - name: Rerun if jobs never got a runner
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          if [ "$ATTEMPT" -ge 2 ]; then
+            echo "Run $RUN_ID has already been retried."
+            exit 0
+          fi
+
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs" --paginate --jq \
+            '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | [.id, (.steps | length)] | @tsv')
+          if [ -z "$jobs" ]; then
+            echo "No failed or cancelled jobs."
+            exit 0
+          fi
+
+          while IFS=$'\t' read -r id steps; do
+            if [ "$steps" -ne 0 ]; then
+              echo "Job $id has steps; not retrying a real failure or cancellation."
+              exit 0
+            fi
+            messages=$(gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message')
+            if ! grep -qF 'The job was not acquired by Runner' <<< "$messages"; then
+              echo "Job $id has no runner acquisition annotation; not retrying."
+              exit 0
+            fi
+          done <<< "$jobs"
+
+          gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
