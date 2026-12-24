@@ -255,6 +255,9 @@ func (sh *Shell) registerQA() {
 			}
 			look.SetInspectorWidth(sh.active.win, w)
 			return nil
+		case "window-size":
+			sh.active.win.SetSize(a.Int("width"), a.Int("height"))
+			return nil
 		case "close-others":
 			for _, v := range slices.Clone(sh.viewers) {
 				if v != sh.active {

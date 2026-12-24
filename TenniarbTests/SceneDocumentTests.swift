@@ -3045,6 +3045,164 @@ final class SceneDocumentTests: SceneDocumentTestCase {
 
     // MARK: - Classic properties document drafts
 
+    func testCreationBarActionsFollowTheDocument() throws {
+        let document = Document()
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.vc)
+        let window = try XCTUnwrap(controller.view.window)
+        let initialFrame = window.frame
+        defer {
+            window.setFrame(initialFrame, display: false)
+            window.orderOut(nil)
+        }
+        window.setContentSize(NSSize(width: 944, height: 764))
+        window.makeKeyAndOrderFront(nil)
+        window.layoutIfNeeded()
+        settleProperties()
+        func bar(_ view: NSView, containing title: String = "New Item") -> NSStackView? {
+            if let stack = view as? NSStackView,
+                stack.arrangedSubviews.contains(where: { ($0 as? NSButton)?.title == title }) {
+                return stack
+            }
+            return view.subviews.lazy.compactMap { bar($0, containing: title) }.first
+        }
+        func capture(_ name: String) throws {
+            let view = try XCTUnwrap(window.contentView)
+            let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: image)
+            let attachment = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])), uniformTypeIdentifier: "public.png")
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        var actions = try XCTUnwrap(bar(controller.view))
+        XCTAssertEqual(actions.arrangedSubviews.compactMap { ($0 as? NSButton)?.title }, ["New Item", "New Screen"])
+        for case let button as NSButton in actions.arrangedSubviews {
+            if let popup = button as? NSPopUpButton {
+                XCTAssertNotNil(popup.item(at: 0)?.image)
+            } else {
+                XCTAssertNotNil(button.image)
+            }
+            XCTAssertFalse(button.toolTip?.isEmpty ?? true)
+        }
+        try capture("empty")
+        try XCTUnwrap(actions.arrangedSubviews.first as? NSButton).performClick(nil)
+        settleProperties()
+        actions = try XCTUnwrap(bar(controller.view))
+        XCTAssertEqual(actions.arrangedSubviews.compactMap { ($0 as? NSButton)?.title }, ["New Item", "New Linked Item"])
+        XCTAssertTrue(try XCTUnwrap(actions.arrangedSubviews.last as? NSButton).isEnabled)
+        try capture("classic")
+        let selected = try XCTUnwrap(controller.scene.activeItems.first)
+        window.setContentSize(NSSize(width: 650, height: 764))
+        window.layoutIfNeeded()
+        settleProperties()
+        let classicMenu = try XCTUnwrap(try XCTUnwrap(bar(controller.view, containing: "Add")).arrangedSubviews.first as? NSPopUpButton)
+        controller.scene.setActiveItems([])
+        XCTAssertFalse(try XCTUnwrap(classicMenu.lastItem).isEnabled)
+        controller.scene.setActiveItem(selected)
+        XCTAssertTrue(try XCTUnwrap(classicMenu.lastItem).isEnabled)
+        window.setContentSize(NSSize(width: 944, height: 764))
+        window.layoutIfNeeded()
+        settleProperties()
+        document.undoManager?.undo()
+        settleProperties()
+        actions = try XCTUnwrap(bar(controller.view))
+        let screens = try XCTUnwrap(actions.arrangedSubviews.last as? NSPopUpButton)
+        screens.selectItem(at: 1)
+        NSApp.sendAction(try XCTUnwrap(screens.action), to: screens.target, from: screens)
+        settleProperties()
+        let sceneBar = try XCTUnwrap(bar(controller.view, containing: "Frame"))
+        XCTAssertEqual(sceneBar.arrangedSubviews.compactMap { ($0 as? NSButton)?.title }, ["Frame", "Row", "Text", "Box"])
+        for case let button as NSButton in sceneBar.arrangedSubviews { XCTAssertNotNil(button.image) }
+        try capture("scene")
+        window.setContentSize(NSSize(width: 650, height: 764))
+        window.layoutIfNeeded()
+        settleProperties()
+        try capture("narrow")
+        let compact = try XCTUnwrap(bar(controller.view, containing: "Add"))
+        let menu = try XCTUnwrap(compact.arrangedSubviews.first as? NSPopUpButton)
+        XCTAssertEqual(menu.itemTitles, ["Add", "Frame", "Row", "Text", "Box"])
+        let container = try XCTUnwrap(compact.superview)
+        for control in container.subviews where control !== compact && !control.isHidden {
+            XCTAssertFalse(compact.frame.intersects(control.frame), "creation menu overlaps \(control)")
+        }
+        XCTAssertGreaterThan(try XCTUnwrap(controller.editorViewController?.titleField).frame.width, 25)
+        menu.selectItem(at: 1)
+        NSApp.sendAction(try XCTUnwrap(menu.action), to: menu.target, from: menu)
+        XCTAssertTrue(document.sceneText?.contains("Frame") ?? false)
+    }
+
+    func testFirstScreenConvertsEmptyClassicAndUndoRestoresIt() throws {
+        let originalDirectory = FileManager.default.currentDirectoryPath
+        XCTAssertTrue(FileManager.default.changeCurrentDirectoryPath("/"))
+        defer { _ = FileManager.default.changeCurrentDirectoryPath(originalDirectory) }
+        let document = Document()
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.vc)
+        _ = controller.view
+        XCTAssertTrue(controller.canCreateFirstScreen)
+        controller.createFirstScreen(0)
+        XCTAssertNil(document.loadMessage)
+        XCTAssertNotNil(document.sceneTree)
+        XCTAssertTrue(document.sceneText?.contains("width 1440") ?? false)
+        XCTAssertEqual(controller.editorViewController?.sceneCanvas?.canvas.selectedNode?.name, "Screen")
+        document.undoManager?.undo()
+        settleProperties()
+        XCTAssertNil(document.sceneTree)
+        XCTAssertTrue(document.store?.model.elements.first?.items.isEmpty ?? false)
+        XCTAssertTrue(controller.canCreateFirstScreen)
+        document.undoManager?.redo()
+        settleProperties()
+        XCTAssertNotNil(document.sceneTree)
+        XCTAssertTrue(document.sceneText?.contains("height 900") ?? false)
+    }
+
+    func testSavingConvertedScreenKeepsLaterSceneEdits() throws {
+        let root = try workspace(["empty.tenn": "element Empty {\n}\n"])
+        let url = root.appendingPathComponent("empty.tenn")
+        let document = try openTestDocument(url)
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.vc)
+        _ = controller.view
+        controller.onElementSelected(try XCTUnwrap(document.store?.model.elements.first))
+        controller.createFirstScreen(0)
+        settleProperties()
+        let screen = try XCTUnwrap(controller.editorViewController?.sceneCanvas?.canvas.selectedNode)
+        _ = try document.insertSceneItem("Frame", body: "auto-layout column; width 200; height 120", into: screen)
+        XCTAssertTrue(document.isDocumentEdited)
+        XCTAssertTrue(document.sceneText?.contains("Frame") ?? false)
+        document.undoManager?.undo()
+        XCTAssertFalse(document.sceneText?.contains("Frame") ?? true)
+        document.undoManager?.redo()
+        XCTAssertTrue(document.sceneText?.contains("Frame") ?? false)
+        settleProperties()
+        _ = try document.addSceneElement(under: nil)
+        XCTAssertTrue(document.isDocumentEdited)
+        document.synchronizeClassicScene()
+        try document.write(to: url, ofType: "tenn")
+        let reopened = try openTestDocument(url)
+        XCTAssertEqual(reopened.sceneTree?.main?.elems.count, 2)
+        let element = try XCTUnwrap(reopened.sceneNode(at: [0]))
+        let savedScreen = try XCTUnwrap(element.content.first { $0.name == "Screen" })
+        XCTAssertNotNil(savedScreen.content.first { $0.name == "Frame" })
+        document.undoManager?.undo()
+        settleProperties()
+        document.undoManager?.undo()
+        settleProperties()
+        document.undoManager?.undo()
+        settleProperties()
+        XCTAssertNil(document.sceneTree)
+        XCTAssertTrue(document.store?.model.elements.first?.items.isEmpty ?? false)
+        document.undoManager?.redo()
+        settleProperties()
+        document.undoManager?.redo()
+        settleProperties()
+        document.undoManager?.redo()
+        settleProperties()
+        XCTAssertEqual(document.sceneTree?.main?.elems.count, 2)
+        XCTAssertTrue(document.sceneText?.contains("Frame") ?? false)
+    }
+
     private func classicPropertiesDraft() throws -> (
         root: URL, controller: ViewController, document: Document, element: Element, item: DiagramItem
     ) {

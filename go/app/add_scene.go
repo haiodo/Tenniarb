@@ -3,9 +3,103 @@
 package app
 
 import (
+	g "github.com/haiodo/gowt"
+	"github.com/haiodo/gowt/look"
 	"github.com/haiodo/tenniarb/go/editor"
+	"github.com/haiodo/tenniarb/go/model"
 	"github.com/haiodo/tenniarb/go/scene"
 )
+
+const createItemIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 7v10M7 12h10"/></svg>`
+const createLinkIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 15l6-6M7 17l-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 5 0M17 7l1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-5 0" transform="translate(0 0) scale(.9)"/></svg>`
+const createScreenIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M12 7v8M8 11h8M8 21h8"/></svg>`
+
+var createIcons = map[string]struct{ symbol, svg string }{
+	"Frame": {"rectangle", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10v8H7z"/></svg>`},
+	"Row":   {"rectangle.split.1x2", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/></svg>`},
+	"Text":  {"textformat", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18M12 5v14M8 19h8"/></svg>`},
+	"Box":   {"square", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>`},
+}
+
+func (v *Viewer) creationItems() []look.ToolbarItem {
+	if v.session == nil || v.createMode == "" {
+		return nil
+	}
+	if v.createMode == "scene-small" {
+		return []look.ToolbarItem{{Title: "Add scene item", ID: "create-more", Symbol: "plus", Small: true, Enabled: v.createEnabled, OnClick: v.showCreateMore}}
+	}
+	if v.createMode == "scene" {
+		items := make([]look.ToolbarItem, 0, len(SceneKinds))
+		for _, k := range SceneKinds {
+			kind := k.Name
+			icon := createIcons[kind]
+			items = append(items, look.ToolbarItem{Title: kind, ID: "create-" + kind, Symbol: icon.symbol, IconSVG: []byte(icon.svg), Enabled: v.createEnabled, Small: true, OnClick: func() { v.addSceneItem(kind) }})
+		}
+		return items
+	}
+	item := look.ToolbarItem{Title: "New Item", ID: "create-item", Symbol: "plus.square", IconSVG: []byte(createItemIcon), Enabled: v.createEnabled, Small: true, OnClick: func() { v.creationTarget(); v.session.AddTopItem() }}
+	if v.createMode == "classic" {
+		return []look.ToolbarItem{item, {Title: "New Linked Item - Select an item to link", ID: "create-linked", Symbol: "link", IconSVG: []byte(createLinkIcon), Small: true, Enabled: v.createLinked, OnClick: func() { v.session.AddNewItem(false) }}}
+	}
+	return []look.ToolbarItem{item, {Title: "New Screen", ID: "create-screen", Symbol: "rectangle.badge.plus", IconSVG: []byte(createScreenIcon), Enabled: v.createEnabled, Small: true, OnClick: v.showCreateScreen}}
+}
+
+func (v *Viewer) showCreateMore() {
+	if v.createMore == nil {
+		v.createMore = g.PopupMenu(v.win)
+		v.createMore.Unwrap().SetDataKeyValue("gowt.id", "create-more-menu")
+	}
+	fillMenu(v.createMore, v.addEntries())
+	v.createMore.Show()
+}
+
+func (v *Viewer) showCreateScreen() {
+	if v.createScreen == nil {
+		v.createScreen = g.PopupMenu(v.win)
+		v.createScreen.Unwrap().SetDataKeyValue("gowt.id", "create-screen-menu")
+	}
+	entries := v.screenSizeEntries()
+	for i := range entries {
+		run := entries[i].Run
+		entries[i].Run = func() { v.creationTarget(); run() }
+	}
+	fillMenu(v.createScreen, entries)
+	v.createScreen.Show()
+}
+
+func (v *Viewer) creationTarget() {
+	if v.state.Doc.Model == nil || v.state.Current != &v.state.Doc.Model.Element || len(v.state.Current.Items) != 0 || len(v.state.Current.Elements) != 1 {
+		return
+	}
+	e := v.state.Current.Elements[0]
+	if len(e.Items) == 0 && len(e.Elements) == 0 && !model.SceneElement(e) {
+		v.selectElement(e)
+	}
+}
+
+func (v *Viewer) syncCreationBar() {
+	if v.session == nil || v.state.Current == nil || v.createLinked == nil {
+		return
+	}
+	selected := v.session.Selection()
+	v.createEnabled.Set(!v.session.Readonly())
+	v.createLinked.Set(len(selected) > 0 && selected[0].Kind == model.ItemKindItem && !v.session.Readonly())
+	mode := "classic"
+	if v.sceneMode() {
+		mode = "scene"
+		if v.view != nil {
+			if width, _ := v.view.Canvas().Size(); width < g.Scaled(480) {
+				mode = "scene-small"
+			}
+		}
+	} else if len(v.state.Current.Items) == 0 {
+		mode = "empty"
+	}
+	if mode != v.createMode {
+		v.createMode = mode
+		v.toolbar()
+	}
+}
 
 // SceneKinds are the nodes Add offers for a scene, with the lines each one starts as. A container
 // takes a colour: an empty one with no fill draws nothing, and nothing on the canvas takes a drag.

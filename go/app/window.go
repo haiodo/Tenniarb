@@ -44,6 +44,12 @@ type Viewer struct {
 	canvasCard   *g.SectionView
 	canvasBody   *g.Panel
 
+	createMode    string
+	createLinked  *rx.State[bool]
+	createEnabled *rx.State[bool]
+	createScreen  *g.Menu
+	createMore    *g.Menu
+
 	*docCore
 	// conflict: the file changed on disk while the document had unsaved edits and the edits were kept.
 	conflict bool
@@ -116,7 +122,9 @@ type Viewer struct {
 	sidebarMore        *g.Menu
 	titleDrag          *g.Panel
 	titleSpacer        *g.Panel
+	titleLabel         *g.LabelView
 	titleInset         int
+	titleWidth         int
 
 	id         string // names the stash of an untitled document
 	autosave   *Debounce
@@ -135,7 +143,7 @@ type viewerInit struct {
 
 // newViewer opens a window for a file or an untitled document.
 func (sh *Shell) newViewer(in viewerInit) *Viewer {
-	v := &Viewer{app: sh.app, sh: sh, scene: gfx.NewScene(), titleText: rx.New(""), nextID: 1, docCore: &docCore{state: NewState(&Document{}), others: sh.othersText, peer: sh.peerDoc}, id: in.id}
+	v := &Viewer{app: sh.app, sh: sh, scene: gfx.NewScene(), titleText: rx.New(""), createLinked: rx.New(false), createEnabled: rx.New(false), nextID: 1, docCore: &docCore{state: NewState(&Document{}), others: sh.othersText, peer: sh.peerDoc}, id: in.id}
 	v.autosave = &Debounce{Delay: AutosaveDelay, After: sh.app.After, Fn: v.autosaveNow}
 	v.frameSave = &Debounce{Delay: FrameDelay, After: sh.app.After, Fn: v.saveFrame}
 	prev := sh.active
@@ -285,7 +293,7 @@ func (v *Viewer) build() {
 					g.VBox(g.Grow(), g.Ref(&v.canvasBody), g.Background(canvasBG), g.Padding(0), g.Gap(0),
 						g.HBox(g.ID("canvas-drag"), g.Ref(&v.titleDrag), g.GrowX(), g.Size(0, g.Scaled(34)), g.Padding(g.Scaled(6)),
 							g.VBox(g.Size(0, 0), g.Ref(&v.titleSpacer)),
-							g.Label("", g.ID("document-title"), g.GrowX(), g.Typeface(g.Type.BodyStrong), g.BindText(v.titleText))),
+							g.Label("", g.ID("document-title"), g.Size(1, 0), g.Ref(&v.titleLabel), g.Typeface(g.Type.BodyStrong), g.BindText(v.titleText))),
 						g.HBox(g.GrowX(), g.Padding(0), g.Gap(g.Scaled(6)),
 							g.Text(g.ID("banner"), g.Multiline(), g.ReadOnly(), g.NoBorder(), g.GrowX(),
 								g.Size(0, g.Scaled(36)), g.Ref(&v.banner)),
@@ -301,8 +309,8 @@ func (v *Viewer) build() {
 						view.NewWithOptions(v.scene, view.Options{Direct: true}, v.initView, g.Grow(), g.ID("canvas"),
 							g.Background(canvasBG))),
 					g.Ref(&v.canvasCard)),
-				g.VBox(g.Size(8, 0))),
-			g.VBox(g.Size(0, 8))),
+				g.VBox(g.Size(4, 0))),
+			g.VBox(g.Size(0, 4))),
 		v.codePane(&codePane),
 		v.inspectorPane())
 	look.DragsWindow(content)
@@ -327,7 +335,6 @@ func (v *Viewer) build() {
 	look.SetInspector(v.win, content, v.insp.panel, inspectorWidth())
 	look.SetInspectorContentFullHeight(v.win, true)
 	look.SetInspectorEdgeLineVisible(v.win, false)
-	look.SetToolbarTrailingInset(v.win, 4)
 	look.OnInspectorChange(v.win, func(_ bool, width int) {
 		if width < inspectorMinWidth() {
 			look.SetInspectorWidth(v.win, inspectorMinWidth())
@@ -365,6 +372,7 @@ func (v *Viewer) setDocumentTitleInset(inset int) {
 	data := v.titleSpacer.Unwrap().GetLayoutData().(*swt.GridData)
 	data.WidthHint = int32(inset)
 	v.titleDrag.Relayout()
+	v.sizeDocumentTitle()
 }
 
 // paneCard follows Rex: one VBox row keeps Section from adding separators between the child's rows.
@@ -392,6 +400,8 @@ func (v *Viewer) initView(vw *view.View) {
 	vw.OnScroll(v.onScroll)
 	vw.OnKey(v.onKey)
 	vw.OnResize(func(int, int) {
+		v.syncCreationBar()
+		v.sizeDocumentTitle()
 		if v.pendingFit {
 			v.applyInitialCamera()
 		}
@@ -411,4 +421,39 @@ func (v *Viewer) initView(vw *view.View) {
 			}
 		}
 	})
+}
+
+func (v *Viewer) sizeDocumentTitle() {
+	if v.view == nil || v.titleLabel == nil || v.titleDrag == nil {
+		return
+	}
+	w, _ := v.view.Canvas().Size()
+	width := w - v.titleInset - g.Scaled(18)
+	if runtime.GOOS == "darwin" {
+		count := 0
+		switch v.createMode {
+		case "empty", "classic":
+			count = 2
+		case "scene":
+			count = len(SceneKinds)
+		case "scene-small":
+			count = 1
+		}
+		width -= v.measuredSidebarItemWidth() * (5 + count)
+		if v.agent.bar {
+			width -= max(look.ToolbarItemWidth(v.win, "agent-status"), g.Scaled(100))
+			width -= max(look.ToolbarItemWidth(v.win, "agent-follow"), g.Scaled(60))
+		}
+		if v.exporting.active {
+			width -= max(look.ToolbarItemWidth(v.win, "export-progress"), g.Scaled(100))
+		}
+	}
+	width = max(1, width)
+	if width == v.titleWidth {
+		return
+	}
+	v.titleWidth = width
+	data := v.titleLabel.Unwrap().GetLayoutData().(*swt.GridData)
+	data.WidthHint = int32(width)
+	v.titleDrag.Relayout()
 }

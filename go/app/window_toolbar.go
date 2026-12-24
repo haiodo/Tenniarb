@@ -40,14 +40,17 @@ func (v *Viewer) toolbar() {
 	// The agent items sit next to the title, before the zoom controls.
 	agents := v.agentItems()
 	items = slices.Insert(items, len(leading)+1, agents...)
+	creation := v.creationItems()
+	items = slices.Insert(items, len(leading)+1+len(agents), creation...)
 	// A pages export long enough to show progress gets the button after the zoom controls.
 	if v.exporting.active {
-		items = slices.Insert(items, len(leading)+4+len(agents), look.ToolbarItem{
+		items = slices.Insert(items, len(leading)+4+len(agents)+len(creation), look.ToolbarItem{
 			Title: "Export pages in progress; click for what is left", Text: v.exporting.text, Small: true,
 			ID: "export-progress", OnClick: v.showExportProgress,
 		})
 	}
 	look.SetToolbar(v.win, items...)
+	v.sizeDocumentTitle()
 	v.syncInspectorInset()
 	v.scheduleSidebarRecheck()
 }

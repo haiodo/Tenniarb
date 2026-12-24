@@ -11,6 +11,22 @@ import (
 	"github.com/haiodo/tenniarb/go/scene"
 )
 
+func TestCreationTargetInNewDocument(t *testing.T) {
+	v := newDoc(t, &Shell{dir: t.TempDir()}, "", NewDocumentText)
+	v.creationTarget()
+	if v.state.Current != v.state.Doc.Model.Elements[0] {
+		t.Fatal("creation did not select the new diagram")
+	}
+	v.session.AddTopItem()
+	if len(v.state.Doc.Model.Element.Items) != 0 || len(v.state.Current.Items) != 1 {
+		t.Fatalf("item was not added to the diagram: %s", v.text)
+	}
+	v.session.Undo()
+	if len(v.state.Current.Items) != 0 {
+		t.Fatalf("undo did not empty the diagram: %s", v.text)
+	}
+}
+
 // TestAddSceneItemUnderLinkTargetsElement: Add with a link selected writes the item into the element,
 // with a pos, not into the link block where the tree and the canvas would drop it; one undo takes it
 // back.

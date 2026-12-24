@@ -22,6 +22,11 @@ import UniformTypeIdentifiers
 
 class ViewController: NSViewController, IElementModelListener, NSMenuItemValidation, NSSplitViewDelegate, NSTextViewDelegate {
 
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        editorViewController?.layoutCreationBar()
+    }
+
     @IBOutlet weak var scene: SceneDrawView!
 
     @IBOutlet weak var worldTree: NSOutlineView!
@@ -556,6 +561,36 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         ("Box", "width 100; height 100; color #ffffff"),
     ]
 
+    static let screenSizes = [
+        ("Desktop", 1440, 900), ("Laptop", 1280, 800), ("Tablet", 834, 1194), ("Phone", 390, 844),
+    ]
+
+    var canCreateFirstScreen: Bool {
+        guard document?.isClassicDiagram == true, let model = elementStore?.model,
+            model.items.isEmpty, model.elements.count == 1, let element = model.elements.first,
+            (selectedElement == nil || selectedElement === element), element.items.isEmpty, element.elements.isEmpty
+        else { return false }
+        return true
+    }
+
+    func createFirstScreen(_ index: Int) {
+        guard canCreateFirstScreen, Self.screenSizes.indices.contains(index), let document,
+            let store = elementStore, let element = store.model.elements.first else { return }
+        if selectedElement == nil { onElementSelected(element) }
+        let (_, width, height) = Self.screenSizes[index]
+        let item = DiagramItem(kind: .Item, name: "Screen")
+        item.properties.append(TennNode.newCommand("pos", TennNode.newIntNode(0), TennNode.newIntNode(0)))
+        item.properties.append(TennNode.newCommand("width", TennNode.newIntNode(width)))
+        item.properties.append(TennNode.newCommand("height", TennNode.newIntNode(height)))
+        item.properties.append(TennNode.newCommand("auto-layout", TennNode.newIdent("column")))
+        item.properties.append(TennNode.newCommand("color", TennNode.newIdent("#ffffff")))
+        store.add(element, item, undoManager: document.undoManager, refresh: {})
+        document.synchronizeClassicScene()
+        guard let canvas = editorViewController?.sceneCanvas?.canvas,
+            let node = canvas.screenNode?.content.first(where: { $0.name == "Screen" }) else { return }
+        canvas.selectSource(at: node.range.start, file: node.pos.file)
+    }
+
     @IBAction func addLinkedItem(_ sender: NSMenuItem) {
         scene?.addNewItem()
     }
@@ -570,8 +605,12 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
     /// Edit > Add of a scene: the kind of the menu item, by tag, as go/app's addEntries.
     @objc func addSceneKind(_ sender: NSMenuItem) {
-        guard ViewController.sceneAddKinds.indices.contains(sender.tag) else { return }
-        let kind = ViewController.sceneAddKinds[sender.tag]
+        addSceneKindAt(sender.tag)
+    }
+
+    func addSceneKindAt(_ index: Int) {
+        guard ViewController.sceneAddKinds.indices.contains(index) else { return }
+        let kind = ViewController.sceneAddKinds[index]
         addSceneNode(kind: kind.title, body: kind.body)
     }
 
@@ -1013,6 +1052,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         if selectedElement != element {
             self.selectedElement = element
             self.activeItems = []
+            self.editorViewController?.refreshCreationBar()
             self.inspectorController?.showClassic(items: [], element: element)
 
             if let el = element {
@@ -2495,6 +2535,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         scene.onSelection.removeAll()
         scene.onSelection.append({ (element) -> Void in
             self.activeItems = element
+            self.editorViewController?.refreshCreationBar()
             self.inspectorController?.showClassic(items: element, element: self.selectedElement)
             self.updateTextProperties()
             self.navigationSync()
@@ -2526,6 +2567,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     }
 
     func notifyChanges(_ evt: ModelEvent) {
+        editorViewController?.refreshCreationBar()
         if document?.sceneTree == nil {
             inspectorController?.refresh()
             if isViewLoaded, evt.kind != .Replace { reloadSceneItems() }

@@ -54,6 +54,8 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
 
     /// A model edit can make a classic element a scene. Its store and model operation stay live for undo.
     @MainActor private var sceneConvertedFromClassic = false
+    @MainActor private var convertedModelText: String?
+    @MainActor private var convertedElements: [Element]?
 
     @MainActor private var notifyingModelChange = false
 
@@ -385,6 +387,8 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     /// Puts a classic document in the window, dropping the scene of a document read before.
     @MainActor private func showClassic(_ elementModel: ElementModel) {
         sceneConvertedFromClassic = false
+        convertedModelText = nil
+        convertedElements = nil
         documentKind = .diagram
         clearClassicValues()
         sceneTree = nil
@@ -402,6 +406,8 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     /// changes and a save writes.
     @MainActor private func readScene(_ url: URL, text: String, kind: DocKind) {
         sceneConvertedFromClassic = false
+        convertedModelText = nil
+        convertedElements = nil
         documentKind = kind
         clearClassicValues()
         sceneElementCount = 0
@@ -441,6 +447,9 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     @MainActor
     func synchronizeClassicScene() {
         guard let store, sceneConvertedFromClassic || sceneTree == nil else { return }
+        if sceneConvertedFromClassic {
+            guard sceneText == convertedModelText else { return }
+        }
         let kind = kindOfModel(store.model)
         if kind == .diagram {
             if sceneConvertedFromClassic { hideConvertedScene() }
@@ -448,8 +457,8 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
         }
         let text = store.model.toTennStr()
         guard sceneText != text || sceneTree == nil else { return }
-        let source = fileURL ?? URL(fileURLWithPath: "Untitled.tenn")
-        let root = sceneRoot ?? workspaceRoot(source)
+        let root = sceneRoot ?? fileURL.map(workspaceRoot) ?? FileManager.default.temporaryDirectory
+        let source = fileURL ?? root.appendingPathComponent("Untitled.tenn")
         let standardizedRoot = root.resolvingSymlinksInPath().standardizedFileURL
         let standardizedSource = source.resolvingSymlinksInPath().standardizedFileURL
         let rel = relativePath(from: standardizedRoot, to: standardizedSource) ?? source.lastPathComponent
@@ -468,7 +477,9 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     private func showConvertedScene(_ text: String, _ tree: Scene.Tree, _ kind: DocKind, root: URL) {
         clearClassicValues()
         let firstConversion = !sceneConvertedFromClassic
+        if firstConversion { convertedElements = store?.model.elements }
         sceneConvertedFromClassic = true
+        convertedModelText = text
         documentKind = kind
         sceneRoot = root
         sceneText = text
@@ -481,7 +492,10 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
 
     @MainActor
     private func hideConvertedScene() {
+        if let convertedElements { store?.model.elements = convertedElements }
         sceneConvertedFromClassic = false
+        convertedModelText = nil
+        convertedElements = nil
         documentKind = .diagram
         clearClassicValues()
         sceneTree = nil
@@ -1031,6 +1045,10 @@ class Document: NSDocument, IElementModelListener, NSWindowDelegate, @unchecked 
     @MainActor
     private func keepScene(_ text: String, _ tree: Scene.Tree, keep: [Int]? = nil) {
         clearClassicValues()
+        if sceneConvertedFromClassic, text == convertedModelText, let convertedElements {
+            store?.model.elements = convertedElements
+            mapConvertedOutline(tree)
+        }
         sceneText = text
         sceneTree = tree
         stampScene()

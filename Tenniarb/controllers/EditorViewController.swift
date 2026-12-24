@@ -30,6 +30,12 @@ class EditorViewController: NSObject {
     private(set) var exportSegments: NSSegmentedCell!
 
     private var exportMgr = ExportManager()
+    private var creationBar: NSStackView!
+    private var creationMode = ""
+    private var creationCollapsed = false
+    private weak var titleBar: NSBox?
+    private weak var fullZoom: NSStackView?
+    private weak var compactZoom: NSPopUpButton?
 
     func createView() -> NSView {
         let stackView = NSStackView()
@@ -42,6 +48,7 @@ class EditorViewController: NSObject {
 
         let titleBar = createTitleBar()
         stackView.addArrangedSubview(titleBar)
+        titleBar.widthAnchor.constraint(equalTo: stackView.widthAnchor).isActive = true
 
         let scene = SceneDrawView(frame: .zero)
         scene.translatesAutoresizingMaskIntoConstraints = false
@@ -71,6 +78,8 @@ class EditorViewController: NSObject {
         }
         self.sceneCanvas = canvas
 
+        refreshCreationBar()
+
         return stackView
     }
 
@@ -83,6 +92,7 @@ class EditorViewController: NSObject {
     /// Shows another element of the scene on the canvas, as a click in the outline does.
     func showSceneElement(_ path: [Int]?) {
         sceneCanvas?.canvas.showElement(path)
+        refreshCreationBar()
     }
 
     /// Shows the scene canvas of a scene document, or the classic canvas for anything else.
@@ -91,10 +101,182 @@ class EditorViewController: NSObject {
         sceneView?.isHidden = tree != nil
         sceneCanvas?.canvas.document = viewController?.document
         sceneCanvas?.show(tree)
+        refreshCreationBar()
+    }
+
+    func refreshCreationBar() {
+        guard let creationBar, let controller = viewController else { return }
+        let mode = controller.document?.sceneTree != nil ? "scene" : (controller.canCreateFirstScreen ? "empty" : "classic")
+        if creationMode == mode {
+            if creationCollapsed, let popup = creationBar.arrangedSubviews.first as? NSPopUpButton {
+                if mode == "classic" { popup.lastItem?.isEnabled = controller.activeItems.first?.kind == .Item }
+                if mode == "scene" { popup.isEnabled = sceneCanvas?.canvas.screen?.classic == false }
+                return
+            }
+            if mode != "scene", let button = creationBar.arrangedSubviews.first as? NSButton {
+                button.isEnabled = controller.selectedElement != nil || controller.canCreateFirstScreen
+            }
+            if mode == "classic", let button = creationBar.arrangedSubviews.last as? NSButton {
+                button.isEnabled = controller.activeItems.first?.kind == .Item
+            }
+            if mode == "scene" {
+                for case let button as NSButton in creationBar.arrangedSubviews {
+                    button.isEnabled = sceneCanvas?.canvas.screen?.classic == false
+                }
+            }
+            return
+        }
+        creationMode = mode
+        for view in creationBar.arrangedSubviews { creationBar.removeArrangedSubview(view); view.removeFromSuperview() }
+        if creationCollapsed {
+            let popup = NSPopUpButton(frame: .zero, pullsDown: true)
+            popup.menu?.autoenablesItems = false
+            popup.addItem(withTitle: "Add")
+            popup.item(at: 0)?.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Add")
+            popup.imagePosition = .imageOnly
+            popup.isBordered = false
+            popup.widthAnchor.constraint(equalToConstant: 26).isActive = true
+            popup.toolTip = "Add"
+            popup.setAccessibilityLabel("Add")
+            if mode == "scene" {
+                for kind in ViewController.sceneAddKinds { popup.addItem(withTitle: kind.title) }
+                popup.isEnabled = sceneCanvas?.canvas.screen?.classic == false
+            } else {
+                popup.addItem(withTitle: "New Item")
+                if mode == "empty" {
+                    let screen = NSMenuItem(title: "New Screen", action: nil, keyEquivalent: "")
+                    let sizes = NSMenu()
+                    for (name, width, height) in ViewController.screenSizes {
+                        let item = NSMenuItem(title: "\(name) \(width) x \(height)", action: #selector(createScreenMenu(_:)), keyEquivalent: "")
+                        item.target = self
+                        item.tag = sizes.items.count
+                        sizes.addItem(item)
+                    }
+                    screen.submenu = sizes
+                    popup.menu?.addItem(screen)
+                } else {
+                    popup.addItem(withTitle: "New Linked Item")
+                    popup.lastItem?.isEnabled = controller.activeItems.first?.kind == .Item
+                }
+            }
+            popup.target = self
+            popup.action = #selector(createCompact(_:))
+            creationBar.addArrangedSubview(popup)
+            return
+        }
+        if mode == "scene" {
+            for (index, kind) in ViewController.sceneAddKinds.enumerated() {
+                let button = NSButton(title: kind.title, target: self, action: #selector(addSceneKind(_:)))
+                button.tag = index
+                button.image = NSImage(systemSymbolName: ["rectangle", "rectangle.split.1x2", "textformat", "square"][index], accessibilityDescription: kind.title)
+                button.imagePosition = .imageOnly
+                button.isBordered = false
+                button.widthAnchor.constraint(equalToConstant: 26).isActive = true
+                button.toolTip = kind.title
+                button.setAccessibilityLabel(kind.title)
+                button.isEnabled = sceneCanvas?.canvas.screen?.classic == false
+                creationBar.addArrangedSubview(button)
+            }
+            return
+        }
+        let add = NSButton(title: "New Item", target: self, action: #selector(addClassicItem(_:)))
+        add.image = NSImage(systemSymbolName: "plus.square", accessibilityDescription: "New Item")
+        add.imagePosition = .imageOnly
+        add.isBordered = false
+        add.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        add.toolTip = "New Item"
+        add.setAccessibilityLabel("New Item")
+        add.isEnabled = controller.selectedElement != nil || controller.canCreateFirstScreen
+        creationBar.addArrangedSubview(add)
+        if controller.canCreateFirstScreen {
+            let popup = NSPopUpButton(frame: .zero, pullsDown: true)
+            popup.addItem(withTitle: "New Screen")
+            popup.item(at: 0)?.image = NSImage(systemSymbolName: "rectangle.badge.plus", accessibilityDescription: "New Screen")
+            popup.imagePosition = .imageOnly
+            popup.isBordered = false
+            popup.widthAnchor.constraint(equalToConstant: 26).isActive = true
+            popup.toolTip = "New Screen"
+            popup.setAccessibilityLabel("New Screen")
+            for (name, width, height) in ViewController.screenSizes {
+                popup.addItem(withTitle: "\(name) \(width) x \(height)")
+            }
+            popup.target = self
+            popup.action = #selector(createScreen(_:))
+            creationBar.addArrangedSubview(popup)
+        } else {
+            let linked = NSButton(title: "New Linked Item", target: self, action: #selector(addLinkedItem(_:)))
+            linked.image = NSImage(systemSymbolName: "link", accessibilityDescription: "New Linked Item")
+            linked.imagePosition = .imageOnly
+            linked.isBordered = false
+            linked.widthAnchor.constraint(equalToConstant: 26).isActive = true
+            linked.setAccessibilityLabel("New Linked Item")
+            linked.isEnabled = controller.activeItems.first?.kind == .Item
+            linked.toolTip = "Select an item to add a linked item"
+            creationBar.addArrangedSubview(linked)
+        }
+    }
+
+    func layoutCreationBar() {
+        guard let titleBar, titleBar.bounds.width > 0 else { return }
+        let collapsed = titleBar.bounds.width < 370
+        guard collapsed != creationCollapsed else { return }
+        creationCollapsed = collapsed
+        fullZoom?.isHidden = collapsed
+        compactZoom?.isHidden = !collapsed
+        creationMode = ""
+        refreshCreationBar()
+    }
+
+    @objc private func createScreenMenu(_ item: NSMenuItem) {
+        viewController?.createFirstScreen(item.tag)
+    }
+
+    @objc private func createCompact(_ popup: NSPopUpButton) {
+        let index = popup.indexOfSelectedItem - 1
+        if creationMode == "scene" {
+            viewController?.addSceneKindAt(index)
+        } else if index == 0 {
+            addClassicItem()
+        } else if creationMode == "classic", index == 1 {
+            guard viewController?.activeItems.first?.kind == .Item else { return }
+            viewController?.scene?.addNewItem()
+        }
+    }
+
+    @objc private func addLinkedItem(_ sender: NSButton) {
+        guard viewController?.activeItems.first?.kind == .Item else { return }
+        viewController?.scene?.addNewItem()
+    }
+
+    @objc private func addSceneKind(_ button: NSButton) {
+        viewController?.addSceneKindAt(button.tag)
+    }
+
+    @objc private func addClassicItem(_ button: NSButton) {
+        addClassicItem()
+    }
+
+    private func addClassicItem() {
+        guard let controller = viewController else { return }
+        if controller.selectedElement == nil, controller.canCreateFirstScreen {
+            controller.onElementSelected(controller.elementStore?.model.elements.first)
+        }
+        guard controller.selectedElement != nil else { return }
+        controller.scene?.addTopItem()
+    }
+
+    @objc private func createScreen(_ popup: NSPopUpButton) {
+        let index = popup.indexOfSelectedItem - 1
+        popup.selectItem(at: 0)
+        guard ViewController.screenSizes.indices.contains(index) else { return }
+        viewController?.createFirstScreen(index)
     }
 
     private func createTitleBar() -> NSBox {
         let titleBar = NSBox()
+        self.titleBar = titleBar
+        titleBar.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(titleBarResized(_:)), name: NSView.frameDidChangeNotification, object: titleBar)
         titleBar.translatesAutoresizingMaskIntoConstraints = false
         titleBar.boxType = .custom
         titleBar.borderWidth = 0
@@ -127,8 +309,9 @@ class EditorViewController: NSObject {
         titleField.focusRingType = .none
         titleField.font = NSFont.systemFont(ofSize: 15)
         titleField.textColor = NSColor.labelColor
-        titleField.cell?.lineBreakMode = .byClipping
-        titleField.cell?.isScrollable = true
+        titleField.cell?.lineBreakMode = .byTruncatingTail
+        titleField.cell?.isScrollable = false
+        titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleBar.contentView!.addSubview(titleField)
         self.titleField = titleField
 
@@ -137,7 +320,35 @@ class EditorViewController: NSObject {
             titleField.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
         ])
 
-        let zoomStack = createZoomControls()
+        creationBar = NSStackView()
+        creationBar.orientation = .horizontal
+        creationBar.alignment = .centerY
+        creationBar.spacing = 2
+        creationBar.translatesAutoresizingMaskIntoConstraints = false
+        titleBar.contentView!.addSubview(creationBar)
+
+        let zoomStack = NSStackView()
+        zoomStack.orientation = .horizontal
+        zoomStack.alignment = .centerY
+        zoomStack.translatesAutoresizingMaskIntoConstraints = false
+        let fullZoom = createZoomControls()
+        zoomStack.addArrangedSubview(fullZoom)
+        self.fullZoom = fullZoom
+        let compactZoom = NSPopUpButton(frame: .zero, pullsDown: true)
+        compactZoom.addItems(withTitles: ["Zoom", "Zoom Out", "Zoom In", "Reset Zoom"])
+        compactZoom.item(at: 0)?.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Zoom")
+        compactZoom.imagePosition = .imageOnly
+        compactZoom.isBordered = false
+        compactZoom.toolTip = "Zoom"
+        compactZoom.setAccessibilityLabel("Zoom")
+        compactZoom.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        compactZoom.target = self
+        compactZoom.action = #selector(compactZoomAction(_:))
+        compactZoom.isHidden = true
+        zoomStack.addArrangedSubview(compactZoom)
+        self.compactZoom = compactZoom
+        fullZoom.isHidden = creationCollapsed
+        compactZoom.isHidden = !creationCollapsed
         titleBar.contentView!.addSubview(zoomStack)
 
         let extraSeg = createExtraButtons()
@@ -151,21 +362,23 @@ class EditorViewController: NSObject {
 
         // Layout
         // Lower priority for spacing constraints to avoid conflicts during initial layout with zero width
-        let spacingPriority = NSLayoutConstraint.Priority(750)
+        let spacingPriority = NSLayoutConstraint.Priority(999)
 
-        let zoomLeading = zoomStack.leadingAnchor.constraint(greaterThanOrEqualTo: titleField.trailingAnchor, constant: 20)
+        let zoomLeading = zoomStack.leadingAnchor.constraint(greaterThanOrEqualTo: creationBar.trailingAnchor, constant: 2)
         zoomLeading.priority = spacingPriority
 
-        let helpLeading = helpSeg.leadingAnchor.constraint(greaterThanOrEqualTo: zoomStack.trailingAnchor, constant: 16)
+        let helpLeading = helpSeg.leadingAnchor.constraint(greaterThanOrEqualTo: zoomStack.trailingAnchor, constant: 2)
         helpLeading.priority = spacingPriority
 
-        let exportLeading = exportControl.leadingAnchor.constraint(greaterThanOrEqualTo: helpSeg.trailingAnchor, constant: 16)
+        let exportLeading = exportControl.leadingAnchor.constraint(greaterThanOrEqualTo: helpSeg.trailingAnchor, constant: 2)
         exportLeading.priority = spacingPriority
 
-        let extraLeading = extraSeg.leadingAnchor.constraint(greaterThanOrEqualTo: exportControl.trailingAnchor, constant: 16)
+        let extraLeading = extraSeg.leadingAnchor.constraint(greaterThanOrEqualTo: exportControl.trailingAnchor, constant: 2)
         extraLeading.priority = spacingPriority
 
         NSLayoutConstraint.activate([
+            creationBar.leadingAnchor.constraint(equalTo: titleField.trailingAnchor, constant: 6),
+            creationBar.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
             zoomLeading,
             zoomStack.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
 
@@ -181,6 +394,19 @@ class EditorViewController: NSObject {
         ])
 
         return titleBar
+    }
+
+    @objc private func compactZoomAction(_ sender: NSPopUpButton) {
+        switch sender.indexOfSelectedItem {
+        case 1: zoomOutAction(nil)
+        case 2: zoomInAction(nil)
+        case 3: resetZoomAction(nil)
+        default: break
+        }
+    }
+
+    @objc private func titleBarResized(_ notification: Notification) {
+        layoutCreationBar()
     }
 
     private func createZoomControls() -> NSStackView {
@@ -315,7 +541,7 @@ class EditorViewController: NSObject {
 
     // MARK: - Actions
 
-    @objc private func zoomOutAction(_ sender: NSButton) {
+    @objc private func zoomOutAction(_ sender: Any?) {
         if let canvas = shownCanvas {
             canvas.zoomOut(nil)
             return
@@ -323,7 +549,7 @@ class EditorViewController: NSObject {
         sceneView?.zoomOut(nil)
     }
 
-    @objc private func zoomInAction(_ sender: NSButton) {
+    @objc private func zoomInAction(_ sender: Any?) {
         if let canvas = shownCanvas {
             canvas.zoomIn(nil)
             return
@@ -331,7 +557,7 @@ class EditorViewController: NSObject {
         sceneView?.zoomIn(nil)
     }
 
-    @objc private func resetZoomAction(_ sender: NSButton) {
+    @objc private func resetZoomAction(_ sender: Any?) {
         if let canvas = shownCanvas {
             canvas.resetZoom(nil)
             return

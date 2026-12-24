@@ -5,6 +5,7 @@ package app_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -130,6 +131,115 @@ func TestTabAddsLinkedItems(t *testing.T) {
 	a.Settle()
 	if m = model.ReadTenn(h.text()); m == nil || len(m.Elements) != 1 || len(m.Elements[0].Items) != 1 {
 		t.Fatalf("undo did not remove the second item and its link:\n%s", h.text())
+	}
+}
+
+func TestCreationBar(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	checkButtons := func(want map[string][2]bool) {
+		t.Helper()
+		found := map[string]qa.Node{}
+		var walk func([]qa.Node)
+		walk = func(nodes []qa.Node) {
+			for _, n := range nodes {
+				if _, ok := want[n.ID]; ok {
+					found[n.ID] = n
+				}
+				walk(n.Children)
+			}
+		}
+		walk(a.Dump())
+		for id, state := range want {
+			n, ok := found[id]
+			if (!ok && state[0]) || (ok && (n.Visible != state[0] || (state[0] && n.Enabled != state[1]))) {
+				t.Fatalf("%s: node=%+v found=%v, want visible=%v enabled=%v", id, n, ok, state[0], state[1])
+			}
+		}
+	}
+	menu(a, "New")
+	a.Settle()
+	a.State("command", "name", "close-others")
+	a.Settle()
+	checkButtons(map[string][2]bool{"create-item": {true, true}, "create-screen": {true, true}, "create-linked": {false, false}, "create-Frame": {false, false}, "create-Row": {false, false}, "create-Text": {false, false}, "create-Box": {false, false}})
+	a.Shot("creation-empty")
+	a.Find(qa.ID("create-item")).Click()
+	a.Settle()
+	if m := model.ReadTenn(h.text()); len(m.Elements[0].Items) != 1 {
+		t.Fatalf("New Item: %s", h.text())
+	}
+	checkButtons(map[string][2]bool{"create-item": {true, true}, "create-linked": {true, true}, "create-screen": {false, false}, "create-Frame": {false, false}, "create-Row": {false, false}, "create-Text": {false, false}, "create-Box": {false, false}})
+	menu(a, "Select None")
+	a.Settle()
+	checkButtons(map[string][2]bool{"create-item": {true, true}, "create-linked": {true, false}, "create-screen": {false, false}})
+	a.Shot("creation-classic")
+	a.Find(qa.Text("Untitled 1").In(qa.ID("items"))).Click()
+	a.Settle()
+	checkButtons(map[string][2]bool{"create-linked": {true, true}})
+	a.Find(qa.ID("create-linked")).Click()
+	a.Settle()
+	if m := model.ReadTenn(h.text()); len(m.Elements[0].Items) != 3 || !m.Elements[0].Items[2].IsLink() {
+		t.Fatalf("New Linked Item: %s", h.text())
+	}
+	menu(a, "New")
+	a.Settle()
+	a.State("command", "name", "close-others")
+	a.Settle()
+	a.Find(qa.ID("create-screen")).Click()
+	a.Settle()
+	a.Find(qa.Selector{Class: "MenuItem", Text: "Desktop 1440 x 900"}.In(qa.ID("create-screen-menu"))).Click()
+	a.Settle()
+	if !strings.Contains(h.text(), "width 1440") || !h.state().SceneMode {
+		t.Fatalf("New Screen: %s", h.text())
+	}
+	checkButtons(map[string][2]bool{"create-item": {false, false}, "create-linked": {false, false}, "create-screen": {false, false}, "create-Frame": {true, true}, "create-Row": {true, true}, "create-Text": {true, true}, "create-Box": {true, true}})
+	a.Shot("creation-scene")
+	a.State("command", "name", "window-size", "width", 960, "height", 760)
+	a.Settle()
+	checkButtons(map[string][2]bool{"create-more": {true, true}, "create-Frame": {false, false}, "create-Row": {false, false}, "create-Text": {false, false}, "create-Box": {false, false}})
+	title := a.Find(qa.ID("document-title")).Node()
+	more := a.Find(qa.ID("create-more")).Node()
+	if runtime.GOOS == "darwin" && title.Bounds[0]+title.Bounds[2] > more.Bounds[0] {
+		t.Fatalf("title overlaps creation button: title %v, button %v", title.Bounds, more.Bounds)
+	}
+	a.Shot("creation-scene-narrow")
+	a.Find(qa.ID("create-more")).Click()
+	a.Settle()
+	for _, name := range []string{"Frame", "Row", "Text", "Box"} {
+		if !a.Find(qa.Selector{Class: "MenuItem", Text: name}.In(qa.ID("create-more-menu"))).Exists() {
+			t.Fatalf("%s is missing from the compact menu", name)
+		}
+	}
+	a.Key("Esc")
+	a.Settle()
+	a.State("command", "name", "sidebar-width", "width", 300)
+	a.State("command", "name", "inspector-width", "width", 360)
+	a.Settle()
+	title = a.Find(qa.ID("document-title")).Node()
+	more = a.Find(qa.ID("create-more")).Node()
+	if runtime.GOOS == "darwin" && title.Bounds[0]+title.Bounds[2] > more.Bounds[0] {
+		t.Fatalf("title overlaps creation button with wide panels: title %v, button %v", title.Bounds, more.Bounds)
+	}
+	a.Shot("creation-scene-wide-panels")
+	a.State("command", "name", "sidebar-width", "width", 264)
+	a.State("command", "name", "inspector-width", "width", 306)
+	a.State("command", "name", "window-size", "width", 1180, "height", 760)
+	a.Settle()
+	a.Find(qa.ID("create-Frame")).Click()
+	a.Key("Esc")
+	a.Settle()
+	if st := h.state(); len(st.Nodes) != 1 || st.Nodes[0] != "Screen.Frame" {
+		t.Fatalf("nested Frame: %+v\n%s", st, h.text())
+	}
+	menu(a, "Undo")
+	a.Settle()
+	menu(a, "Undo")
+	a.Settle()
+	if st := h.state(); st.SceneMode || len(model.ReadTenn(h.text()).Elements[0].Items) != 0 {
+		t.Fatalf("undo did not restore the empty classic diagram: %+v\n%s", st, h.text())
 	}
 }
 

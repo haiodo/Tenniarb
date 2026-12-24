@@ -141,7 +141,7 @@ func faint() g.Option { return g.Foreground(g.SecondaryText) }
 func labelWidth() int { return g.Scaled(68) }
 
 // Raw-point chrome around the scrolling content: the card's leading gap, Section margins and trailing gap.
-const inspectorCardChrome = 6 + 2*12 + 8
+const inspectorCardChrome = 6 + 2*12 + 4
 
 // inspectorWidth is the initial outer width of the inspector column. The card chrome is added to the former
 // content width, wide enough for its widest row without cutting it at the panel edge.
@@ -457,8 +457,8 @@ func (v *Viewer) inspectorPane() g.Option {
 				g.VBox(g.Grow(), g.Background(bgShell), g.Padding(0), g.Gap(0),
 					g.VBox(g.ID("inspector-drag"), g.GrowX(), g.Size(0, 0), g.Ref(&v.insp.topSpacer)),
 					v.insp.build())),
-			g.VBox(g.Size(8, 0))),
-		g.VBox(g.Size(0, 8)))
+			g.VBox(g.Size(4, 0))),
+		g.VBox(g.Size(0, 4)))
 }
 
 // bodyText is the multi-line text of the body of the selected item, or of the description of the
