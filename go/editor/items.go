@@ -249,19 +249,28 @@ func (s *Session) AddRectangle(r geometry.Rect) {
 }
 
 // ResizeRectangle writes the bounds of a selected item as one undo step.
-func (s *Session) ResizeRectangle(r geometry.Rect) {
+func (s *Session) ResizeRectangle(r geometry.Rect, widthChanged, heightChanged bool) {
 	defer s.EndEvent()
 	if s.opts.Readonly || len(s.selection) != 1 || s.selection[0].IsLink() || r.Width <= 0 || r.Height <= 0 {
 		return
 	}
 	item := s.selection[0]
 	props := model.ItemToTennAsProps(item, tenn.KindBlockExpr, false)
-	setCommand(props, "width", tenn.NewFloatNode(roundCoord(r.Width)))
-	setCommand(props, "height", tenn.NewFloatNode(roundCoord(r.Height)))
-	s.commit([]model.ElementOperation{
-		s.store.CreateProperties(s.element, item, props),
-		s.store.CreateUpdatePosition(item, model.Point{X: roundCoord(r.X), Y: roundCoord(r.Y + r.Height)}),
-	})
+	var ops []model.ElementOperation
+	if widthChanged || heightChanged {
+		if widthChanged {
+			setCommand(props, "width", tenn.NewFloatNode(roundCoord(r.Width)))
+		}
+		if heightChanged {
+			setCommand(props, "height", tenn.NewFloatNode(roundCoord(r.Height)))
+		}
+		ops = append(ops, s.store.CreateProperties(s.element, item, props))
+	}
+	x, y := roundCoord(r.X), roundCoord(r.Y+r.Height)
+	if x != item.X || y != item.Y {
+		ops = append(ops, s.store.CreateUpdatePosition(item, model.Point{X: x, Y: y}))
+	}
+	s.commit(ops)
 }
 
 // AddNewItem is Swift addNewItem (Tab): nothing selected - as AddTopItem; an item selected - a new

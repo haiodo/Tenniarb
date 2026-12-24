@@ -18,6 +18,13 @@ type rectangleResize struct {
 	start, startView gfx.Point
 	corner, opposite gfx.Point
 	pl               *scene.Placed
+	original         *sceneView
+	preview          *sceneView
+}
+
+type resizeProp struct {
+	name string
+	args []string
 }
 
 func rectangleCorners(r gfx.Rect) [4]gfx.Point {
@@ -39,13 +46,13 @@ func (v *Viewer) resizableSelection() *scene.Placed {
 	if v.sceneMode() {
 		n := v.sv.nodeOf[pl]
 		_, instance := v.sv.inst[pl]
-		if n == nil || n.Kind != scene.KItem || !pl.Free || instance || v.ownFileOf(n) != v.rel() {
+		if n == nil || n.Kind != scene.KItem || instance || v.ownFileOf(n) != v.rel() {
 			return nil
 		}
-		for p := pl; p != nil; p = p.Parent {
-			if p.Prop("rotate") != nil {
-				return nil
-			}
+	}
+	for p := pl; p != nil; p = p.Parent {
+		if p.Prop("rotate") != nil {
+			return nil
 		}
 	}
 	return pl
@@ -65,7 +72,7 @@ func (v *Viewer) resizePointer(p *view.Pointer) bool {
 		corners := rectangleCorners(r)
 		for i, corner := range corners {
 			if math.Hypot(p.Scene.X-corner.X, p.Scene.Y-corner.Y)*v.view.Compositor().Camera().Zoom <= 7 {
-				*d = rectangleResize{active: true, start: p.Scene, startView: p.Pos, corner: corner, opposite: corners[(i+2)%4], pl: pl}
+				*d = rectangleResize{active: true, start: p.Scene, startView: p.Pos, corner: corner, opposite: corners[(i+2)%4], pl: pl, original: v.sv}
 				return true
 			}
 		}
@@ -75,29 +82,108 @@ func (v *Viewer) resizePointer(p *view.Pointer) bool {
 	r := rectangleBounds(d.opposite, corner)
 	switch p.Kind {
 	case view.PointerMove:
-		if p.Drag && math.Hypot(p.Pos.X-d.startView.X, p.Pos.Y-d.startView.Y) >= 3 {
+		if p.Drag && (d.moved || math.Hypot(p.Pos.X-d.startView.X, p.Pos.Y-d.startView.Y) >= 3) {
 			d.moved = true
-			v.sv.band = &r
-			v.drawSceneOverlay()
+			v.previewResize(r)
 		}
 	case view.PointerUp, view.PointerCancel:
 		moved, pl := d.moved, d.pl
+		v.restoreResizePreview()
 		*d = rectangleResize{}
-		v.sv.band = nil
 		v.drawSceneOverlay()
 		if p.Kind == view.PointerCancel || !moved || r.W() <= 0 || r.H() <= 0 {
 			return true
 		}
+		widthChanged := math.Abs(r.W()-pl.W) > 0.0001
+		heightChanged := math.Abs(r.H()-pl.H) > 0.0001
 		if !v.sceneMode() {
-			v.session.ResizeRectangle(v.smap.RectToScene(r))
+			v.session.ResizeRectangle(v.smap.RectToScene(r), widthChanged, heightChanged)
 		} else {
-			v.resizeSceneRectangle(pl, r)
+			v.resizeSceneRectangle(pl, r, widthChanged, heightChanged)
 		}
 	}
 	return true
 }
 
-func (v *Viewer) resizeSceneRectangle(pl *scene.Placed, r gfx.Rect) {
+func (v *Viewer) previewResize(r gfx.Rect) {
+	d := &v.resizeRect
+	original, pl := d.original, d.pl
+	width, height := r.W(), r.H()
+	if width <= 0 || height <= 0 {
+		return
+	}
+	preview := &scene.ResizePreview{Node: pl.Src}
+	if math.Abs(width-pl.W) > 0.0001 {
+		preview.Width = &width
+	}
+	if math.Abs(height-pl.H) > 0.0001 {
+		preview.Height = &height
+	}
+	if original.classic || pl.Free {
+		x, y := r.Min.X-original.off.X, original.off.Y-r.Min.Y
+		if !original.classic && pl.Parent != nil && pl.Parent != original.placed {
+			x -= pl.Parent.X
+			y += pl.Parent.Y
+		}
+		preview.X, preview.Y = &x, &y
+	}
+	sv := newSceneView(original.el, original.node)
+	sv.classic = original.classic
+	opts := v.sceneOptions(original.el)
+	opts.ResizePreview = preview
+	var err error
+	v.scene.Update(func(tx *gfx.Tx) {
+		if d.preview != nil {
+			tx.Remove(d.preview.root)
+		} else {
+			tx.Remove(original.root)
+		}
+		sv.root = gfx.NewNode(1)
+		tx.Add(nil, sv.root)
+		sv.screen, err = v.stree.BuildElement(tx, sv.root, sv.node, opts)
+		if err != nil {
+			tx.Remove(sv.root)
+			tx.Add(nil, original.root)
+			return
+		}
+		sv.placed = sv.screen.Placed()
+		sv.off = original.off
+		tx.Move(sv.root, sv.off.X, sv.off.Y)
+	})
+	if err != nil {
+		d.preview = nil
+		v.sv = original
+		v.syncMap(original)
+		*d = rectangleResize{}
+		v.setBanner(err.Error())
+		v.drawSceneOverlay()
+		return
+	}
+	sv.index(sv.placed)
+	if placed := sv.byNode[pl.Src]; placed != nil {
+		sv.resizeLabel = numText(placed.W) + " x " + numText(placed.H)
+	}
+	d.preview = sv
+	v.sv = sv
+	v.syncMap(sv)
+	v.drawSceneOverlay()
+}
+
+func (v *Viewer) restoreResizePreview() {
+	d := &v.resizeRect
+	if d.preview == nil || d.original == nil {
+		return
+	}
+	v.scene.Update(func(tx *gfx.Tx) {
+		tx.Remove(d.preview.root)
+		tx.Add(nil, d.original.root)
+	})
+	v.sv = d.original
+	v.syncMap(v.sv)
+	d.preview = nil
+}
+
+func (v *Viewer) resizeSceneRectangle(pl *scene.Placed, r gfx.Rect, widthChanged, heightChanged bool) {
 	n := v.sv.nodeOf[pl]
 	if n == nil {
 		return
@@ -109,13 +195,18 @@ func (v *Viewer) resizeSceneRectangle(pl *scene.Placed, r gfx.Rect) {
 	}
 	file := v.ownFileOf(n)
 	text := v.fileText(file)
-	values := []struct {
-		name string
-		args []string
-	}{
-		{"pos", []string{numText(x), numText(y)}},
-		{"width", []string{numText(r.W())}},
-		{"height", []string{numText(r.H())}},
+	var values []resizeProp
+	if pl.Free && (math.Abs(r.Min.X-(pl.X+v.sv.off.X)) > 0.0001 || math.Abs(r.Min.Y-(pl.Y+v.sv.off.Y)) > 0.0001) {
+		values = append(values, resizeProp{"pos", []string{numText(x), numText(y)}})
+	}
+	if widthChanged {
+		values = append(values, resizeProp{"width", []string{numText(r.W())}})
+	}
+	if heightChanged {
+		values = append(values, resizeProp{"height", []string{numText(r.H())}})
+	}
+	if len(values) == 0 {
+		return
 	}
 	var edits []TextEdit
 	var missing []string

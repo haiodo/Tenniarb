@@ -14,6 +14,8 @@ import (
 
 // Options configure Build.
 type Options struct {
+	// ResizePreview overrides one written item's geometry for an uncommitted interactive preview.
+	ResizePreview *ResizePreview
 	// Measurer measures text; gfx.EstimateText{} when nil. It is not gfx.DefaultMeasurer on purpose:
 	// a backend replaces that one, and the layout must not depend on which backend ran first.
 	Measurer gfx.TextMeasurer
@@ -41,6 +43,12 @@ type Options struct {
 	// from the element model: the scope of a classic diagram (spec 6). It wins over Eval there. nil: a
 	// classic diagram has no values, and its expressions are ignored.
 	Classic func(at ClassicRef, prop string) ([]string, bool)
+}
+
+type ResizePreview struct {
+	Node          *Node
+	Width, Height *float64
+	X, Y          *float64
 }
 
 // Defaults of a text leaf, as in the Tenniarb app (font-size 18) plus a padding around the text.

@@ -168,6 +168,7 @@ func (v *Viewer) startSession() {
 	if v.rectMode {
 		v.cancelRectangle()
 	}
+	v.restoreResizePreview()
 	v.resizeRect = rectangleResize{}
 	v.endInline(false)
 	v.session, v.tracker, v.shownElem, v.docElem = nil, nil, nil, nil

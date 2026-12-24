@@ -142,10 +142,136 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
 
     // MARK: - Selection
 
+    func testResizeLabelStaysInsideVisibleCanvas() {
+        let visible = NSRect(x: 10, y: 15, width: 100, height: 80)
+        let frame = resizeLabelFrame(NSSize(width: 50, height: 14), near: NSPoint(x: 150, y: 140), inside: visible)
+        XCTAssertTrue(visible.contains(frame))
+        XCTAssertEqual(frame.maxX, visible.maxX - 4, accuracy: 0.01)
+        XCTAssertEqual(frame.maxY, visible.maxY - 4, accuracy: 0.01)
+    }
+
     func testRotatedAncestorHasNoResizeHandles() throws {
         let canvas = try canvas(text: "element Page { item Parent { auto-layout abs; rotate 10; item Child { pos 0 0; width 40; height 30 } } }")
         let child = try XCTUnwrap(canvas.placed(at: path(in: canvas) { $0.src?.name == "Child" }))
         XCTAssertFalse(canvas.canResizeRectangle(child))
+    }
+
+    func testFlowResizePreviewsLayoutAndKeepsUnchangedAxis() throws {
+        let document = try document("""
+            element Page { item Screen { pos 0 0; width 400; height 300; auto-layout column
+              item Row { auto-layout row; width 300; height 40
+                item Frame { pos 17 -6; absolute no; width 60; height 120; max-width 75; color #d9e8ff }
+                item Sibling { width 30; height 30; color #ffcc00 }
+              }
+            } }
+            """)
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.vc)
+        _ = controller.view
+        let window = try XCTUnwrap(controller.view.window)
+        defer { window.orderOut(nil) }
+        window.setContentSize(NSSize(width: 944, height: 764))
+        window.makeKeyAndOrderFront(nil)
+        let opened = expectation(description: "window layout")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { opened.fulfill() }
+        wait(for: [opened], timeout: 2)
+        let canvas = try XCTUnwrap(controller.editorViewController?.sceneCanvas?.canvas)
+        let framePath = try XCTUnwrap(path(in: canvas) { $0.src?.name == "Frame" })
+        canvas.select(framePath)
+        XCTAssertTrue(canvas.canResizeRectangle(try XCTUnwrap(canvas.placed(at: framePath))))
+        let frame = try XCTUnwrap(canvas.placed(at: framePath))
+        let siblingPath = try XCTUnwrap(path(in: canvas) { $0.src?.name == "Sibling" })
+        let siblingX = try XCTUnwrap(canvas.placed(at: siblingPath)).x
+        let origin = canvas.viewPoint(Scene.Point(x: 0, y: 0))
+        let corner = canvas.viewPoint(Scene.Point(x: frame.x + frame.w, y: frame.y + frame.h))
+        let target = NSPoint(x: corner.x + 30 * canvas.zoom, y: corner.y)
+        let before = try XCTUnwrap(document.sceneText)
+        canvas.mouseDown(with: try mouse(.leftMouseDown, corner, in: canvas))
+        canvas.mouseDragged(with: try mouse(.leftMouseDragged, target, in: canvas))
+        XCTAssertEqual(document.sceneText, before)
+        XCTAssertEqual(try XCTUnwrap(canvas.placed(at: framePath)).w, 75, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(canvas.placed(at: siblingPath)).x, siblingX + 15, accuracy: 0.01)
+        XCTAssertEqual(canvas.viewPoint(Scene.Point(x: 0, y: 0)).x, origin.x, accuracy: 0.01)
+        let image = try XCTUnwrap(canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds))
+        canvas.cacheDisplay(in: canvas.bounds, to: image)
+        let shot = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])), uniformTypeIdentifier: "public.png")
+        shot.name = "scene-flow-resize-preview"
+        shot.lifetime = .keepAlways
+        add(shot)
+        canvas.mouseDragged(with: try mouse(.leftMouseDragged, corner, in: canvas))
+        XCTAssertEqual(try XCTUnwrap(canvas.placed(at: framePath)).w, 60, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(canvas.placed(at: siblingPath)).x, siblingX, accuracy: 0.01)
+        canvas.mouseUp(with: try mouse(.leftMouseUp, corner, in: canvas))
+        XCTAssertEqual(document.sceneText, before)
+        XCTAssertFalse(document.undoManager?.canUndo ?? true)
+        canvas.mouseDown(with: try mouse(.leftMouseDown, corner, in: canvas))
+        canvas.mouseDragged(with: try mouse(.leftMouseDragged, target, in: canvas))
+        canvas.mouseUp(with: try mouse(.leftMouseUp, target, in: canvas))
+        let after = try XCTUnwrap(document.sceneText)
+        XCTAssertTrue(after.contains("pos 17 -6; absolute no; width 90; height 120; max-width 75"), after)
+        XCTAssertFalse(after.contains("absolute yes"))
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
+        document.undoManager?.redo()
+        XCTAssertEqual(document.sceneText, after)
+    }
+
+    func testFlowResizeEscapeAndHugHeight() throws {
+        let document = try document("element Page { item Screen { auto-layout column; item Row { auto-layout row; item Frame { width 60; height hug; title Hi } } } }")
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.vc)
+        _ = controller.view
+        let canvas = try XCTUnwrap(controller.editorViewController?.sceneCanvas?.canvas)
+        let framePath = try XCTUnwrap(path(in: canvas) { $0.src?.name == "Frame" })
+        canvas.select(framePath)
+        let frame = try XCTUnwrap(canvas.placed(at: framePath))
+        let corner = canvas.viewPoint(Scene.Point(x: frame.x + frame.w, y: frame.y + frame.h))
+        let target = NSPoint(x: corner.x + 20 * canvas.zoom, y: corner.y)
+        let before = try XCTUnwrap(document.sceneText)
+        canvas.mouseDown(with: try mouse(.leftMouseDown, corner, in: canvas))
+        canvas.mouseDragged(with: try mouse(.leftMouseDragged, target, in: canvas))
+        XCTAssertEqual(try XCTUnwrap(canvas.placed(at: framePath)).w, 80, accuracy: 0.01)
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+            isARepeat: false, keyCode: 53))
+        canvas.keyDown(with: escape)
+        XCTAssertEqual(document.sceneText, before)
+        XCTAssertEqual(try XCTUnwrap(canvas.placed(at: framePath)).w, 60, accuracy: 0.01)
+        XCTAssertFalse(document.undoManager?.canUndo ?? true)
+        canvas.mouseDown(with: try mouse(.leftMouseDown, corner, in: canvas))
+        canvas.mouseDragged(with: try mouse(.leftMouseDragged, target, in: canvas))
+        canvas.mouseUp(with: try mouse(.leftMouseUp, target, in: canvas))
+        XCTAssertTrue(document.sceneText?.contains("width 80; height hug") ?? false)
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
+    }
+
+    func testResizePreviewStopsWhenDocumentChanges() throws {
+        let document = try document("element Page { item Screen { auto-layout column; item Frame { width 60; height 40 } } }")
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.vc)
+        _ = controller.view
+        let canvas = try XCTUnwrap(controller.editorViewController?.sceneCanvas?.canvas)
+        let framePath = try XCTUnwrap(path(in: canvas) { $0.src?.name == "Frame" })
+        canvas.select(framePath)
+        let frame = try XCTUnwrap(canvas.placed(at: framePath))
+        let node = try XCTUnwrap(frame.src)
+        let source = try XCTUnwrap(document.sceneTree?.source(node.pos.file))
+        let before = try XCTUnwrap(document.sceneText)
+        let corner = canvas.viewPoint(Scene.Point(x: frame.x + frame.w, y: frame.y + frame.h))
+        let target = NSPoint(x: corner.x + 20 * canvas.zoom, y: corner.y)
+        canvas.mouseDown(with: try mouse(.leftMouseDown, corner, in: canvas))
+        canvas.mouseDragged(with: try mouse(.leftMouseDragged, target, in: canvas))
+        XCTAssertEqual(try XCTUnwrap(canvas.placed(at: framePath)).w, 80, accuracy: 0.01)
+        let edit = try XCTUnwrap(setPropEdit(source, node, "title", "Changed"))
+        try document.applySceneEdit(edit, in: node.pos.file)
+        let updated = try XCTUnwrap(document.sceneText)
+        canvas.mouseUp(with: try mouse(.leftMouseUp, target, in: canvas))
+        XCTAssertEqual(document.sceneText, updated)
+        XCTAssertTrue(updated.contains("title Changed"))
+        XCTAssertTrue(updated.contains("width 60"))
+        document.undoManager?.undo()
+        XCTAssertEqual(document.sceneText, before)
     }
 
     func testDrawRectanglesInsideScreenAndResizeWithUndo() throws {
@@ -214,6 +340,8 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         undo.beginUndoGrouping()
         canvas.mouseDown(with: try mouse(.leftMouseDown, near, in: canvas))
         canvas.mouseDragged(with: try mouse(.leftMouseDragged, target, in: canvas))
+        XCTAssertEqual(document.sceneText, before)
+        XCTAssertGreaterThan(try XCTUnwrap(canvas.placed(at: canvas.selection)).w, selected.w)
         canvas.mouseUp(with: try mouse(.leftMouseUp, target, in: canvas))
         undo.endUndoGrouping()
         let resized = try XCTUnwrap(document.sceneText)
@@ -275,9 +403,26 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         let original = try XCTUnwrap(view.scene?.drawables[item]?.getSelectorBounds())
         let corner = view.viewPoint(CGPoint(x: original.maxX, y: original.maxY))
         let near = NSPoint(x: corner.x + 2, y: corner.y + 2)
+        view.mouseDown(with: try mouse(.leftMouseDown, near, in: view))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, NSPoint(x: corner.x + 20, y: corner.y + 10), in: view))
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+            isARepeat: false, keyCode: 53))
+        view.keyDown(with: escape)
+        XCTAssertEqual(try XCTUnwrap(view.scene?.drawables[item]?.getSelectorBounds()), original)
+        XCTAssertEqual(item.properties.get("width")?.getFloat(1), 80)
         undo.beginUndoGrouping()
         view.mouseDown(with: try mouse(.leftMouseDown, near, in: view))
         view.mouseDragged(with: try mouse(.leftMouseDragged, NSPoint(x: corner.x + 20, y: corner.y + 10), in: view))
+        XCTAssertEqual(item.properties.get("width")?.getFloat(1), 80)
+        let preview = try XCTUnwrap(view.scene?.drawables[item]?.getSelectorBounds())
+        XCTAssertEqual(preview.width, 80 + 18 / view.zoomLevel, accuracy: 0.02)
+        let during = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: during)
+        let previewShot = XCTAttachment(data: try XCTUnwrap(during.representation(using: .png, properties: [:])), uniformTypeIdentifier: "public.png")
+        previewShot.name = "classic-resize-preview"
+        previewShot.lifetime = .keepAlways
+        add(previewShot)
         view.mouseUp(with: try mouse(.leftMouseUp, NSPoint(x: corner.x + 20, y: corner.y + 10), in: view))
         undo.endUndoGrouping()
         XCTAssertEqual(item.properties.get("width")?.getFloat(1) ?? 0, Float(80 + 18 / view.zoomLevel), accuracy: 0.02)

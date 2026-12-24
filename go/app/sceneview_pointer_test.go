@@ -18,9 +18,27 @@ func TestResizeSceneRectanglePreservesPropertiesAndUndo(t *testing.T) {
 		t.Fatal("rectangle not found")
 	}
 	r := gfx.R(pl.X+sv.off.X, pl.Y+sv.off.Y, 80, 60)
-	v.resizeSceneRectangle(pl, r)
+	v.resizeSceneRectangle(pl, r, true, true)
 	if !strings.Contains(v.text, "width 80") || !strings.Contains(v.text, "height 60") || !strings.Contains(v.text, "color #d9e8ff") {
 		t.Fatalf("resize lost properties: %s", v.text)
+	}
+	v.session.Undo()
+	if v.text != text {
+		t.Fatalf("undo did not restore the source: %s", v.text)
+	}
+}
+
+func TestResizeFlowPreservesUntouchedAxisAndPosition(t *testing.T) {
+	const text = "element E { item Row { auto-layout row; item A { width 40; height ${60 * 2}; pos 7 9 }; item B { width 30 } } }\n"
+	v, sv, _ := classicView(t, text)
+	pl := sv.byPath["Row.A"]
+	if pl == nil || pl.Free {
+		t.Fatal("flow item not found")
+	}
+	r := gfx.R(pl.X+sv.off.X, pl.Y+sv.off.Y, 80, pl.H)
+	v.resizeSceneRectangle(pl, r, true, false)
+	if !strings.Contains(v.text, "width 80") || !strings.Contains(v.text, "height ${60 * 2}") || !strings.Contains(v.text, "pos 7 9") || strings.Contains(v.text, "absolute yes") {
+		t.Fatalf("resize changed another property: %s", v.text)
 	}
 	v.session.Undo()
 	if v.text != text {

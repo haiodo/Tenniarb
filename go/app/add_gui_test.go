@@ -395,7 +395,15 @@ func TestDrawRectangleClassic(t *testing.T) {
 	if h.text() != created {
 		t.Fatal("click on a handle changed the rectangle")
 	}
-	canvas.DragTo(box[0]+box[2], box[1]+box[3], box[0]+box[2]+30, box[1]+box[3]+20)
+	canvas.Pointer(qa.PointerEvent{Kind: "down", X: box[0] + box[2], Y: box[1] + box[3]})
+	canvas.Pointer(qa.PointerEvent{Kind: "move", X: box[0] + box[2] + 30, Y: box[1] + box[3] + 20, Button: 1})
+	a.Settle()
+	preview := h.scene()["Rectangle"].Box
+	if h.text() != created || preview[2] <= box[2] || preview[3] <= box[3] {
+		t.Fatalf("classic preview: %v, text %s", preview, h.text())
+	}
+	a.Shot("classic-resize-preview")
+	canvas.Pointer(qa.PointerEvent{Kind: "up", X: box[0] + box[2] + 30, Y: box[1] + box[3] + 20})
 	a.Settle()
 	resized := h.scene()["Rectangle"].Box
 	if resized[2] <= box[2] || resized[3] <= box[3] {
@@ -415,6 +423,124 @@ func TestDrawRectangleClassic(t *testing.T) {
 	a.Settle()
 	if strings.Contains(h.text(), "item Rectangle") {
 		t.Fatalf("undo left the rectangle: %s", h.text())
+	}
+}
+
+func TestResizeFlowPreview(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	file := filepath.Join(t.TempDir(), "resize-flow.tenn")
+	text := "element E { item Screen { pos 0 0; width 600; height 400; auto-layout column; color #ffffff; item Row { width 500; height 40; auto-layout row; gap 5; item Frame { width 120; height 120; color #d9e8ff }; item Peer { width 80; height 40; color #cccccc } } } }\n"
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.open(file)
+	a.State("command", "name", "close-others")
+	a.State("command", "name", "window-size", "width", 1180, "height", 760)
+	a.State("select", "path", file, "element", []string{"E"}, "nodes", []string{"Screen.Row.Frame"})
+	a.Settle()
+	before := h.text()
+	scene := h.scene()
+	frame, peer := scene["Screen.Row.Frame"].Box, scene["Screen.Row.Peer"].Box
+	if len(frame) != 4 || len(peer) != 4 {
+		t.Fatalf("missing frame or sibling: %+v", scene)
+	}
+	canvas := a.Find(qa.ID("canvas"))
+	x, y := frame[0]+frame[2], frame[1]+frame[3]
+	canvas.Pointer(qa.PointerEvent{Kind: "down", X: x, Y: y})
+	canvas.Pointer(qa.PointerEvent{Kind: "move", X: x + 50, Y: y, Button: 1})
+	a.Settle()
+	preview := h.scene()
+	if h.text() != before || preview["Screen.Row.Frame"].Box[2] <= frame[2] || preview["Screen.Row.Peer"].Box[0] <= peer[0] {
+		t.Fatalf("preview did not resize and reflow without writing: %+v\n%s", preview, h.text())
+	}
+	canvas.Pointer(qa.PointerEvent{Kind: "move", X: x, Y: y, Button: 1})
+	a.Settle()
+	if restored := h.scene(); math.Abs(restored["Screen.Row.Frame"].Box[2]-frame[2]) > 1 || math.Abs(restored["Screen.Row.Peer"].Box[0]-peer[0]) > 1 {
+		t.Fatalf("return to start did not restore preview: %+v", restored)
+	}
+	canvas.Pointer(qa.PointerEvent{Kind: "move", X: x + 50, Y: y, Button: 1})
+	a.Settle()
+	a.Shot("flow-preview")
+	a.Key("Esc")
+	canvas.Pointer(qa.PointerEvent{Kind: "up", X: x + 50, Y: y})
+	a.Settle()
+	if h.text() != before || math.Abs(h.scene()["Screen.Row.Peer"].Box[0]-peer[0]) > 1 {
+		t.Fatalf("Escape did not restore layout: %+v\n%s", h.scene(), h.text())
+	}
+	canvas.DragTo(x, y, x+50, y)
+	a.Settle()
+	after := h.text()
+	committed := h.scene()
+	if math.Abs(committed["Screen.Row.Frame"].Box[2]-preview["Screen.Row.Frame"].Box[2]) > 1 || math.Abs(committed["Screen.Row.Peer"].Box[0]-preview["Screen.Row.Peer"].Box[0]) > 1 {
+		t.Fatalf("commit differs from preview: preview %+v, committed %+v", preview, committed)
+	}
+	frameStart, peerStart := strings.Index(after, "item Frame"), strings.Index(after, "item Peer")
+	if frameStart < 0 || peerStart <= frameStart {
+		t.Fatalf("resize changed child order: %s", after)
+	}
+	frameText := after[frameStart:peerStart]
+	if !strings.Contains(frameText, "height 120") || strings.Contains(frameText, "absolute") || strings.Contains(frameText, "pos ") {
+		t.Fatalf("resize changed the flow or height: %s", after)
+	}
+	menu(a, "Undo")
+	a.Settle()
+	if h.text() != before {
+		t.Fatalf("undo did not restore the source: %s", h.text())
+	}
+}
+
+func TestResizeFreePreviewKeepsCamera(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	file := filepath.Join(t.TempDir(), "resize-free.tenn")
+	text := "element E { item A { pos 0 0; width 100; height 100; auto-layout abs; color #d9e8ff }; item B { pos 250 0; width 100; height 80; color #cccccc } }\n"
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.open(file)
+	a.State("command", "name", "close-others")
+	a.State("select", "path", file, "element", []string{"E"}, "nodes", []string{"A"})
+	a.Settle()
+	before := h.text()
+	boxes := h.scene()
+	item, peer := boxes["A"].Box, boxes["B"].Box
+	canvas := a.Find(qa.ID("canvas"))
+	bounds := canvas.Node().Bounds
+	canvas.Pointer(qa.PointerEvent{Kind: "down", X: item[0] + item[2], Y: item[1] + item[3]})
+	canvas.Pointer(qa.PointerEvent{Kind: "move", X: float64(bounds[2] - 4), Y: float64(bounds[3] - 4), Button: 1})
+	a.Settle()
+	a.Shot("free-label-at-edge")
+	a.Key("Esc")
+	canvas.Pointer(qa.PointerEvent{Kind: "up", X: float64(bounds[2] - 4), Y: float64(bounds[3] - 4)})
+	a.Settle()
+	if h.text() != before {
+		t.Fatal("Escape at the canvas edge changed the document")
+	}
+	canvas.Pointer(qa.PointerEvent{Kind: "down", X: item[0], Y: item[1]})
+	canvas.Pointer(qa.PointerEvent{Kind: "move", X: item[0] - 50, Y: item[1] - 30, Button: 1})
+	a.Settle()
+	preview := h.scene()
+	if h.text() != before || preview["A"].Box[2] <= item[2] || math.Abs(preview["B"].Box[0]-peer[0]) > 1 || math.Abs(preview["B"].Box[1]-peer[1]) > 1 {
+		t.Fatalf("free preview moved the camera or wrote text: %+v\n%s", preview, h.text())
+	}
+	a.Shot("free-preview")
+	canvas.Pointer(qa.PointerEvent{Kind: "up", X: item[0] - 50, Y: item[1] - 30})
+	a.Settle()
+	committed := h.scene()
+	if math.Abs(committed["B"].Box[0]-peer[0]) > 1 || math.Abs(committed["B"].Box[1]-peer[1]) > 1 || math.Abs(committed["A"].Box[2]-preview["A"].Box[2]) > 1 {
+		t.Fatalf("commit moved the camera or differs from preview: preview %+v, committed %+v", preview, committed)
+	}
+	menu(a, "Undo")
+	a.Settle()
+	if h.text() != before {
+		t.Fatalf("undo did not restore the source: %s", h.text())
 	}
 }
 

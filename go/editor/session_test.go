@@ -418,7 +418,7 @@ func TestRectangleAddAndResizeUndo(t *testing.T) {
 	if item.Name != "Rectangle" || item.X != 20 || item.Y != 70 {
 		t.Fatalf("rectangle: %+v", item)
 	}
-	f.s.ResizeRectangle(geometry.Rect{X: 10, Y: 20, Width: 100, Height: 60})
+	f.s.ResizeRectangle(geometry.Rect{X: 10, Y: 20, Width: 100, Height: 60}, true, true)
 	f.s.Undo()
 	if item.X != 20 || item.Y != 70 {
 		t.Fatalf("resize undo: %+v", item)
@@ -426,6 +426,19 @@ func TestRectangleAddAndResizeUndo(t *testing.T) {
 	f.s.Undo()
 	if len(f.s.Element().Items) != before {
 		t.Fatal("creation undo left the rectangle")
+	}
+}
+
+func TestRectangleResizePreservesUnchangedAxis(t *testing.T) {
+	f := newFixture(t)
+	f.s.AddRectangle(geometry.Rect{X: 20, Y: 30, Width: 80, Height: 40})
+	item := f.s.Selection()[0]
+	if !f.s.SetProp("height", "${60 * 2}") {
+		t.Fatal("could not set height expression")
+	}
+	f.s.ResizeRectangle(geometry.Rect{X: item.X, Y: item.Y - 120, Width: 100, Height: 120}, true, false)
+	if got := f.props(item); !strings.Contains(got, "height ${60 * 2}") {
+		t.Fatalf("horizontal resize changed height expression: %s", got)
 	}
 }
 

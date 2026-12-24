@@ -6,6 +6,7 @@ import (
 
 	"github.com/haiodo/gowt/gfx"
 	"github.com/haiodo/gowt/gfx/layout"
+	"github.com/haiodo/tenn/go"
 )
 
 // Screen is one element built into the scene.
@@ -173,6 +174,26 @@ func (t *Tree) build(tx *gfx.Tx, parent *gfx.Node, o Options, expand func() *RNo
 		p.evalTree(rn)
 	}
 	applyStyles(rn)
+	if preview := o.ResizePreview; preview != nil && preview.Node != nil {
+		var apply func(*RNode)
+		apply = func(n *RNode) {
+			if n.Src == preview.Node {
+				if preview.Width != nil {
+					n.Props = append(n.Props, &Prop{Name: "width", Args: []*tenn.Node{tenn.NewFloatNode(*preview.Width)}})
+				}
+				if preview.Height != nil {
+					n.Props = append(n.Props, &Prop{Name: "height", Args: []*tenn.Node{tenn.NewFloatNode(*preview.Height)}})
+				}
+				if preview.X != nil && preview.Y != nil {
+					n.Props = append(n.Props, &Prop{Name: "pos", Args: []*tenn.Node{tenn.NewFloatNode(*preview.X), tenn.NewFloatNode(*preview.Y)}})
+				}
+			}
+			for _, child := range n.Kids {
+				apply(child)
+			}
+		}
+		apply(rn)
+	}
 	lay := p.root(rn)
 	if local.Fatal() {
 		return nil, local

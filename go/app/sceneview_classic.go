@@ -365,6 +365,14 @@ func (sv *sceneView) selectionPicture(sel []string, green string, links ...*gfx.
 			s := sv.handleSize
 			r.FillRect(gfx.R(p.X-s/2, p.Y-s/2, s, s), selectorBlue)
 		}
+		if sv.resizeLabel != "" {
+			font := gfx.Font{Size: sv.handleSize * 1.5}
+			metrics := gfx.DefaultMeasurer.MeasureText(sv.resizeLabel, font)
+			pad := sv.handleSize / 4
+			x, y := sv.resizeLabelAt.X, sv.resizeLabelAt.Y
+			r.FillRRect(gfx.R(x-pad, y-metrics.Ascent-pad, metrics.Width+2*pad, metrics.Ascent+metrics.Descent+2*pad), pad, gfx.RGB(255, 255, 255))
+			r.Text(sv.resizeLabel, x, y, font, selectorBlue)
+		}
 	}
 	if p, ok := sv.reorderLine(); ok {
 		path := &gfx.Path{}

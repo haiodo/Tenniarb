@@ -8,6 +8,40 @@ import (
 	"github.com/haiodo/gowt/gfx"
 )
 
+func TestResizePreviewReflowsWithoutChangingTree(t *testing.T) {
+	root := t.TempDir()
+	const text = "element E { item Row { auto-layout row; item A { width 40; height 30; min-width 30 }; item B { width 20; height 30 } } }\n"
+	if err := os.WriteFile(filepath.Join(root, "e.tenn"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := Load(root, "e.tenn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	el := tree.File("e.tenn").Elems[0]
+	a := el.Content[0].Content[0]
+	build := func(preview *ResizePreview) *Screen {
+		t.Helper()
+		var screen *Screen
+		gfx.NewScene().Update(func(tx *gfx.Tx) {
+			screen, err = tree.BuildElement(tx, nil, el, Options{ResizePreview: preview})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return screen
+	}
+	before := build(nil).Placed().Kids[0].Kids
+	width := 100.0
+	preview := build(&ResizePreview{Node: a, Width: &width}).Placed().Kids[0].Kids
+	minimum := 10.0
+	clamped := build(&ResizePreview{Node: a, Width: &minimum}).Placed().Kids[0].Kids
+	after := build(nil).Placed().Kids[0].Kids
+	if preview[0].W != 100 || preview[1].X <= before[1].X || clamped[0].W != 30 || after[0].W != before[0].W || after[1].X != before[1].X {
+		t.Fatalf("before=%v,%v preview=%v,%v after=%v,%v", before[0].W, before[1].X, preview[0].W, preview[1].X, after[0].W, after[1].X)
+	}
+}
+
 // MoveItem is the drag preview: the box moves to the new place and the links attached to it are drawn
 // again, so the line follows the box before the model is written.
 func TestMoveItemFollowsLinks(t *testing.T) {

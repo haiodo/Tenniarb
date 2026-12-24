@@ -464,9 +464,10 @@ extension Scene.Tree {
     /// a path of names cannot tell elements with one name apart.
     func buildElement(
         _ el: Scene.Node, measurer: Scene.TextMeasurer = Scene.TextMeasurer(), eval: Scene.EvalFunc? = nil,
-        classic: Scene.ClassicFunc? = nil, kindSelectsScene: Bool = true
+        classic: Scene.ClassicFunc? = nil, kindSelectsScene: Bool = true,
+        preview: ((Scene.RNode) -> Void)? = nil
     ) -> Scene.Screen? {
-        build(measurer, eval, classic, kindSelectsScene) {
+        build(measurer, eval, classic, kindSelectsScene, preview) {
             guard el.isContainer() else {
                 self.fail(el.pos, "a \(el.kind.description) is not an element")
                 return nil
@@ -477,7 +478,7 @@ extension Scene.Tree {
 
     private func build(
         _ measurer: Scene.TextMeasurer, _ eval: Scene.EvalFunc?, _ classic: Scene.ClassicFunc?,
-        _ kindSelectsScene: Bool, _ expand: () -> Scene.RNode?
+        _ kindSelectsScene: Bool, _ preview: ((Scene.RNode) -> Void)? = nil, _ expand: () -> Scene.RNode?
     ) -> Scene.Screen? {
         var local: [Scene.Diagnostic] = []
         let previousSink = diagnosticSink
@@ -502,6 +503,7 @@ extension Scene.Tree {
             p.evalTree(rn)
         }
         applyStyles(rn)
+        preview?(rn)
         let root = p.root(rn)
         if local.contains(where: { !$0.warn }) {
             return nil

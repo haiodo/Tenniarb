@@ -128,7 +128,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
     private var rectanglePointer: CGPoint?
     private var rectangleOffset = CGPoint.zero
     private var rectangleMoved = false
-    private var resizingRectangle: DiagramItem?
+    private var resizingRectangle: (item: DiagramItem, original: CGRect)?
 
     override func resetCursorRects() {
         super.resetCursorRects()
@@ -137,6 +137,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
 
     func cancelRectangle() {
         guard drawingRectangle || rectangleStart != nil else { return }
+        restoreClassicResizePreview()
         drawingRectangle = false
         rectangleStart = nil
         rectangleCurrent = nil
@@ -1526,10 +1527,30 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
         super.keyDown(with: event)
     }
 
-    private func resizeClassicRectangle(_ item: DiagramItem, _ box: CGRect) {
+    private func restoreClassicResizePreview() {
+        guard let resize = resizingRectangle else { return }
+        previewClassicResize(resize.item, resize.original)
+    }
+
+    private func previewClassicResize(_ item: DiagramItem, _ box: CGRect) {
+        guard let scene else { return }
+        switch scene.drawables[item] {
+        case let drawable as RoundBox: drawable.setPath(box)
+        case let drawable as CircleBox: drawable.setPath(box)
+        case let drawable as EmptyBox: drawable.setPath(box)
+        default: return
+        }
+        _ = scene.updateLayout([item: box.origin])
+        scene.updateActiveElements(activeItems)
+    }
+
+    private func resizeClassicRectangle(_ item: DiagramItem, _ original: CGRect, _ box: CGRect) {
         guard let element, let store else { return }
         let props = item.toTennAsProps(.BlockExpr)
-        for (name, value) in [("width", box.width), ("height", box.height)] {
+        var changed = false
+        for (name, value, old) in [("width", box.width, original.width), ("height", box.height, original.height)] {
+            guard abs(value - old) > 0.0001 else { continue }
+            changed = true
             if let command = props.getNamedElement(name) {
                 command.children?.removeAll()
                 command.add(TennNode.newIdent(name))
@@ -1538,8 +1559,13 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
                 props.add(TennNode.newCommand(name, TennNode.newFloatNode(Element.roundPos(value))))
             }
         }
-        let ops = [store.createProperties(element, item, props),
-                   store.createUpdatePosition(item: item, newPos: CGPoint(x: Element.roundPos(box.minX), y: Element.roundPos(box.maxY)))]
+        var ops: [ElementOperation] = []
+        if changed { ops.append(store.createProperties(element, item, props)) }
+        if abs(box.minX - original.minX) > 0.0001 || abs(box.maxY - original.maxY) > 0.0001 {
+            ops.append(store.createUpdatePosition(item: item, newPos: CGPoint(
+                x: Element.roundPos(box.minX), y: Element.roundPos(box.maxY))))
+        }
+        guard !ops.isEmpty else { return }
         store.compositeOperation(notifier: element, undoManaget: undoManager, refresh: scheduleRedraw, ops)
         scheduleRedraw()
     }
@@ -1867,9 +1893,10 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             rectangleStart = nil
             rectangleCurrent = nil
             let box = rectangleBetween(start, end)
+            if resizingRectangle != nil { restoreClassicResizePreview() }
             if rectangleMoved, box.width >= 1, box.height >= 1 {
-                if let item = resizingRectangle {
-                    resizeClassicRectangle(item, box)
+                if let resize = resizingRectangle {
+                    resizeClassicRectangle(resize.item, resize.original, box)
                 } else if drawingRectangle, let element, let store {
                     var name = "Rectangle"
                     var suffix = 2
@@ -1999,7 +2026,8 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
         }
         if !commentMode, !event.modifierFlags.contains(.control), activeItems.count == 1,
             let item = activeItems.first, item.kind == .Item, item.properties.get("rotate") == nil,
-            let drawable = scene?.drawables[item] as? RoundBox {
+            let drawable = scene?.drawables[item] as? ItemDrawable,
+            drawable is RoundBox || drawable is CircleBox || drawable is EmptyBox {
             let box = drawable.getSelectorBounds()
             let corners = [box.origin, CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.minX, y: box.maxY), CGPoint(x: box.maxX, y: box.maxY)]
             let view = convert(event.locationInWindow, from: nil)
@@ -2009,7 +2037,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
                 rectanglePointer = rectanglePoint
                 rectangleOffset = CGPoint(x: corners[index].x - rectanglePoint.x, y: corners[index].y - rectanglePoint.y)
                 rectangleMoved = false
-                resizingRectangle = item
+                resizingRectangle = (item, box)
                 return
             }
         }
@@ -2171,6 +2199,12 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             updateMousePosition(event)
             if let down = rectanglePointer, hypot(x - down.x, y - down.y) * zoomLevel >= 3 { rectangleMoved = true }
             rectangleCurrent = CGPoint(x: x + rectangleOffset.x, y: y + rectangleOffset.y)
+            if rectangleMoved, let resize = resizingRectangle, let start = rectangleStart, let end = rectangleCurrent {
+                let box = rectangleBetween(start, end)
+                if box.width >= 1, box.height >= 1 {
+                    previewClassicResize(resize.item, box)
+                }
+            }
             needsDisplay = true
             return
         }
@@ -2560,7 +2594,8 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
         drawPins()
         drawMessage()
         if let item = activeItems.count == 1 ? activeItems.first : nil, item.kind == .Item,
-            item.properties.get("rotate") == nil, let drawable = scene?.drawables[item] as? RoundBox {
+            item.properties.get("rotate") == nil, let drawable = scene?.drawables[item] as? ItemDrawable,
+            drawable is RoundBox || drawable is CircleBox || drawable is EmptyBox {
             let box = drawable.getSelectorBounds()
             NSColor.systemBlue.setFill()
             for corner in [box.origin, CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.minX, y: box.maxY), CGPoint(x: box.maxX, y: box.maxY)] {
@@ -2568,9 +2603,14 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
                 NSBezierPath(rect: NSRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)).fill()
             }
         }
-        if let start = rectangleStart, let end = rectangleCurrent {
+        if resizingRectangle == nil, let start = rectangleStart, let end = rectangleCurrent {
             NSColor.systemBlue.setStroke()
             NSBezierPath(rect: rectangleBetween(viewPoint(start), viewPoint(end))).stroke()
+        }
+        if let resize = resizingRectangle, rectangleMoved,
+            let box = scene?.drawables[resize.item]?.getSelectorBounds() {
+            let point = viewPoint(CGPoint(x: box.maxX, y: box.minY))
+            drawResizeLabel(box.size, near: NSPoint(x: point.x + 4, y: point.y + 4), inside: visibleRect)
         }
         //        Swift.debugPrint("draw \(Date().timeIntervalSince(now))")
     }

@@ -60,6 +60,7 @@ func (v *Viewer) onElement() {
 		v.cancelRectangle()
 	}
 	if v.resizeRect.active {
+		v.restoreResizePreview()
 		v.resizeRect = rectangleResize{}
 		if v.sv != nil {
 			v.sv.band = nil
@@ -85,6 +86,10 @@ func (v *Viewer) trackDocElem() {
 
 // onChange runs after every change of the model, undo and redo included.
 func (v *Viewer) onChange() {
+	if v.resizeRect.active {
+		v.restoreResizePreview()
+		v.resizeRect = rectangleResize{}
+	}
 	v.sessionChanged()
 	if v.libErr != nil {
 		v.setBanner(v.libErr.Error())
@@ -219,6 +224,7 @@ func (v *Viewer) onKey(k *view.Key) {
 		return
 	}
 	if name == "Escape" && v.resizeRect.active {
+		v.restoreResizePreview()
 		v.resizeRect = rectangleResize{}
 		v.sv.band = nil
 		v.drawSceneOverlay()

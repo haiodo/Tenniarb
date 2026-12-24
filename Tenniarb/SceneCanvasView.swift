@@ -14,9 +14,32 @@
 //
 
 import Cocoa
+import Tenn
 
 func rectangleBetween(_ a: CGPoint, _ b: CGPoint) -> CGRect {
     CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+}
+
+func resizeLabelFrame(_ size: NSSize, near point: NSPoint, inside visible: NSRect) -> NSRect {
+    let bounds = visible.insetBy(dx: 4, dy: 4)
+    let width = min(size.width + 8, max(0, bounds.width))
+    let height = min(size.height + 4, max(0, bounds.height))
+    return NSRect(x: min(max(point.x, bounds.minX), max(bounds.minX, bounds.maxX - width)),
+                  y: min(max(point.y, bounds.minY), max(bounds.minY, bounds.maxY - height)),
+                  width: width, height: height)
+}
+
+func drawResizeLabel(_ size: NSSize, near point: NSPoint, inside visible: NSRect) {
+    let text = NSAttributedString(string: "\(numText(size.width)) x \(numText(size.height))", attributes: [
+        .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor,
+    ])
+    let frame = resizeLabelFrame(text.size(), near: point, inside: visible)
+    NSColor.windowBackgroundColor.setFill()
+    NSBezierPath(roundedRect: frame, xRadius: 3, yRadius: 3).fill()
+    NSGraphicsContext.saveGraphicsState()
+    NSBezierPath(rect: frame).addClip()
+    text.draw(at: NSPoint(x: frame.minX + 4, y: frame.minY + 2))
+    NSGraphicsContext.restoreGraphicsState()
 }
 
 extension NSPasteboard.PasteboardType {
@@ -183,6 +206,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
 
     /// Shows the first element of tree, as the Go window opens a document; nil clears the canvas.
     func show(_ tree: Scene.Tree?) {
+        if resizingRectangle != nil, tree !== self.tree { cancelRectangle() }
         endTitleEdit(commit: false)
         selectedLink = nil
         lineFrom = nil
@@ -994,12 +1018,14 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     private var rectangleCurrent: CGPoint?
     private var rectangleParent: Scene.Placed?
     private var resizingRectangle: (node: Scene.Placed, original: CGRect)?
+    private var resizeOriginal: (screen: Scene.Screen, placed: Scene.Placed, painter: ScenePainter)?
+    private var resizeOrigin: NSPoint?
     private var rectanglePointer: CGPoint?
     private var rectangleOffset = CGPoint.zero
     private var rectangleMoved = false
 
     func canResizeRectangle(_ pl: Scene.Placed) -> Bool {
-        guard pl.free, written(pl), pl.src?.kind == .item,
+        guard written(pl), pl.src?.kind == .item,
             pl.src?.pos.file == tree?.main?.pos.file, partOf[ObjectIdentifier(pl)] == nil else { return false }
         var current: Scene.Placed? = pl
         while let node = current {
@@ -1016,6 +1042,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
 
     func cancelRectangle() {
         guard drawingRectangle || rectangleStart != nil else { return }
+        restoreResizePreview()
         drawingRectangle = false
         rectangleStart = nil
         rectangleCurrent = nil
@@ -1041,15 +1068,88 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
         }
     }
 
+    private func resizeChanges(_ pl: Scene.Placed, _ original: CGRect, _ box: CGRect)
+        -> (width: Double?, height: Double?, pos: (Double, Double)?)? {
+        let width: Double? = abs(box.width - original.width) > 0.0001 ? Double(box.width) : nil
+        let height: Double? = abs(box.height - original.height) > 0.0001 ? Double(box.height) : nil
+        var position: (Double, Double)?
+        if pl.free, abs(box.minX - original.minX) > 0.0001 || abs(box.minY - original.minY) > 0.0001 {
+            let pos = pl.prop("pos")
+            guard pos == nil || (pos?.num(0) != nil && pos?.num(1) != nil) else { return nil }
+            position = ((pos?.num(0) ?? 0) + box.minX - original.minX,
+                        (pos?.num(1) ?? 0) - box.minY + original.minY)
+        }
+        return (width, height, position)
+    }
+
+    private func previewSceneRectangle(_ pl: Scene.Placed, _ original: CGRect, _ box: CGRect) {
+        guard let tree, let element, let source = pl.src,
+            let changes = resizeChanges(pl, original, box) else {
+            cancelRectangle()
+            setMessage("Cannot resize an unresolved position")
+            return
+        }
+        if resizeOriginal == nil, let screen, let placed, let painter {
+            resizeOriginal = (screen, placed, painter)
+            resizeOrigin = contentOrigin
+        }
+        let measurer = Scene.TextMeasurer()
+        let classic = document?.classicValues(for: element, measurer: measurer)
+        let next = tree.buildElement(element, measurer: measurer, eval: sceneEvalVars, classic: classic) { root in
+            func apply(_ node: Scene.RNode) {
+                if node.inst { return }
+                if node.src === source {
+                    if let width = changes.width {
+                        node.props.append(Scene.Prop(name: "width", args: [TennNode.newFloatNode(width)], pos: node.pos, range: Scene.Range()))
+                    }
+                    if let height = changes.height {
+                        node.props.append(Scene.Prop(name: "height", args: [TennNode.newFloatNode(height)], pos: node.pos, range: Scene.Range()))
+                    }
+                    if let pos = changes.pos {
+                        node.props.append(Scene.Prop(name: "pos", args: [TennNode.newFloatNode(pos.0), TennNode.newFloatNode(pos.1)], pos: node.pos, range: Scene.Range()))
+                    }
+                    return
+                }
+                for child in node.kids { apply(child) }
+            }
+            apply(root)
+        }
+        guard let next else {
+            cancelRectangle()
+            setMessage("Cannot preview the resized scene")
+            return
+        }
+        screen = next
+        placed = next.placed()
+        painter = ScenePainter(screen: next)
+        indexSelection()
+        needsDisplay = true
+    }
+
+    private func restoreResizePreview() {
+        if let original = resizeOriginal {
+            screen = original.screen
+            placed = original.placed
+            painter = original.painter
+            indexSelection()
+        }
+        resizeOriginal = nil
+        resizeOrigin = nil
+    }
+
     private func resizeSceneRectangle(_ pl: Scene.Placed, _ original: CGRect, _ box: CGRect) {
         guard let node = pl.src, let tree, let source = tree.source(node.pos.file) else { return }
-        let pos = pl.prop("pos")
-        let x = Double(pos?.args.first?.getIdentText() ?? "") ?? 0
-        let y = Double(pos?.args.dropFirst().first?.getIdentText() ?? "") ?? 0
-        let values: [(String, [String])] = [
-            ("pos", [numText(x + box.minX - original.minX), numText(y - box.minY + original.minY)]),
-            ("width", [numText(box.width)]), ("height", [numText(box.height)]),
-        ]
+        guard let changes = resizeChanges(pl, original, box) else { return }
+        var values: [(String, [String])] = []
+        if let pos = changes.pos {
+            let old = ownProp(node, "pos")?.args ?? []
+            let x = abs(box.minX - original.minX) < 0.0001 && old.count > 0 ? old[0].toStr(0, false) : numText(pos.0)
+            let y = abs(box.minY - original.minY) < 0.0001 && old.count > 1 ? old[1].toStr(0, false) : numText(pos.1)
+            values.append(("pos", [x, y]))
+        }
+        if let width = changes.width { values.append(("width", [numText(width)])) }
+        if let height = changes.height { values.append(("height", [numText(height)])) }
+        guard !values.isEmpty else { return }
         var edits: [Scene.TextEdit] = []
         var missing: [String] = []
         for (name, args) in values {
@@ -1446,6 +1546,10 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
             let p = scenePoint(convert(event.locationInWindow, from: nil))
             if let down = rectanglePointer, hypot(p.x - down.x, p.y - down.y) * zoom >= 3 { rectangleMoved = true }
             rectangleCurrent = CGPoint(x: p.x + rectangleOffset.x, y: p.y + rectangleOffset.y)
+            if rectangleMoved, let resize = resizingRectangle, let start = rectangleStart, let end = rectangleCurrent {
+                let box = rectangleBetween(start, end)
+                if box.width >= 1, box.height >= 1 { previewSceneRectangle(resize.node, resize.original, box) }
+            }
             needsDisplay = true
             return
         }
@@ -1462,8 +1566,14 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
             rectangleCurrent = nil
             let box = rectangleBetween(start, end)
             if let resize = resizingRectangle {
+                let origin = resizeOrigin
+                restoreResizePreview()
                 resizingRectangle = nil
                 if rectangleMoved, box.width >= 1, box.height >= 1 { resizeSceneRectangle(resize.node, resize.original, box) }
+                if let origin {
+                    let now = contentOrigin
+                    pan = NSPoint(x: pan.x + origin.x - now.x, y: pan.y + origin.y - now.y)
+                }
             } else if drawingRectangle {
                 drawingRectangle = false
                 NSCursor.arrow.set()
@@ -1583,6 +1693,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     /// The origin of the scene content in the view: the fitted origin moved by the pan.
     private var contentOrigin: NSPoint {
         guard screen != nil else { return .zero }
+        if let resizeOrigin { return resizeOrigin }
         return NSPoint(x: fittedOrigin.x + pan.x, y: fittedOrigin.y + pan.y)
     }
 
@@ -1734,11 +1845,16 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
                 }
             }
         }
-        if let start = rectangleStart, let end = rectangleCurrent {
+        if resizingRectangle == nil, let start = rectangleStart, let end = rectangleCurrent {
             let a = viewPoint(Scene.Point(x: start.x, y: start.y))
             let b = viewPoint(Scene.Point(x: end.x, y: end.y))
             NSColor.systemBlue.setStroke()
             NSBezierPath(rect: rectangleBetween(a, b)).stroke()
+        }
+        if resizingRectangle != nil, rectangleMoved, let pl = placed(at: selection) {
+            let box = viewRect(pl)
+            drawResizeLabel(NSSize(width: pl.w, height: pl.h),
+                            near: NSPoint(x: box.maxX + 4, y: box.maxY + 4), inside: visibleRect)
         }
         if let from = lineFrom, let point = linePoint {
             NSColor.systemBlue.setStroke()
