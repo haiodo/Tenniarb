@@ -3086,6 +3086,13 @@ final class SceneDocumentTests: SceneDocumentTestCase {
             XCTAssertFalse(button.toolTip?.isEmpty ?? true)
         }
         try capture("empty")
+        let rectangleButton = try XCTUnwrap(actions.arrangedSubviews.last as? NSButton)
+        rectangleButton.performClick(nil)
+        XCTAssertTrue(controller.scene.drawingRectangle)
+        XCTAssertEqual(controller.scene.message, "Drag on canvas to draw a rectangle. Esc cancels.")
+        try capture("drawing")
+        rectangleButton.performClick(nil)
+        XCTAssertFalse(controller.scene.drawingRectangle)
         try XCTUnwrap(actions.arrangedSubviews.first as? NSButton).performClick(nil)
         settleProperties()
         actions = try XCTUnwrap(bar(controller.view))
@@ -3117,6 +3124,18 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         let title = try XCTUnwrap(controller.editorViewController?.titleField)
         XCTAssertGreaterThanOrEqual(title.frame.width + 1, title.intrinsicContentSize.width)
         try capture("scene")
+        var card: NSView? = controller.propertiesPanelController.containerView
+        while let parent = card?.superview, !(parent is NSSplitView) { card = parent }
+        let codeCard = try XCTUnwrap(card)
+        let canvas = try XCTUnwrap(controller.editorViewController?.sceneCanvas)
+        let oldHeight = canvas.frame.height
+        controller.toggleSceneCode(nil)
+        window.layoutIfNeeded()
+        XCTAssertTrue(codeCard.isHidden)
+        XCTAssertGreaterThan(canvas.frame.height, oldHeight)
+        controller.toggleSceneCode(nil)
+        window.layoutIfNeeded()
+        XCTAssertFalse(codeCard.isHidden)
         window.setContentSize(NSSize(width: 650, height: 764))
         window.layoutIfNeeded()
         settleProperties()
@@ -3132,6 +3151,55 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         menu.selectItem(at: 1)
         NSApp.sendAction(try XCTUnwrap(menu.action), to: menu.target, from: menu)
         XCTAssertTrue(document.sceneText?.contains("Frame") ?? false)
+    }
+
+    func testRectangleToolbarDrawsInClassicAtZoom() throws {
+        let document = Document()
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.vc)
+        let window = try XCTUnwrap(controller.view.window)
+        let frame = window.frame
+        defer { window.setFrame(frame, display: false); window.orderOut(nil) }
+        window.setContentSize(NSSize(width: 944, height: 764))
+        window.makeKeyAndOrderFront(nil)
+        window.layoutIfNeeded()
+        settleProperties()
+        func button(_ view: NSView, title: String) -> NSButton? {
+            if let button = view as? NSButton, button.title == title { return button }
+            return view.subviews.lazy.compactMap { button($0, title: title) }.first
+        }
+        let view = try XCTUnwrap(controller.scene)
+        func mouse(_ type: NSEvent.EventType, _ point: NSPoint) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        try XCTUnwrap(button(controller.view, title: "Draw Rectangle")).performClick(nil)
+        view.mouseDown(with: try mouse(.leftMouseDown, NSPoint(x: 160, y: 160)))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, NSPoint(x: 240, y: 220)))
+        view.mouseUp(with: try mouse(.leftMouseUp, NSPoint(x: 240, y: 220)))
+        settleProperties()
+        XCTAssertTrue(controller.selectedElement?.items.contains(where: { $0.name == "Rectangle" }) ?? false)
+        try XCTUnwrap(button(controller.view, title: "New Item")).performClick(nil)
+        settleProperties()
+        let draw = try XCTUnwrap(button(controller.view, title: "Draw Rectangle"))
+        draw.performClick(nil)
+        XCTAssertTrue(view.drawingRectangle)
+        view.zoomIn(nil)
+        let down = NSPoint(x: 40, y: 40)
+        let up = NSPoint(x: 120, y: 100)
+        view.mouseDown(with: try mouse(.leftMouseDown, down))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, up))
+        view.mouseUp(with: try mouse(.leftMouseUp, up))
+        settleProperties()
+        let rectangle = try XCTUnwrap(controller.selectedElement?.items.first(where: { $0.name == "Rectangle_2" }))
+        let drawable = try XCTUnwrap(view.scene?.drawables[rectangle])
+        let bounds = drawable.getBounds()
+        let a = view.viewPoint(bounds.origin)
+        let b = view.viewPoint(NSPoint(x: bounds.maxX, y: bounds.maxY))
+        XCTAssertEqual(a.x, down.x, accuracy: 2)
+        XCTAssertEqual(a.y, down.y, accuracy: 2)
+        XCTAssertEqual(b.x, up.x, accuracy: 2)
+        XCTAssertEqual(b.y, up.y, accuracy: 2)
     }
 
     func testFirstScreenConvertsEmptyClassicAndUndoRestoresIt() throws {

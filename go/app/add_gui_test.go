@@ -341,6 +341,48 @@ func TestDrawRectangleAfterNewScreen(t *testing.T) {
 	a.Shot("rectangle-new-screen")
 }
 
+func TestDrawRectangleExistingDiagramPosition(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	file := filepath.Join(t.TempDir(), "existing.tenn")
+	text := "element E { item A { pos 0 0; width 100; height 60 }; item B { pos 240 0; width 100; height 60 }; link A B }\n"
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.open(file)
+	a.State("command", "name", "close-others")
+	a.State("command", "name", "window-size", "width", 1180, "height", 760)
+	a.State("select", "path", file, "element", []string{"E"}, "nodes", []string{})
+	a.Settle()
+	menu(a, "Zoom Out")
+	menu(a, "Zoom Out")
+	a.Settle()
+	canvas := a.Find(qa.ID("canvas"))
+	before := h.text()
+	a.Find(qa.ID("draw-rectangle")).Click()
+	canvas.Pointer(qa.PointerEvent{Kind: "move", X: 25, Y: 25})
+	canvas.Pointer(qa.PointerEvent{Kind: "down", X: 25, Y: 25})
+	canvas.Pointer(qa.PointerEvent{Kind: "move", X: 165, Y: 115, Button: 1})
+	a.Settle()
+	if h.text() != before {
+		t.Fatal("preview changed the document")
+	}
+	a.Shot("existing-preview")
+	canvas.Pointer(qa.PointerEvent{Kind: "up", X: 165, Y: 115})
+	a.Settle()
+	box := h.scene()["Rectangle"].Box
+	if len(box) != 4 || math.Abs(box[0]-25) > 2 || math.Abs(box[1]-25) > 2 || math.Abs(box[2]-140) > 2 || math.Abs(box[3]-90) > 2 {
+		t.Fatalf("created rectangle differs from preview: %v, state %+v, text %s", box, h.state(), h.text())
+	}
+	if h.state().ItemSelected != "Rectangle" {
+		t.Fatalf("rectangle is not selected: %+v", h.state())
+	}
+	a.Shot("existing-after")
+}
+
 func TestDrawRectangleClassic(t *testing.T) {
 	if os.Getenv("GOWT_GUI_TEST") == "" {
 		t.Skip("set GOWT_GUI_TEST=1 to open windows")
@@ -359,6 +401,16 @@ func TestDrawRectangleClassic(t *testing.T) {
 	a.Settle()
 	if h.text() != before {
 		t.Fatal("click created a rectangle")
+	}
+	canvas.Pointer(qa.PointerEvent{Kind: "down", X: 40, Y: 40})
+	canvas.Pointer(qa.PointerEvent{Kind: "move", X: 120, Y: 100, Button: 1})
+	a.Settle()
+	a.Shot("classic-active-after-click")
+	a.Key("Esc")
+	canvas.Pointer(qa.PointerEvent{Kind: "up", X: 120, Y: 100})
+	a.Settle()
+	if h.text() != before {
+		t.Fatal("Escape after click changed the document")
 	}
 	a.Find(qa.ID("draw-rectangle")).Click()
 	a.Key("Esc")
@@ -736,4 +788,43 @@ func TestItemsAddDocumentRoot(t *testing.T) {
 	if b := a.Find(qa.ID("items-add")); !b.Node().Enabled {
 		t.Fatalf("Add is off on the document itself: %s", a.State("state"))
 	}
+}
+
+func TestDrawRectangleAfterLinkedItem(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	menu(a, "New")
+	a.Settle()
+	a.State("command", "name", "close-others")
+	a.State("command", "name", "window-size", "width", 1180, "height", 760)
+	a.Settle()
+	a.Find(qa.ID("create-item")).Click()
+	a.Settle()
+	a.Find(qa.ID("create-linked")).Click()
+	a.Settle()
+	menu(a, "Zoom In")
+	menu(a, "Zoom In")
+	a.Settle()
+	before := h.text()
+	a.Shot("linked-before")
+	a.Find(qa.ID("draw-rectangle")).Click()
+	canvas := a.Find(qa.ID("canvas"))
+	canvas.Pointer(qa.PointerEvent{Kind: "move", X: 25, Y: 25})
+	canvas.Pointer(qa.PointerEvent{Kind: "down", X: 25, Y: 25})
+	canvas.Pointer(qa.PointerEvent{Kind: "move", X: 165, Y: 115, Button: 1})
+	a.Settle()
+	a.Shot("linked-preview")
+	canvas.Pointer(qa.PointerEvent{Kind: "up", X: 165, Y: 115})
+	a.Settle()
+	box := h.scene()["Rectangle"].Box
+	if len(box) != 4 || math.Abs(box[0]-25) > 2 || math.Abs(box[1]-25) > 2 || math.Abs(box[2]-140) > 2 || math.Abs(box[3]-90) > 2 {
+		t.Fatalf("created rectangle differs from preview: %v, state %+v, before %s, after %s", box, h.state(), before, h.text())
+	}
+	if h.state().ItemSelected != "Rectangle" {
+		t.Fatalf("rectangle is not selected: %+v", h.state())
+	}
+	a.Shot("linked-after")
 }

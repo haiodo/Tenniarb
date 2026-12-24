@@ -38,14 +38,14 @@ let preferenceUIQuickPanelOnTop = "preferences.ui.quick_panel_top"
 let prererenceUITransparentBackground = "preferences.ui.transparent_background"
 
 public class PreferenceConstants {
-    private static let backgroundDefaultHex = "#e7e9ebff"
-    private static let backgroundDarkDefaultHex = "#2e2e2eff"
+    private static let backgroundDefaultHex = "#ffffffff"
+    private static let backgroundDarkDefaultHex = "#282a35ff"
 
     public var backgroundDefault: CGColor {
-        return CGColor(red: 0xe7 / 255, green: 0xe9 / 255, blue: 0xeb / 255, alpha: 1)
+        return CGColor(red: 1, green: 1, blue: 1, alpha: 1)
     }
     public var backgroundDarkDefault: CGColor {
-        return CGColor(red: 0x2e / 255, green: 0x2e / 255, blue: 0x2e / 255, alpha: 1)
+        return CGColor(red: 0x28 / 255, green: 0x2a / 255, blue: 0x35 / 255, alpha: 1)
     }
 
     var backgroundColorCache: CGColor? = nil

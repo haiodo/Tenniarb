@@ -37,6 +37,7 @@ class EditorViewController: NSObject {
     private weak var titleBar: NSBox?
     private weak var fullZoom: NSStackView?
     private weak var compactZoom: NSPopUpButton?
+    private weak var commentButton: NSButton?
 
     func createView() -> NSView {
         let stackView = NSStackView()
@@ -63,6 +64,8 @@ class EditorViewController: NSObject {
         sceneWidthConstraint.isActive = true
 
         self.sceneView = scene
+        scene.onRectangleModeChange = { [weak self] active in self?.rectangleModeChanged(active) }
+        scene.onCommentModeChange = { [weak self] active in self?.commentButton?.state = active ? .on : .off }
 
         // A scene document takes the place of the classic canvas, which keeps its own interaction.
         let canvas = SceneCanvasScrollView()
@@ -78,6 +81,8 @@ class EditorViewController: NSObject {
             self?.viewController?.updateZoomLabel(percentage)
         }
         self.sceneCanvas = canvas
+        canvas.canvas.onRectangleModeChange = { [weak self] active in self?.rectangleModeChanged(active) }
+        canvas.canvas.onCommentModeChange = { [weak self] active in self?.commentButton?.state = active ? .on : .off }
 
         refreshCreationBar()
 
@@ -135,7 +140,8 @@ class EditorViewController: NSObject {
             let popup = NSPopUpButton(frame: .zero, pullsDown: true)
             popup.menu?.autoenablesItems = false
             popup.addItem(withTitle: "Add")
-            popup.item(at: 0)?.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Add")
+            let active = shownCanvas?.drawingRectangle ?? sceneView.drawingRectangle
+            popup.item(at: 0)?.image = NSImage(systemSymbolName: active ? "square.and.pencil.circle.fill" : "plus", accessibilityDescription: "Add")
             popup.imagePosition = .imageOnly
             popup.isBordered = false
             popup.widthAnchor.constraint(equalToConstant: 26).isActive = true
@@ -224,11 +230,12 @@ class EditorViewController: NSObject {
 
     private func addRectangleButton() {
         let button = NSButton(title: "Draw Rectangle", target: self, action: #selector(startRectangle(_:)))
-        button.image = NSImage(systemSymbolName: "pencil.and.outline", accessibilityDescription: "Draw Rectangle")
+        let active = shownCanvas?.drawingRectangle ?? sceneView.drawingRectangle
+        button.image = NSImage(systemSymbolName: active ? "square.and.pencil.circle.fill" : "square.and.pencil", accessibilityDescription: "Draw Rectangle")
         button.imagePosition = .imageOnly
         button.isBordered = false
         button.widthAnchor.constraint(equalToConstant: 26).isActive = true
-        button.toolTip = "Draw Rectangle"
+        button.toolTip = "Draw Rectangle: drag on canvas; Esc cancels"
         button.setAccessibilityLabel("Draw Rectangle")
         button.isEnabled = viewController?.document?.sceneTree == nil || sceneCanvas?.canvas.screen?.classic == false
         creationBar.addArrangedSubview(button)
@@ -238,11 +245,13 @@ class EditorViewController: NSObject {
         guard let controller = viewController else { return }
         if let canvas = shownCanvas {
             guard canvas.screen?.classic == false else { return }
+            if canvas.drawingRectangle { canvas.cancelRectangle(); return }
             canvas.setCommentMode(false)
             canvas.drawingRectangle = true
             NSCursor.crosshair.set()
             canvas.window?.makeFirstResponder(canvas)
         } else {
+            if sceneView.drawingRectangle { sceneView.cancelRectangle(); return }
             if controller.selectedElement == nil, controller.canCreateFirstScreen {
                 controller.onElementSelected(controller.elementStore?.model.elements.first)
             }
@@ -251,6 +260,26 @@ class EditorViewController: NSObject {
             sceneView.drawingRectangle = true
             NSCursor.crosshair.set()
             sceneView.window?.makeFirstResponder(sceneView)
+        }
+    }
+
+    private func rectangleModeChanged(_ active: Bool) {
+        let hint = SceneCanvasView.rectangleHint
+        let canvas = shownCanvas
+        if active {
+            if let canvas { canvas.setMessage(hint) } else { sceneView.setMessage(hint) }
+        } else if let canvas {
+            if canvas.message == hint { canvas.setMessage(nil) }
+        } else if sceneView.message == hint {
+            sceneView.setMessage(nil)
+        }
+        let symbol = active ? "square.and.pencil.circle.fill" : "square.and.pencil"
+        if let button = creationBar?.arrangedSubviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == "Draw Rectangle" }) {
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Draw Rectangle")
+        }
+        if let popup = creationBar?.arrangedSubviews.first as? NSPopUpButton {
+            popup.item(withTitle: "Draw Rectangle")?.state = active ? .on : .off
+            popup.item(at: 0)?.image = NSImage(systemSymbolName: active ? "square.and.pencil.circle.fill" : "plus", accessibilityDescription: "Add")
         }
     }
 
@@ -398,6 +427,19 @@ class EditorViewController: NSObject {
         compactZoom.isHidden = !zoomCollapsed
         titleBar.contentView!.addSubview(zoomStack)
 
+        let comment = NSButton()
+        comment.image = NSImage(systemSymbolName: "text.bubble", accessibilityDescription: "Comments")
+        comment.target = self
+        comment.action = #selector(toggleComment(_:))
+        comment.translatesAutoresizingMaskIntoConstraints = false
+        comment.isBordered = false
+        comment.setButtonType(.pushOnPushOff)
+        comment.toolTip = "Comments (C)"
+        comment.setAccessibilityLabel("Comments")
+        comment.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        titleBar.contentView!.addSubview(comment)
+        commentButton = comment
+
         let extraSeg = createExtraButtons()
         titleBar.contentView!.addSubview(extraSeg)
 
@@ -411,10 +453,10 @@ class EditorViewController: NSObject {
         // Lower priority for spacing constraints to avoid conflicts during initial layout with zero width
         let spacingPriority = NSLayoutConstraint.Priority(999)
 
-        let zoomLeading = zoomStack.leadingAnchor.constraint(greaterThanOrEqualTo: creationBar.trailingAnchor, constant: 2)
+        let zoomLeading = zoomStack.leadingAnchor.constraint(greaterThanOrEqualTo: creationBar.trailingAnchor, constant: 6)
         zoomLeading.priority = spacingPriority
 
-        let helpLeading = helpSeg.leadingAnchor.constraint(greaterThanOrEqualTo: zoomStack.trailingAnchor, constant: 2)
+        let helpLeading = helpSeg.leadingAnchor.constraint(greaterThanOrEqualTo: comment.trailingAnchor, constant: 6)
         helpLeading.priority = spacingPriority
 
         let exportLeading = exportControl.leadingAnchor.constraint(greaterThanOrEqualTo: helpSeg.trailingAnchor, constant: 2)
@@ -429,6 +471,9 @@ class EditorViewController: NSObject {
             zoomLeading,
             zoomStack.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
 
+            comment.leadingAnchor.constraint(greaterThanOrEqualTo: zoomStack.trailingAnchor, constant: 6),
+            comment.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
+
             helpLeading,
             helpSeg.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
 
@@ -441,6 +486,18 @@ class EditorViewController: NSObject {
         ])
 
         return titleBar
+    }
+
+    @objc private func toggleComment(_ sender: Any?) {
+        if let canvas = shownCanvas {
+            canvas.setCommentMode(!canvas.commentMode)
+            commentButton?.state = canvas.commentMode ? .on : .off
+            canvas.window?.makeFirstResponder(canvas)
+        } else {
+            sceneView.setCommentMode(!sceneView.commentMode)
+            commentButton?.state = sceneView.commentMode ? .on : .off
+            sceneView.window?.makeFirstResponder(sceneView)
+        }
     }
 
     @objc private func compactZoomAction(_ sender: NSPopUpButton) {
@@ -465,8 +522,10 @@ class EditorViewController: NSObject {
         zoomStack.distribution = .fill
 
         let zoomOutButton = NSButton()
-        zoomOutButton.bezelStyle = .texturedRounded
-        zoomOutButton.image = NSImage(named: NSImage.removeTemplateName)
+        zoomOutButton.isBordered = false
+        zoomOutButton.image = NSImage(systemSymbolName: "minus.magnifyingglass", accessibilityDescription: "Zoom Out")
+        zoomOutButton.toolTip = "Zoom Out"
+        zoomOutButton.widthAnchor.constraint(equalToConstant: 26).isActive = true
         zoomOutButton.imagePosition = .imageOnly
         zoomOutButton.target = self
         zoomOutButton.action = #selector(zoomOutAction(_:))
@@ -489,17 +548,21 @@ class EditorViewController: NSObject {
         self.zoomLabel = zoomLabel
 
         let zoomInButton = NSButton()
-        zoomInButton.bezelStyle = .texturedRounded
-        zoomInButton.image = NSImage(named: NSImage.addTemplateName)
+        zoomInButton.isBordered = false
+        zoomInButton.image = NSImage(systemSymbolName: "plus.magnifyingglass", accessibilityDescription: "Zoom In")
+        zoomInButton.toolTip = "Zoom In"
+        zoomInButton.widthAnchor.constraint(equalToConstant: 26).isActive = true
         zoomInButton.imagePosition = .imageOnly
         zoomInButton.target = self
         zoomInButton.action = #selector(zoomInAction(_:))
         zoomStack.addArrangedSubview(zoomInButton)
 
         let resetZoomButton = NSButton()
-        resetZoomButton.bezelStyle = .texturedRounded
-        resetZoomButton.title = "100%"
-        resetZoomButton.font = NSFont.systemFont(ofSize: 11)
+        resetZoomButton.isBordered = false
+        resetZoomButton.image = NSImage(systemSymbolName: "1.magnifyingglass", accessibilityDescription: "Reset Zoom")
+        resetZoomButton.imagePosition = .imageOnly
+        resetZoomButton.toolTip = "Reset Zoom"
+        resetZoomButton.widthAnchor.constraint(equalToConstant: 26).isActive = true
         resetZoomButton.target = self
         resetZoomButton.action = #selector(resetZoomAction(_:))
         zoomStack.addArrangedSubview(resetZoomButton)

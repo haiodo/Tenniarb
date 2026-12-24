@@ -42,6 +42,7 @@ type sceneView struct {
 	selectionScale float64
 	resizeLabel    string
 	resizeLabelAt  gfx.Point
+	drawHintAt     *gfx.Point
 	line           *[2]gfx.Point
 	dragBase       map[*scene.Placed]gfx.Point
 

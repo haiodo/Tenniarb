@@ -392,6 +392,15 @@ func (sv *sceneView) selectionPicture(sel []string, green string, links ...*gfx.
 		r.StrokeShadowPath(p, gfx.StrokeStyle{Width: scale, MiterLimit: 10}, selectorBlue,
 			gfx.Shadow{Blur: selectorBlur, Color: selectorBlue, Screen: true})
 	}
+	if sv.drawHintAt != nil {
+		label := "Drag on canvas to draw a rectangle - Esc to cancel"
+		font := gfx.Font{Size: 12 * scale}
+		m := gfx.DefaultMeasurer.MeasureText(label, font)
+		pad := 4 * scale
+		x, y := sv.drawHintAt.X, sv.drawHintAt.Y
+		r.FillRRect(gfx.R(x-pad, y-m.Ascent-pad, m.Width+2*pad, m.Ascent+m.Descent+2*pad), pad, gfx.RGB(255, 255, 255))
+		r.Text(label, x, y, font, selectorBlue)
+	}
 	return r.Finish()
 }
 

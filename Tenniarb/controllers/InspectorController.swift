@@ -2488,7 +2488,7 @@ private final class RowControl {
         field.font = NSFont.systemFont(ofSize: 11)
         field.controlSize = .small
         field.isEditable = true
-        field.isBordered = true
+        field.isBezeled = true
         field.bezelStyle = .roundedBezel
         field.lineBreakMode = .byTruncatingTail
         field.usesSingleLineMode = true

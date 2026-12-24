@@ -150,8 +150,10 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
 
     /// The banner of the comment mode, as go/app comments_pins.go pinsPicture writes it.
     static let commentHint = "Comment mode: click to place a comment, Esc to leave"
+    static let rectangleHint = "Drag on canvas to draw a rectangle. Esc cancels."
     /// Whether a plain click places a comment instead of selecting; C toggles it and Esc leaves.
     private(set) var commentMode = false
+    var onCommentModeChange: ((Bool) -> Void)?
     /// The cursor the canvas showed before the comment mode, put back when it leaves.
     private var cursorBeforeCommentMode: NSCursor?
     /// Asks for the text of a new comment; nil shows the sheet over the window. A test answers instead.
@@ -579,6 +581,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
             return
         }
         commentMode = on
+        onCommentModeChange?(on)
         if on {
             cursorBeforeCommentMode = NSCursor.current
             NSCursor.crosshair.set()
@@ -1035,8 +1038,12 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private var drag: Drag?
+    var onRectangleModeChange: ((Bool) -> Void)?
     var drawingRectangle = false {
-        didSet { window?.invalidateCursorRects(for: self) }
+        didSet {
+            window?.invalidateCursorRects(for: self)
+            onRectangleModeChange?(drawingRectangle)
+        }
     }
     private var rectangleStart: CGPoint?
     private var rectangleCurrent: CGPoint?
@@ -1602,9 +1609,11 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
                     pan = NSPoint(x: pan.x + origin.x - now.x, y: pan.y + origin.y - now.y)
                 }
             } else if drawingRectangle {
-                drawingRectangle = false
-                NSCursor.arrow.set()
-                if rectangleMoved, box.width >= 1, box.height >= 1 { insertRectangle(box) }
+                if rectangleMoved, box.width >= 1, box.height >= 1 {
+                    drawingRectangle = false
+                    NSCursor.arrow.set()
+                    insertRectangle(box)
+                }
             }
             rectangleParent = nil
             needsDisplay = true
@@ -1848,7 +1857,8 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
         }
         drawCompareFrames()
         var textY = SceneCanvasView.padding
-        for (text, color) in [(message, NSColor.systemRed), (compareNote, NSColor.secondaryLabelColor)] {
+        let messageColor = message == Self.rectangleHint ? NSColor.systemBlue : NSColor.systemRed
+        for (text, color) in [(message, messageColor), (compareNote, NSColor.secondaryLabelColor)] {
             guard let text else { continue }
             NSAttributedString(
                 string: text,

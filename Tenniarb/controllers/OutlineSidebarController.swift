@@ -96,7 +96,7 @@ class OutlineSidebarController: NSObject {
         outline.outlineTableColumn = col
         outline.headerView = nil
         outline.backgroundColor = NSColor.clear
-        outline.style = .sourceList
+        outline.style = .plain
         outline.rowHeight = 22
         outline.intercellSpacing = NSSize(width: 0, height: 5)
         outline.indentationPerLevel = 10
@@ -168,7 +168,7 @@ class OutlineSidebarController: NSObject {
         items.outlineTableColumn = itemsCol
         items.headerView = nil
         items.backgroundColor = NSColor.clear
-        items.style = .sourceList
+        items.style = .plain
         items.rowHeight = 20
         items.intercellSpacing = NSSize(width: 0, height: 2)
         items.indentationPerLevel = 10

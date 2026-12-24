@@ -120,8 +120,12 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
     var activeItems: [DiagramItem] = []
 
     var dragElements: [DiagramItem] = []
+    var onRectangleModeChange: ((Bool) -> Void)?
     var drawingRectangle = false {
-        didSet { window?.invalidateCursorRects(for: self) }
+        didSet {
+            window?.invalidateCursorRects(for: self)
+            onRectangleModeChange?(drawingRectangle)
+        }
     }
     private var rectangleStart: CGPoint?
     private var rectangleCurrent: CGPoint?
@@ -233,6 +237,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
     var commentPrompt: ((@escaping (String) -> Void) -> Void)?
     /// Whether a plain click places a comment instead of selecting; C toggles it and Esc leaves.
     private(set) var commentMode = false
+    var onCommentModeChange: ((Bool) -> Void)?
     /// The cursor the canvas showed before the comment mode, put back when it leaves.
     private var cursorBeforeCommentMode: NSCursor?
     /// A press a pin or the comment mode took: its release must not select or drag.
@@ -1842,6 +1847,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             return
         }
         commentMode = on
+        onCommentModeChange?(on)
         if on {
             cursorBeforeCommentMode = NSCursor.current
             NSCursor.crosshair.set()
@@ -1918,8 +1924,10 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
                     setActiveItem(item)
                 }
             }
-            drawingRectangle = false
-            NSCursor.arrow.set()
+            if resizingRectangle != nil || rectangleMoved && box.width >= 1 && box.height >= 1 {
+                drawingRectangle = false
+                NSCursor.arrow.set()
+            }
             resizingRectangle = nil
             needsDisplay = true
             return
@@ -2655,7 +2663,8 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
         guard let message else { return }
         let text = NSAttributedString(
             string: message,
-            attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.systemRed])
+            attributes: [.font: NSFont.systemFont(ofSize: 13),
+                         .foregroundColor: message == SceneCanvasView.rectangleHint ? NSColor.systemBlue : NSColor.systemRed])
         let size = text.size()
         text.draw(at: NSPoint(x: 8, y: bounds.height - size.height - 8))
     }

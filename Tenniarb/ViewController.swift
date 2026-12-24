@@ -147,8 +147,8 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         // Visual effect background
         let vfx = NSVisualEffectView(frame: initialFrame)
         vfx.translatesAutoresizingMaskIntoConstraints = false
-        vfx.blendingMode = .behindWindow
-        vfx.material = .underWindowBackground
+        vfx.blendingMode = .withinWindow
+        vfx.material = .windowBackground
         vfx.state = .followsWindowActiveState
         root.addSubview(vfx)
 
@@ -190,7 +190,9 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         // The inspector of a scene: the third column, next to the editor and the code.
         inspectorController = InspectorController()
         let inspectorPanel = inspectorController.createView()
-        splitView.addArrangedSubview(inspectorPanel)
+        let inspectorCard = workspaceCard(inspectorPanel, background: .windowBackgroundColor)
+        self.inspectorCard = inspectorCard
+        splitView.addArrangedSubview(inspectorCard)
 
         // Configure split view behavior
         splitView.delegate = self
@@ -200,12 +202,14 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         editorViewController = EditorViewController()
         editorViewController.viewController = self
         let editorPanel = editorViewController.createView()
-        rightSplitView.addArrangedSubview(editorPanel)
+        rightSplitView.addArrangedSubview(workspaceCard(editorPanel, background: .textBackgroundColor))
 
         propertiesPanelController = PropertiesPanelController()
         propertiesPanelController.viewController = self
         let propertiesPanel = propertiesPanelController.createView()
-        rightSplitView.addArrangedSubview(propertiesPanel)
+        let codeCard = workspaceCard(propertiesPanel, background: .windowBackgroundColor)
+        self.codeCard = codeCard
+        rightSplitView.addArrangedSubview(codeCard)
 
         // Set holding priorities
         rightSplitView.setHoldingPriority(NSLayoutConstraint.Priority(1), forSubviewAt: 0)
@@ -241,6 +245,40 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     // Properties to hold references to the split views
     private var mainSplitView: NSSplitView?
     private var editorSplitView: NSSplitView?
+    private weak var inspectorCard: NSView?
+    private weak var codeCard: NSView?
+
+    private func workspaceCard(_ content: NSView, background: NSColor) -> NSView {
+        let wrapper = NSView()
+        let card = NSBox()
+        card.translatesAutoresizingMaskIntoConstraints = false
+        card.boxType = .custom
+        card.titlePosition = .noTitle
+        card.borderType = .lineBorder
+        card.borderWidth = 1
+        card.borderColor = .separatorColor
+        card.cornerRadius = 9
+        card.fillColor = background
+        card.contentViewMargins = .zero
+        wrapper.addSubview(card)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        card.contentView!.addSubview(content)
+        let trailing = card.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -4)
+        trailing.priority = .defaultHigh
+        let bottom = card.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor, constant: -4)
+        bottom.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 4),
+            trailing,
+            card.topAnchor.constraint(equalTo: wrapper.topAnchor, constant: 4),
+            bottom,
+            content.leadingAnchor.constraint(equalTo: card.contentView!.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: card.contentView!.trailingAnchor),
+            content.topAnchor.constraint(equalTo: card.contentView!.topAnchor),
+            content.bottomAnchor.constraint(equalTo: card.contentView!.bottomAnchor),
+        ])
+        return wrapper
+    }
 
     func splitView(_ splitView: NSSplitView, canCollapseSubview subview: NSView) -> Bool {
         return false  // Prevent collapsing of subviews
@@ -277,7 +315,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
     /// The inspector keeps its width when the window resizes; the middle column takes the room.
     func splitView(_ splitView: NSSplitView, shouldAdjustSizeOfSubview view: NSView) -> Bool {
-        !(splitView == mainSplitView && view === inspectorController?.containerView)
+        !(splitView == mainSplitView && view === inspectorCard)
     }
 
     override func viewDidLoad() {
@@ -1241,7 +1279,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                 sceneCodeNode = nil
                 textView.isEditable = true
             }
-            propertiesPanelController.containerView.isHidden = tree != nil && !sceneCodeVisible
+            codeCard?.isHidden = tree != nil && !sceneCodeVisible
             if tree == nil, let delegate = textViewDelegate {
                 delegate.setTextValue(delegate.element, delegate.diagramItem, force: true)
             }
@@ -1256,7 +1294,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     @objc func toggleSceneCode(_ sender: Any?) {
         guard sceneTree != nil else { return }
         sceneCodeVisible.toggle()
-        propertiesPanelController.containerView.isHidden = !sceneCodeVisible
+        codeCard?.isHidden = !sceneCodeVisible
         if sceneCodeVisible { refreshSceneCode() }
     }
 

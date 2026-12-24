@@ -444,7 +444,7 @@ func (v *Viewer) sizeDocumentTitle() {
 		case "scene-small":
 			count = 1
 		}
-		width -= v.measuredSidebarItemWidth() * (5 + count)
+		width -= v.measuredSidebarItemWidth()*(5+count) + g.Scaled(8)
 		if v.agent.bar {
 			width -= max(look.ToolbarItemWidth(v.win, "agent-status"), g.Scaled(100))
 			width -= max(look.ToolbarItemWidth(v.win, "agent-follow"), g.Scaled(60))

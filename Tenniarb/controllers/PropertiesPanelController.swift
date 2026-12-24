@@ -45,8 +45,6 @@ class PropertiesPanelController: NSObject {
         textScroll.autohidesScrollers = true
         textScroll.borderType = .noBorder
         textScroll.drawsBackground = false
-        textScroll.contentView.wantsLayer = true
-        textScroll.contentView.layer?.backgroundColor = NSColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.8).cgColor
         textScroll.contentView.drawsBackground = false
         stackView.addArrangedSubview(textScroll)
         self.scrollView = textScroll

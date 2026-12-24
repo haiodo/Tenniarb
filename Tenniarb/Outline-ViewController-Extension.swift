@@ -37,7 +37,11 @@ class OutlineTextFieldCell: NSTextFieldCell {
 
 }
 class OutlineNSTableRowView: NSTableRowView {
-    // Use default system selection drawing
+    // Use default system selection drawing for content, with a subdued background.
+    override func drawSelection(in dirtyRect: NSRect) {
+        NSColor.secondaryLabelColor.withAlphaComponent(0.14).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 6, yRadius: 6).fill()
+    }
 }
 
 class OutlineNSOutlineView: NSOutlineView, NSMenuItemValidation, NSMenuDelegate {

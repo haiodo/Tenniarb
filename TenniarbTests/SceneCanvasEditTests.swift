@@ -380,8 +380,14 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         defer { undo.groupsByEvent = originalGrouping }
         let initial = try XCTUnwrap(document.sceneText)
         let screen = try XCTUnwrap(canvas.placed?.kids.first)
+        func button(_ view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.title == "Draw Rectangle" { return button }
+            return view.subviews.lazy.compactMap { button($0) }.first
+        }
+        let drawButton = try XCTUnwrap(button(controller.view))
         func draw(_ a: Scene.Point, _ b: Scene.Point) throws {
-            canvas.drawingRectangle = true
+            drawButton.performClick(nil)
+            XCTAssertTrue(canvas.drawingRectangle)
             let down = canvas.viewPoint(a)
             let up = canvas.viewPoint(b)
             undo.beginUndoGrouping()
@@ -450,6 +456,39 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         XCTAssertEqual(document.sceneText, before)
         undo.redo()
         XCTAssertEqual(document.sceneText, resized)
+    }
+
+    func testToolbarDrawsRectangleInsideRow() throws {
+        let document = try document("element Page { item Screen { width 400; height 300; auto-layout column; item Row { width 200; height 100; auto-layout row } } }")
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.vc)
+        let window = try XCTUnwrap(controller.view.window)
+        let frame = window.frame
+        defer { window.setFrame(frame, display: false); window.orderOut(nil) }
+        window.setContentSize(NSSize(width: 944, height: 764))
+        window.makeKeyAndOrderFront(nil)
+        window.layoutIfNeeded()
+        let ready = expectation(description: "window layout")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { ready.fulfill() }
+        wait(for: [ready], timeout: 2)
+        let canvas = try XCTUnwrap(controller.editorViewController?.sceneCanvas?.canvas)
+        func button(_ view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.title == "Draw Rectangle" { return button }
+            return view.subviews.lazy.compactMap { button($0) }.first
+        }
+        try XCTUnwrap(button(controller.view)).performClick(nil)
+        let row = try XCTUnwrap(canvas.placed?.kids.first?.kids.first)
+        let down = canvas.viewPoint(Scene.Point(x: row.x + 20, y: row.y + 20))
+        let up = canvas.viewPoint(Scene.Point(x: row.x + 80, y: row.y + 60))
+        canvas.mouseDown(with: try mouse(.leftMouseDown, down, in: canvas))
+        canvas.mouseDragged(with: try mouse(.leftMouseDragged, up, in: canvas))
+        canvas.mouseUp(with: try mouse(.leftMouseUp, up, in: canvas))
+        let screen = try XCTUnwrap(canvas.screenNode?.content.first { $0.name == "Screen" })
+        let savedRow = try XCTUnwrap(screen.content.first { $0.name == "Row" })
+        let rectangle = try XCTUnwrap(savedRow.content.first { $0.name == "Rectangle" })
+        XCTAssertEqual(rectangle.props.first { $0.name == "absolute" }?.text(0), "yes")
+        XCTAssertEqual(rectangle.props.first { $0.name == "pos" }?.text(0), "20")
+        XCTAssertEqual(rectangle.props.first { $0.name == "pos" }?.text(1), "-20")
     }
 
     func testClassicRectangleDragResizeAndUndo() throws {

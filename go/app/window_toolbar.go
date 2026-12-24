@@ -3,8 +3,6 @@
 package app
 
 import (
-	"slices"
-
 	g "github.com/haiodo/gowt"
 	"github.com/haiodo/gowt/look"
 )
@@ -25,30 +23,29 @@ func (v *Viewer) toolbar() {
 		width = look.SidebarWidth(v.win)
 	}
 	leading := v.sidebarToolbarItems(width, itemWidth)
-	items := append(leading,
-		look.ToolbarItem{Space: true},
+	items := append(leading, look.ToolbarItem{Space: true})
+	items = append(items, v.agentItems()...)
+	creation := v.creationItems()
+	if len(creation) > 0 {
+		items = append(items, look.ToolbarItem{ID: "creation-group", Small: true, Group: creation})
+	}
+	items = append(items, look.ToolbarItem{ID: "zoom-group", Small: true, Group: []look.ToolbarItem{
 		look.ToolbarItem{Title: "Zoom Out", Symbol: "minus.magnifyingglass", Small: true, OnClick: func() { v.zoomBy(1 / ZoomStep) }},
 		look.ToolbarItem{Title: "Zoom In", Symbol: "plus.magnifyingglass", Small: true, OnClick: func() { v.zoomBy(ZoomStep) }},
 		look.ToolbarItem{Title: "Fit to Window", Symbol: "arrow.up.left.and.arrow.down.right", Small: true, OnClick: v.fitCommand},
 		look.ToolbarItem{Title: "Reset Zoom", Symbol: "1.magnifyingglass", IconSVG: []byte(resetZoomSVG), Small: true, OnClick: v.resetZoom},
+	}})
+	if v.exporting.active {
+		items = append(items, look.ToolbarItem{Title: "Export pages in progress; click for what is left", Text: v.exporting.text, Small: true,
+			ID: "export-progress", OnClick: v.showExportProgress})
+	}
+	items = append(items,
 		look.ToolbarItem{Title: "Comment Mode (C)", Symbol: "text.bubble", Small: true, ID: "comment-mode", OnClick: v.toggleCommentMode},
 		look.ToolbarItem{Space: true, Inspector: true},
 		searchItem,
 		look.ToolbarItem{Title: "Hide Code", Symbol: "rectangle.bottomthird.inset.filled", Inspector: true, Small: true, OnClick: v.toggleCode},
 		look.ToolbarItem{Title: "Hide Inspector", Symbol: "sidebar.right", Inspector: true, Small: true, OnClick: v.toggleInspector},
 	)
-	// The agent items sit next to the title, before the zoom controls.
-	agents := v.agentItems()
-	items = slices.Insert(items, len(leading)+1, agents...)
-	creation := v.creationItems()
-	items = slices.Insert(items, len(leading)+1+len(agents), creation...)
-	// A pages export long enough to show progress gets the button after the zoom controls.
-	if v.exporting.active {
-		items = slices.Insert(items, len(leading)+4+len(agents)+len(creation), look.ToolbarItem{
-			Title: "Export pages in progress; click for what is left", Text: v.exporting.text, Small: true,
-			ID: "export-progress", OnClick: v.showExportProgress,
-		})
-	}
 	look.SetToolbar(v.win, items...)
 	v.sizeDocumentTitle()
 	v.syncInspectorInset()

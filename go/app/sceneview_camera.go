@@ -67,9 +67,15 @@ func (v *Viewer) drawSceneOverlay() {
 
 func (v *Viewer) selectionPicture() *gfx.Picture {
 	v.sv.handles = nil
+	v.sv.drawHintAt = nil
 	v.sv.selectionScale = 1
 	if v.view != nil {
 		v.sv.selectionScale = 1 / v.view.Compositor().Camera().Zoom
+		if v.rectMode {
+			cam := v.view.Compositor().Camera()
+			p := gfx.Point{X: cam.Origin.X + 12*v.sv.selectionScale, Y: cam.Origin.Y + 24*v.sv.selectionScale}
+			v.sv.drawHintAt = &p
+		}
 	}
 	if pl := v.resizableSelection(); pl != nil && v.view != nil {
 		r := gfx.R(pl.X+v.sv.off.X, pl.Y+v.sv.off.Y, pl.W, pl.H)

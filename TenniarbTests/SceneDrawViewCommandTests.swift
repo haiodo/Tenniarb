@@ -68,7 +68,7 @@ class SceneDrawViewEditingTests: XCTestCase {
         view.mouseDown(with: try event(.leftMouseDown, NSPoint(x: 100, y: 100)))
         view.mouseUp(with: try event(.leftMouseUp, NSPoint(x: 100, y: 100)))
         XCTAssertTrue(diagram.items.isEmpty)
-        view.drawingRectangle = true
+        XCTAssertTrue(view.drawingRectangle)
         view.mouseDown(with: try event(.leftMouseDown, NSPoint(x: 100, y: 100)))
         view.mouseDragged(with: try event(.leftMouseDragged, NSPoint(x: 180, y: 160)))
         view.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],

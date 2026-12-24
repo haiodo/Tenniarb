@@ -246,6 +246,10 @@ func (v *Viewer) resizeSceneRectangle(pl *scene.Placed, r gfx.Rect, widthChanged
 }
 
 func (v *Viewer) startRectangle() {
+	if v.rectMode {
+		v.cancelRectangle()
+		return
+	}
 	if v.session == nil || v.session.Readonly() || v.sv == nil || v.view == nil {
 		return
 	}
@@ -258,9 +262,12 @@ func (v *Viewer) startRectangle() {
 	v.rectMode = true
 	v.view.SetCursor(view.CursorCrosshair)
 	v.view.Canvas().Unwrap().SetFocus()
+	v.drawSceneOverlay()
+	v.toolbar()
 }
 
 func (v *Viewer) cancelRectangle() {
+	active := v.rectMode
 	v.rectMode, v.rectDrawing = false, false
 	if v.sv != nil {
 		v.sv.band = nil
@@ -268,6 +275,9 @@ func (v *Viewer) cancelRectangle() {
 	v.drawSceneOverlay()
 	if v.view != nil {
 		v.view.SetCursor(view.CursorArrow)
+	}
+	if active {
+		v.toolbar()
 	}
 }
 
@@ -289,7 +299,6 @@ func (v *Viewer) rectanglePointer(p *view.Pointer) bool {
 			return true
 		}
 		if !v.sceneMode() && len(v.session.Hit(v.smap.ToScene(p.Scene))) > 0 {
-			v.cancelRectangle()
 			return true
 		}
 		v.rectDrawing, v.rectStart, v.rectStartView = true, p.Scene, p.Pos
@@ -312,16 +321,25 @@ func (v *Viewer) rectanglePointer(p *view.Pointer) bool {
 			return true
 		}
 		if math.Hypot(p.Pos.X-startView.X, p.Pos.Y-startView.Y) < 3 {
-			v.cancelRectangle()
 			return true
 		}
 		r := rectangleBounds(start, p.Scene)
 		v.cancelRectangle()
 		if r.W() <= 0 || r.H() <= 0 {
+			v.setBanner("Draw Rectangle needs a non-zero width and height")
 			return true
 		}
 		if !v.sceneMode() {
+			count := len(v.session.Element().Items)
+			banner := v.banner.Text()
 			v.session.AddRectangle(v.smap.RectToScene(r))
+			if len(v.session.Element().Items) == count && v.banner.Text() == banner {
+				message := "Draw Rectangle could not add an item to this diagram"
+				if banner != "" {
+					message = banner + "\n" + message
+				}
+				v.setBanner(message)
+			}
 			return true
 		}
 		v.insertRectangle(start, r)
