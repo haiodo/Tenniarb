@@ -113,6 +113,8 @@ jobs:
         env:
           GOWT_GUI_TEST: 1
           GOWT_QA_ARTIFACTS: ${{ runner.temp }}/tenniarb-qa
+          GOWT_SNAP_FULL: '1'
+          GOWT_SNAP_SCREEN: '1'
         run: |
           cd go
           if [[ "$RUNNER_OS" == Linux ]]; then
