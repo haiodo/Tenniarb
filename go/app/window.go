@@ -245,6 +245,7 @@ func (v *Viewer) themeChanged() {
 		v.session.SetDarkMode(v.app.Dark())
 	}
 	v.applyBackground()
+	v.drawSceneOverlay()
 	v.updateSidebarToolbar()
 	v.refreshOutline()
 	v.sizeOutlineColumn() // a denser theme moves the rows and the scrollbar
@@ -397,7 +398,7 @@ func (v *Viewer) initView(vw *view.View) {
 	vw.SetZoomLimits(MinZoom, MaxZoom)
 	// Tab adds a top-level item; a traversal would take the focus away first.
 	vw.Canvas().Unwrap().AddListener(swt.Traverse, listenerFunc(func(e *swt.Event) {
-		if e.Detail == swt.TRAVERSE_TAB_NEXT || e.Detail == swt.TRAVERSE_TAB_PREVIOUS {
+		if e.Detail == swt.TRAVERSE_TAB_NEXT {
 			e.Doit = false
 		}
 	}))

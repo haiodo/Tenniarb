@@ -39,6 +39,7 @@ type sceneView struct {
 	band           *gfx.Rect
 	handles        *gfx.Rect
 	handleSize     float64
+	handleDark     bool
 	selectionScale float64
 	resizeLabel    string
 	resizeLabelAt  gfx.Point

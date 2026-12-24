@@ -3045,6 +3045,90 @@ final class SceneDocumentTests: SceneDocumentTestCase {
 
     // MARK: - Classic properties document drafts
 
+    func testOutlineTabCreatesOnlyAnItemAndMovesFocus() throws {
+        let document = Document()
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.vc)
+        let window = try XCTUnwrap(controller.view.window)
+        defer { window.orderOut(nil) }
+        window.makeKeyAndOrderFront(nil)
+        window.layoutIfNeeded()
+        settleProperties()
+        let outline = try XCTUnwrap(controller.worldTree)
+        outline.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        settleProperties()
+        let element = try XCTUnwrap(controller.selectedElement)
+        let undo = try XCTUnwrap(document.undoManager)
+        let byEvent = undo.groupsByEvent
+        undo.groupsByEvent = false
+        defer { undo.groupsByEvent = byEvent }
+        undo.beginUndoGrouping()
+        controller.scene.addTopItem()
+        undo.endUndoGrouping()
+        settleProperties()
+        let originalCount = element.items.count
+        let elementCount = controller.elementStore?.model.elements.count
+        let tab = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.capsLock], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
+        window.makeFirstResponder(outline)
+        undo.beginUndoGrouping()
+        outline.keyDown(with: tab)
+        undo.endUndoGrouping()
+        XCTAssertEqual(element.items.count, originalCount + 1)
+        XCTAssertEqual(element.items.filter { $0.kind == .Link }.count, 0)
+        XCTAssertEqual(controller.elementStore?.model.elements.count, elementCount)
+        XCTAssertTrue(window.firstResponder === controller.scene)
+        document.undoManager?.undo()
+        settleProperties()
+        XCTAssertEqual(element.items.count, originalCount)
+        outline.deselectAll(nil)
+        outline.keyDown(with: tab)
+        XCTAssertEqual(element.items.count, originalCount)
+        let shiftTab = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.shift], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\u{19}", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
+        let delegate = try XCTUnwrap(outline.delegate as? OutlineViewControllerDelegate)
+        XCTAssertFalse(delegate.keyDown(for: shiftTab, try XCTUnwrap(outline as? OutlineNSOutlineView)))
+        XCTAssertEqual(element.items.count, originalCount)
+    }
+
+    func testOutlineTabAddsSceneFrameToElementInsteadOfSelectedItem() throws {
+        let document = Document()
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.vc)
+        let window = try XCTUnwrap(controller.view.window)
+        defer { window.orderOut(nil) }
+        window.makeKeyAndOrderFront(nil)
+        window.layoutIfNeeded()
+        settleProperties()
+        let undo = try XCTUnwrap(document.undoManager)
+        let byEvent = undo.groupsByEvent
+        undo.groupsByEvent = false
+        defer { undo.groupsByEvent = byEvent }
+        undo.beginUndoGrouping()
+        controller.createFirstScreen(0)
+        undo.endUndoGrouping()
+        settleProperties()
+        let canvas = try XCTUnwrap(controller.editorViewController?.sceneCanvas?.canvas)
+        let before = try XCTUnwrap(document.sceneText)
+        let outline = try XCTUnwrap(controller.worldTree)
+        outline.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        settleProperties()
+        let tab = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
+        window.makeFirstResponder(outline)
+        undo.beginUndoGrouping()
+        outline.keyDown(with: tab)
+        undo.endUndoGrouping()
+        settleProperties()
+        let root = try XCTUnwrap(canvas.screenNode)
+        XCTAssertTrue(root.content.contains { $0.name == "Frame" })
+        XCTAssertFalse(root.content.first { $0.name == "Screen" }?.content.contains { $0.name == "Frame" } ?? true)
+        XCTAssertTrue(window.firstResponder === canvas)
+        document.undoManager?.undo()
+        settleProperties()
+        XCTAssertEqual(document.sceneText, before)
+    }
+
     func testClassicToolbarParityWindow() throws {
         let document = Document()
         document.makeWindowControllers()
@@ -3086,6 +3170,21 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         XCTAssertNil(selected.properties.get("height"))
         controller.inspectorController.setText("100", for: "Position X")
         settleProperties()
+        func buttonByTooltip(_ view: NSView, _ tooltip: String) -> NSButton? {
+            if let button = view as? NSButton, button.toolTip == tooltip { return button }
+            return view.subviews.lazy.compactMap { buttonByTooltip($0, tooltip) }.first
+        }
+        let search = try XCTUnwrap(buttonByTooltip(controller.view, "Search"))
+        let code = try XCTUnwrap(buttonByTooltip(controller.view, "Toggle Code"))
+        let inspector = try XCTUnwrap(buttonByTooltip(controller.view, "Toggle Inspector"))
+        XCTAssertTrue(search.isEnabled)
+        for control in [search, code, inspector] { XCTAssertNotNil(control.image) }
+        inspector.performClick(nil)
+        window.layoutIfNeeded()
+        XCTAssertTrue(controller.inspectorController.containerView.isHidden)
+        inspector.performClick(nil)
+        window.layoutIfNeeded()
+        XCTAssertFalse(controller.inspectorController.containerView.isHidden)
         func capture(_ name: String) throws {
             let view = try XCTUnwrap(window.contentView)
             let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
@@ -3185,14 +3284,8 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         screens.selectItem(at: 1)
         NSApp.sendAction(try XCTUnwrap(screens.action), to: screens.target, from: screens)
         settleProperties()
-        let sceneBar = try XCTUnwrap(bar(controller.view, containing: "Add"))
-        let sceneMenu = try XCTUnwrap(sceneBar.arrangedSubviews.first as? NSPopUpButton)
-        XCTAssertEqual(sceneMenu.itemTitles, ["Add", "Frame", "Row", "Text", "Box", "Draw Rectangle"])
-        XCTAssertNotNil(sceneMenu.item(at: 0)?.image)
-        sceneMenu.selectItem(withTitle: "Draw Rectangle")
-        NSApp.sendAction(try XCTUnwrap(sceneMenu.action), to: sceneMenu.target, from: sceneMenu)
-        XCTAssertTrue(try XCTUnwrap(controller.editorViewController?.sceneCanvas?.canvas).drawingRectangle)
-        controller.editorViewController?.sceneCanvas?.canvas.cancelRectangle()
+        let sceneBar = try XCTUnwrap(bar(controller.view, containing: "Frame"))
+        XCTAssertEqual(sceneBar.arrangedSubviews.compactMap { ($0 as? NSButton)?.title }, ["Frame", "Row", "Text", "Box", "Draw Rectangle"])
         let title = try XCTUnwrap(controller.editorViewController?.titleField)
         XCTAssertGreaterThanOrEqual(title.frame.width + 1, title.intrinsicContentSize.width)
         try capture("scene")
@@ -3250,6 +3343,10 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         let compact = try XCTUnwrap(bar(controller.view, containing: "Add"))
         let menu = try XCTUnwrap(compact.arrangedSubviews.first as? NSPopUpButton)
         XCTAssertEqual(menu.itemTitles, ["Add", "Frame", "Row", "Text", "Box", "Draw Rectangle"])
+        menu.selectItem(withTitle: "Draw Rectangle")
+        NSApp.sendAction(try XCTUnwrap(menu.action), to: menu.target, from: menu)
+        XCTAssertTrue(try XCTUnwrap(controller.editorViewController?.sceneCanvas?.canvas).drawingRectangle)
+        controller.editorViewController?.sceneCanvas?.canvas.cancelRectangle()
         let container = try XCTUnwrap(title.superview)
         var creationGroup: NSView = compact
         while let parent = creationGroup.superview, parent !== container { creationGroup = parent }

@@ -429,6 +429,42 @@ func TestRectangleAddAndResizeUndo(t *testing.T) {
 	}
 }
 
+func TestTabUsesMovedItemPosition(t *testing.T) {
+	f := newFixture(t)
+	f.s.Select([]*model.DiagramItem{f.a})
+	start := f.centre(f.a)
+	f.drag(start, geometry.Point{X: start.X + 80, Y: start.Y + 60}, 0)
+	want := f.a.X + f.paint(f.a).Width + 10
+	y := f.a.Y
+	f.key("Tab", 0)
+	item := f.s.Selection()[0]
+	if item.X != want || item.Y != y {
+		t.Fatalf("new item at (%v,%v), want (%v,%v)", item.X, item.Y, want, y)
+	}
+	if link := f.s.Element().Items[len(f.s.Element().Items)-1]; link.Source != f.a || link.Target != item {
+		t.Fatalf("new link has wrong endpoints: %+v", link)
+	}
+	if !f.s.SetProp("width", "140") {
+		t.Fatal("could not resize new item")
+	}
+	start = f.centre(item)
+	f.drag(start, geometry.Point{X: start.X + 70, Y: start.Y - 40}, 0)
+	want, y = item.X+f.paint(item).Width+10, item.Y
+	before := f.s.Text()
+	f.key("Tab", 0)
+	second := f.s.Selection()[0]
+	if second.X != want || second.Y != y {
+		t.Fatalf("second new item at (%v,%v), want (%v,%v)", second.X, second.Y, want, y)
+	}
+	if link := f.s.Element().Items[len(f.s.Element().Items)-1]; link.Source != item || link.Target != second {
+		t.Fatalf("second link has wrong endpoints: %+v", link)
+	}
+	f.s.Undo()
+	if f.s.Text() != before {
+		t.Fatal("one undo did not remove the second item and link")
+	}
+}
+
 func TestRectangleResizePreservesUnchangedAxis(t *testing.T) {
 	f := newFixture(t)
 	f.s.AddRectangle(geometry.Rect{X: 20, Y: 30, Width: 80, Height: 40})
@@ -632,6 +668,7 @@ func TestReadonlyCommands(t *testing.T) {
 	f.key("ArrowRight", 0)
 	f.key("ArrowRight", ModShift)
 	f.key("Tab", 0)
+	f.s.AddTopItem()
 	f.s.Align("leading")
 	f.s.Order(true)
 	f.s.PasteAsItem("x")

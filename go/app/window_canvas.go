@@ -133,17 +133,29 @@ func (v *Viewer) outlineKeys(t *g.TreeView) {
 	tree := t.Unwrap()
 	// The traversal would move the focus before the key reaches the key listener.
 	tree.AddListener(swt.Traverse, listenerFunc(func(e *swt.Event) {
-		if e.Detail == swt.TRAVERSE_TAB_NEXT {
+		if e.Detail != swt.TRAVERSE_TAB_NEXT || e.StateMask&swt.MODIFIER_MASK != 0 || v.session == nil || v.session.Readonly() || len(t.Selected()) != 1 {
+			return
+		}
+		if selected, ok := t.Selected()[0].Data().(*model.Element); ok && selected == v.state.Current {
 			e.Doit = false
 		}
 	}))
 	tree.AddKeyListener(swt.KeyListenerKeyPressedAdapter(func(e *swt.KeyEvent) {
-		if e.KeyCode != int32(swt.TAB) || v.session == nil || v.session.Readonly() {
+		if e.KeyCode != int32(swt.TAB) || e.StateMask&swt.MODIFIER_MASK != 0 || v.session == nil || v.session.Readonly() || len(t.Selected()) != 1 {
+			return
+		}
+		selected, ok := t.Selected()[0].Data().(*model.Element)
+		if !ok || selected != v.state.Current {
 			return
 		}
 		e.Doit = false
 		if v.sceneMode() {
+			old, before := v.selNodes, v.text
+			v.selNodes = nil
 			v.addSceneItem("Frame")
+			if v.text == before {
+				v.selNodes = old
+			}
 		} else {
 			v.session.AddTopItem()
 		}

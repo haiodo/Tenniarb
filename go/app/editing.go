@@ -219,6 +219,9 @@ func (v *Viewer) onKey(k *view.Key) {
 		return
 	}
 	name := KeyName(k.Code, k.Char)
+	if name == "Tab" && k.Mods.Shift {
+		return
+	}
 	if name == "Escape" && v.rectMode {
 		v.cancelRectangle()
 		return
@@ -242,7 +245,40 @@ func (v *Viewer) onKey(k *view.Key) {
 		v.sceneKey(name)
 		return
 	}
+	previous := v.session.Selection()
+	var selected *model.DiagramItem
+	if len(previous) == 1 {
+		selected = previous[0]
+	}
 	v.session.Key(editor.KeyEvent{Key: name, Mods: ModsOf(k.Mods)})
+	current := v.session.Selection()
+	if name != "Tab" || len(current) != 1 || current[0] == selected {
+		return
+	}
+	pl := v.classicPlaced(current[0])
+	if pl == nil {
+		return
+	}
+	cam := v.view.Compositor().Camera()
+	w, h := v.view.Canvas().Size()
+	x := (pl.X + v.sv.off.X - cam.Origin.X) * cam.Zoom
+	y := (pl.Y + v.sv.off.Y - cam.Origin.Y) * cam.Zoom
+	dx, dy := 0.0, 0.0
+	if x < 0 {
+		dx = x - 15
+	} else if right := x + pl.W*cam.Zoom - float64(w); right > 0 {
+		dx = right + 15
+	}
+	if y < 0 {
+		dy = y - 15
+	} else if bottom := y + pl.H*cam.Zoom - float64(h); bottom > 0 {
+		dy = bottom + 15
+	}
+	if dx != 0 || dy != 0 {
+		cam.Origin.X += dx / cam.Zoom
+		cam.Origin.Y += dy / cam.Zoom
+		v.setCamera(cam)
+	}
 }
 
 // onEdit opens the inline editor over an item: a line for the name and the value, a box for the body.

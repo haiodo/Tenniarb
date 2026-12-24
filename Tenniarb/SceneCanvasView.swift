@@ -30,6 +30,23 @@ func resizeHandleRects(_ box: NSRect) -> [NSRect] {
     ]
 }
 
+func drawResizeHandles(_ box: NSRect) {
+    let dark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    NSColor(calibratedWhite: dark ? 176 / 255 : 102 / 255, alpha: 1).setStroke()
+    for (index, rect) in resizeHandleRects(box).enumerated() {
+        let left = index.isMultiple(of: 2)
+        let bottom = index < 2
+        let x = left ? rect.minX + 0.75 : rect.maxX - 0.75
+        let y = bottom ? rect.minY + 0.75 : rect.maxY - 0.75
+        let path = NSBezierPath()
+        path.lineWidth = 1.5
+        path.move(to: NSPoint(x: left ? rect.maxX : rect.minX, y: y))
+        path.line(to: NSPoint(x: x, y: y))
+        path.line(to: NSPoint(x: x, y: bottom ? rect.maxY : rect.minY))
+        path.stroke()
+    }
+}
+
 func resizeLabelFrame(_ size: NSSize, near point: NSPoint, inside visible: NSRect) -> NSRect {
     let bounds = visible.insetBy(dx: 4, dy: 4)
     let width = min(size.width + 8, max(0, bounds.width))
@@ -1879,8 +1896,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
             path.stroke()
             if canResizeRectangle(pl) {
                 let box = viewRect(pl)
-                NSColor.systemBlue.setFill()
-                for rect in resizeHandleRects(box) { NSBezierPath(rect: rect).fill() }
+                drawResizeHandles(box)
             }
         }
         if resizingRectangle == nil, let start = rectangleStart, let end = rectangleCurrent {

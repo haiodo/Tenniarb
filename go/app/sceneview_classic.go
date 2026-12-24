@@ -366,9 +366,26 @@ func (sv *sceneView) selectionPicture(sel []string, green string, links ...*gfx.
 		selectorStroke(r, selectorPath(*sv.band, 0), selectorBlue, scale)
 	}
 	if sv.handles != nil {
-		for _, p := range resizeHandleCenters(*sv.handles, 1/scale) {
+		color := gfx.RGB(102, 102, 102)
+		if sv.handleDark {
+			color = gfx.RGB(176, 176, 176)
+		}
+		for i, p := range resizeHandleCenters(*sv.handles, 1/scale) {
 			s := sv.handleSize
-			r.FillRect(gfx.R(p.X-s/2, p.Y-s/2, s, s), selectorBlue)
+			width := 1.5 * scale
+			half := (s - width) / 2
+			sx, sy := -1.0, -1.0
+			if i == 1 || i == 2 {
+				sx = 1
+			}
+			if i == 2 || i == 3 {
+				sy = 1
+			}
+			path := &gfx.Path{}
+			path.MoveTo(p.X-sx*half, p.Y+sy*half)
+			path.LineTo(p.X+sx*half, p.Y+sy*half)
+			path.LineTo(p.X+sx*half, p.Y-sy*half)
+			r.StrokePath(path, gfx.StrokeStyle{Width: width, MiterLimit: 10}, color)
 		}
 		if sv.resizeLabel != "" {
 			font := gfx.Font{Size: sv.handleSize * 1.5}

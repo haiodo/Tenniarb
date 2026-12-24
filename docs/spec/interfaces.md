@@ -89,6 +89,8 @@
 
 ### DIST-02 Локальная сборка и установка
 
+- Цель Xcode по умолчанию использует нативную архитектуру `uname -m`, чтобы `make swift-run` и другие Swift-команды не выбирали неоднозначный destination. Проверка: `make -n swift-run` показывает `platform=macOS,arch=<uname -m>`.
+
 - `make app` собирает Go `.app`, `make go-mcp` собирает прокси и сервис, `make go-cli-install` и `make go-mcp-install` устанавливают бинарники в `GOBIN`. `make build` собирает Swift Debug через Xcode. `make web` собирает npm workspaces, `make embed` собирает бандл для браузера и интерактивного экспорта. Production использует `github.com/haiodo/gowt v0.16.6` из module cache; `replace github.com/haiodo/gowt => ../../gowt` удалён. Релиз обязан содержать используемые API `SetTitleVisible`, `SetInspectorContentFullHeight`, `SetInspectorEdgeLineVisible`, `ToolbarItemWidth`, исправления title visibility, full-height metrics, flat sidebar scroll material/backdrop и inspector edge line из [NAV-04a](workspace.md#nav-04a-карточки-рабочей-области-в-стиле-rex).
 - `tenniarb install [-dir DIR] [-mcp] [-codex|-claude|-opencode|-agents] [-log PATH] [-pprof ADDR] [-bin PATH]` ставит скилл и при запросе регистрирует MCP. `-dir` делает установку скилла в явную папку и несовместим с `-mcp`. Отдельные команды доступны в Go `Help > Install Agent Skill` и `Install MCP for Agents`.
 - `make install` устанавливает Go приложение на macOS, CLI, прокси, сервис, скилл и настройки MCP, завершает запущенные процессы. Черновики восстанавливаются через [жизненный цикл документа](workspace.md#doc-05-закрытие-выход-и-восстановление-после-сигнала). `make agent-install` ставит конфигурацию, `make skill-install` ставит скилл. Ошибку установки следует отличать от ошибки запуска уже зарегистрированного прокси.

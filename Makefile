@@ -2,7 +2,7 @@ PROJECT     := Tenniarb.xcodeproj
 SCHEME      := Tenniarb
 PERF_SCHEME := Tenniarb-Performance
 CONFIG      := Debug
-DEST        := platform=macOS
+DEST        := platform=macOS,arch=$(shell uname -m)
 DERIVED     := build
 NOSIGN      := CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM=""
 

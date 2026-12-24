@@ -491,6 +491,129 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         XCTAssertEqual(rectangle.props.first { $0.name == "pos" }?.text(1), "-20")
     }
 
+    func testLinkedTabUsesMovedAndResizedClassicItem() throws {
+        let document = try document("element Page { item First { pos 0 0; width 100; height 50 } }")
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.vc)
+        let window = try XCTUnwrap(controller.view.window)
+        let originalFrame = window.frame
+        defer { window.setFrame(originalFrame, display: false); window.orderOut(nil) }
+        window.setContentSize(NSSize(width: 1180, height: 764))
+        window.makeKeyAndOrderFront(nil)
+        window.layoutIfNeeded()
+        let ready = expectation(description: "window layout")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { ready.fulfill() }
+        wait(for: [ready], timeout: 2)
+        let view = try XCTUnwrap(controller.scene)
+        controller.worldTree.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        let element = try XCTUnwrap(controller.selectedElement)
+        let first = try XCTUnwrap(element.items.first)
+        let undo = try XCTUnwrap(document.undoManager)
+        let groupsByEvent = undo.groupsByEvent
+        undo.groupsByEvent = false
+        defer { undo.groupsByEvent = groupsByEvent }
+        view.zoomLevel = 2
+        view.setActiveItem(first)
+        view.needsDisplay = true
+        view.displayIfNeeded()
+        let tab = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
+        func dragEvent(_ point: NSPoint, dx: Int64, dy: Int64) throws -> NSEvent {
+            let screen = window.convertPoint(toScreen: view.convert(point, to: nil))
+            let event = try XCTUnwrap(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged,
+                mouseCursorPosition: screen, mouseButton: .left))
+            event.setIntegerValueField(.mouseEventDeltaX, value: dx)
+            event.setIntegerValueField(.mouseEventDeltaY, value: dy)
+            return try XCTUnwrap(NSEvent(cgEvent: event))
+        }
+        let panStart = NSPoint(x: 10, y: 10)
+        let panEnd = NSPoint(x: 40, y: 10)
+        view.mouseDown(with: try mouse(.leftMouseDown, panStart, in: view))
+        view.mouseDragged(with: try dragEvent(panEnd, dx: 30, dy: 0))
+        view.mouseUp(with: try mouse(.leftMouseUp, panEnd, in: view))
+        XCTAssertTrue(view.activeItems.first === first)
+        let box = try XCTUnwrap(view.scene?.drawables[first]?.getSelectorBounds())
+        let down = view.viewPoint(NSPoint(x: box.midX, y: box.midY))
+        let up = NSPoint(x: down.x + 80, y: down.y + 40)
+        let jitter = NSPoint(x: down.x + 2, y: down.y)
+        undo.beginUndoGrouping()
+        view.mouseDown(with: try mouse(.leftMouseDown, down, in: view))
+        view.mouseDragged(with: try dragEvent(jitter, dx: 2, dy: 0))
+        view.mouseUp(with: try mouse(.leftMouseUp, jitter, in: view))
+        undo.endUndoGrouping()
+        XCTAssertEqual(first.x, 0)
+        undo.beginUndoGrouping()
+        view.mouseDown(with: try mouse(.leftMouseDown, down, in: view))
+        let drag = try dragEvent(up, dx: 80, dy: -40)
+        XCTAssertEqual(drag.deltaX, 80)
+        view.mouseDragged(with: drag)
+        view.mouseUp(with: try mouse(.leftMouseUp, up, in: view))
+        undo.endUndoGrouping()
+        let movedX = first.x
+        let movedY = first.y
+        XCTAssertNotEqual(movedX, 0)
+        undo.beginUndoGrouping()
+        view.keyDown(with: tab)
+        undo.endUndoGrouping()
+        let second = try XCTUnwrap(view.activeItems.first)
+        XCTAssertEqual(second.x, movedX + 110, accuracy: 1)
+        XCTAssertEqual(second.y, movedY, accuracy: 1)
+        XCTAssertEqual(element.items.filter { $0.kind == .Link }.count, 1)
+        let drawn = expectation(description: "second item drawn")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { drawn.fulfill() }
+        wait(for: [drawn], timeout: 2)
+        window.displayIfNeeded()
+        let secondBox = try XCTUnwrap(view.scene?.drawables[second]?.getSelectorBounds())
+        let secondDown = view.viewPoint(NSPoint(x: secondBox.midX, y: secondBox.midY))
+        let secondUp = NSPoint(x: secondDown.x + 60, y: secondDown.y + 20)
+        let previousSecondX = second.x
+        undo.beginUndoGrouping()
+        view.mouseDown(with: try mouse(.leftMouseDown, secondDown, in: view))
+        view.mouseDragged(with: try dragEvent(secondUp, dx: 60, dy: -20))
+        view.mouseUp(with: try mouse(.leftMouseUp, secondUp, in: view))
+        undo.endUndoGrouping()
+        XCTAssertNotEqual(second.x, previousSecondX)
+        let secondMoved = expectation(description: "second item moved")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { secondMoved.fulfill() }
+        wait(for: [secondMoved], timeout: 2)
+        window.displayIfNeeded()
+        let movedBox = try XCTUnwrap(view.scene?.drawables[second]?.getSelectorBounds())
+        let viewBox = rectangleBetween(view.viewPoint(movedBox.origin), view.viewPoint(NSPoint(x: movedBox.maxX, y: movedBox.maxY)))
+        let handle = resizeHandleRects(viewBox)[3]
+        let corner = NSPoint(x: handle.midX, y: handle.midY)
+        let resized = NSPoint(x: corner.x + 40, y: corner.y + 20)
+        undo.beginUndoGrouping()
+        view.mouseDown(with: try mouse(.leftMouseDown, corner, in: view))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, resized, in: view))
+        view.mouseUp(with: try mouse(.leftMouseUp, resized, in: view))
+        undo.endUndoGrouping()
+        let width = try XCTUnwrap(second.properties.get("width")?.getFloat(1))
+        let zoom = view.zoomLevel
+        undo.beginUndoGrouping()
+        view.keyDown(with: tab)
+        undo.endUndoGrouping()
+        let third = try XCTUnwrap(view.activeItems.first)
+        XCTAssertEqual(third.x, second.x + CGFloat(width) + 10, accuracy: 1)
+        XCTAssertEqual(third.y, second.y, accuracy: 1)
+        XCTAssertEqual(element.items.filter { $0.kind == .Link }.count, 2)
+        let shown = expectation(description: "new item revealed")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { shown.fulfill() }
+        wait(for: [shown], timeout: 2)
+        window.displayIfNeeded()
+        let thirdBox = try XCTUnwrap(view.scene?.drawables[third]?.getBounds())
+        let point = view.viewPoint(NSPoint(x: thirdBox.maxX, y: thirdBox.midY))
+        XCTAssertLessThanOrEqual(point.x, view.bounds.maxX + 1)
+        XCTAssertEqual(view.zoomLevel, zoom)
+        undo.undo()
+        XCTAssertEqual(element.items.filter { $0.kind == .Link }.count, 1)
+        undo.undo()
+        undo.undo()
+        undo.undo()
+        XCTAssertEqual(element.items.filter { $0.kind == .Link }.count, 0)
+        undo.undo()
+        XCTAssertEqual(first.x, 0, accuracy: 1)
+    }
+
     func testClassicRectangleDragResizeAndUndo() throws {
         let document = try document("element Page { }")
         document.makeWindowControllers()

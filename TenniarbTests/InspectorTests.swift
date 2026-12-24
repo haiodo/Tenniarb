@@ -1744,6 +1744,111 @@ final class InspectorTests: SceneDocumentTestCase {
         XCTAssertTrue(field.superview === swatch.superview, "the swatch sits in the row of its field")
     }
 
+    func testColorPickerGridAndKeyboard() throws {
+        let picker = InspectorColorPicker(current: "black", recent: ["#123456"])
+        let root = picker.view
+        let input = try XCTUnwrap(view(root, "palette-input") as? NSTextField)
+        XCTAssertEqual(picker.cells.count, 126)
+        for cell in picker.cells {
+            let id = "palette:" + (cell.name.isEmpty ? "None" : cell.name)
+            let swatch = try XCTUnwrap(view(root, id))
+            XCTAssertGreaterThanOrEqual(swatch.frame.minY, input.frame.maxY)
+            XCTAssertEqual(swatch.frame.width, 14, accuracy: 0.1)
+            XCTAssertEqual(swatch.frame.height, 14, accuracy: 0.1)
+        }
+        XCTAssertEqual(InspectorColorPicker.parseInput(" FF00aa "), "#ff00aa")
+        XCTAssertEqual(InspectorColorPicker.parseInput("#12345678"), "#12345678")
+        XCTAssertEqual(InspectorColorPicker.parseInput("RED"), "red")
+        XCTAssertNil(InspectorColorPicker.parseInput("#12xz56"))
+        var chosen: String?
+        picker.onPick = { chosen = $0 }
+        let textView = NSTextView()
+        let previous = picker.cursor
+        XCTAssertTrue(picker.control(input, textView: textView, doCommandBy: #selector(NSResponder.moveRight(_:))))
+        XCTAssertEqual(picker.cursor, previous + 1)
+        input.stringValue = "123456"
+        NSApp.sendAction(try XCTUnwrap(input.action), to: picker, from: input)
+        XCTAssertEqual(chosen, "#123456")
+        XCTAssertFalse(picker.control(input, textView: textView, doCommandBy: #selector(NSResponder.moveLeft(_:))))
+        input.stringValue = ""
+        XCTAssertTrue(picker.control(input, textView: textView, doCommandBy: #selector(NSResponder.moveDown(_:))))
+        NSApp.sendAction(try XCTUnwrap(input.action), to: picker, from: input)
+        XCTAssertEqual(chosen, picker.cells[picker.cursor].name)
+        var cancelled = false
+        picker.onCancel = { cancelled = true }
+        XCTAssertTrue(picker.control(input, textView: textView, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+        XCTAssertTrue(cancelled)
+        let none = try XCTUnwrap(view(root, "palette:None") as? NSButton)
+        none.performClick(nil)
+        XCTAssertEqual(chosen, "")
+    }
+
+    func testColorPickerWritesAndUndoRestoresColor() throws {
+        let document = try document("element Screen { item Box { auto-layout abs; width 100; height 40; color #ffffff } }")
+        let canvas = try canvas(document)
+        canvas.select(try XCTUnwrap(path(in: canvas) { $0.src?.key == "Box" }))
+        let controls = inspector(document, canvas)
+        let column = controls.createView()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = column
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        func openPicker() throws -> InspectorColorPicker {
+            let swatch = try XCTUnwrap(view(column, "swatch:Fill.Color"))
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            swatch.mouseDown(with: event)
+            return try XCTUnwrap(controls.colorPopover?.contentViewController as? InspectorColorPicker)
+        }
+        var picker = try openPicker()
+        let moreButton = try XCTUnwrap(view(picker.view, "palette-more") as? NSButton)
+        XCTAssertFalse(moreButton.isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(moreButton.isEnabled)
+        XCTAssertTrue(picker.view.bounds.contains(moreButton.frame))
+        try XCTUnwrap(view(picker.view, "palette:red-500") as? NSButton).performClick(nil)
+        XCTAssertTrue(try XCTUnwrap(document.sceneText).contains("color red-500"))
+        document.undoManager?.undo()
+        canvas.show(document.sceneTree)
+        controls.refresh()
+        XCTAssertTrue(try XCTUnwrap(document.sceneText).contains("color #ffffff"))
+        let swatch = try XCTUnwrap(view(column, "swatch:Fill.Color"))
+        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: " ", charactersIgnoringModifiers: " ",
+            isARepeat: false, keyCode: 49))
+        XCTAssertTrue(swatch.acceptsFirstResponder)
+        swatch.keyDown(with: key)
+        XCTAssertTrue(try XCTUnwrap(controls.colorPopover).isShown)
+        controls.colorPopover?.close()
+        picker = try openPicker()
+        XCTAssertTrue(picker.cells.contains { $0.row == 7 && $0.name == "red-500" })
+        try XCTUnwrap(view(picker.view, "palette:None") as? NSButton).performClick(nil)
+        XCTAssertFalse(try XCTUnwrap(document.sceneText).contains("color #ffffff"))
+        document.undoManager?.undo()
+        canvas.show(document.sceneTree)
+        controls.refresh()
+        XCTAssertTrue(try XCTUnwrap(document.sceneText).contains("color #ffffff"))
+        picker = try openPicker()
+        picker.input.stringValue = "aabbcc"
+        NSApp.sendAction(try XCTUnwrap(picker.input.action), to: picker, from: picker.input)
+        XCTAssertTrue(try XCTUnwrap(document.sceneText).contains("color #aabbcc"))
+        document.undoManager?.undo()
+        canvas.show(document.sceneTree)
+        controls.refresh()
+        XCTAssertTrue(try XCTUnwrap(document.sceneText).contains("color #ffffff"))
+        picker = try openPicker()
+        try XCTUnwrap(view(picker.view, "palette-more") as? NSButton).performClick(nil)
+        let panel = NSColorPanel.shared
+        XCTAssertTrue(panel.isVisible)
+        panel.color = NSColor(srgbRed: 0.2, green: 0.4, blue: 0.6, alpha: 1)
+        controls.colorPanelChanged(panel)
+        panel.orderOut(nil)
+        XCTAssertTrue(try XCTUnwrap(document.sceneText).contains("color #336699"))
+        document.undoManager?.undo()
+        canvas.show(document.sceneTree)
+        controls.refresh()
+        XCTAssertTrue(try XCTUnwrap(document.sceneText).contains("color #ffffff"))
+    }
+
     /// A header folds its section, the rows of a folded section are hidden, and the column is shorter; the
     /// fold survives the column being built again for another selection.
     func testASectionFoldsAndStaysFolded() throws {

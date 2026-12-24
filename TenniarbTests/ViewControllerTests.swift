@@ -100,6 +100,19 @@ class ViewControllerTests: XCTestCase {
         XCTAssertGreaterThan(controller.worldTree.numberOfRows, 0, "The tree lists at least the root diagram")
     }
 
+    func testOutlineRestoresElementInReloadedModel() throws {
+        let (controller, _, diagram) = makeController()
+        let source = try XCTUnwrap(controller.worldTree.dataSource as? OutlineViewControllerDelegate)
+        let saved = try XCTUnwrap(source.outlineView(controller.worldTree, persistentObjectForItem: diagram.elements[0]))
+        XCTAssertTrue(PropertyListSerialization.propertyList(saved, isValidFor: .binary))
+
+        let (reopened, _, reopenedDiagram) = makeController()
+        let reopenedSource = try XCTUnwrap(reopened.worldTree.dataSource as? OutlineViewControllerDelegate)
+        let restored = reopenedSource.outlineView(reopened.worldTree, itemForPersistentObject: saved) as? Element
+        XCTAssertTrue(restored === reopenedDiagram.elements[0])
+        XCTAssertNil(reopenedSource.outlineView(reopened.worldTree, itemForPersistentObject: [["name": "Missing", "ordinal": 0]]))
+    }
+
     func testSelectingAnElementUpdatesTheScene() {
         let (controller, _, diagram) = makeController()
         let nested = diagram.elements[0]

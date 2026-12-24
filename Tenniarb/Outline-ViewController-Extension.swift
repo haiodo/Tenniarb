@@ -167,8 +167,6 @@ class OutlineViewControllerDelegate: NSObject, NSOutlineViewDataSource, NSOutlin
 
     init(_ controller: ViewController) {
         self.controller = controller
-        controller.worldTree.autosaveName = "tenniarb.worldTree"
-        controller.worldTree.autosaveExpandedItems = true
         controller.worldTree.registerForDraggedTypes([NSPasteboard.PasteboardType.string])
         super.init()
         controller.worldTree.menu = createMenu()
@@ -183,10 +181,8 @@ class OutlineViewControllerDelegate: NSObject, NSOutlineViewDataSource, NSOutlin
     }
 
     func keyDown(for event: NSEvent, _ outline: OutlineNSOutlineView) -> Bool {
-        if event.characters == "\t", controller.refuseSceneTextEdit() { return true }
-        if event.characters == "\t" {
-            self.controller.scene?.addNewItem(copyProps: event.modifierFlags.contains(.option))
-            self.controller.scene.window?.makeFirstResponder(self.controller.scene)
+        if event.keyCode == 48, event.modifierFlags.intersection([.shift, .control, .command, .option, .function]).isEmpty {
+            controller.addOutlineItem()
             return true
         }
         if event.characters == "\u{0D}" {
@@ -492,13 +488,27 @@ class OutlineViewControllerDelegate: NSObject, NSOutlineViewDataSource, NSOutlin
     }
 
     func outlineView(_ outlineView: NSOutlineView, persistentObjectForItem item: Any?) -> Any? {
-        if let el = item as? Element {
-            return el.id.uuidString
+        guard let root = controller.elementStore?.model, var element = item as? Element else { return nil }
+        var path: [[String: Any]] = []
+        while element !== root {
+            guard let parent = element.parent else { return nil }
+            let siblings = parent.elements.filter { $0.kind == .Element && $0.name == element.name }
+            guard let ordinal = siblings.firstIndex(where: { $0 === element }) else { return nil }
+            path.append(["name": element.name, "ordinal": ordinal])
+            element = parent
         }
-        return nil
+        return path.isEmpty ? nil : Array(path.reversed())
     }
 
     func outlineView(_ outlineView: NSOutlineView, itemForPersistentObject object: Any) -> Any? {
-        Swift.debugPrint(object)
+        guard let root = controller.elementStore?.model, let path = object as? [[String: Any]], !path.isEmpty else { return nil }
+        var element: Element = root
+        for component in path {
+            guard let name = component["name"] as? String, let ordinal = component["ordinal"] as? Int, ordinal >= 0 else { return nil }
+            let siblings = element.elements.filter { $0.kind == .Element && $0.name == name }
+            guard siblings.indices.contains(ordinal) else { return nil }
+            element = siblings[ordinal]
+        }
+        return element
     }
 }

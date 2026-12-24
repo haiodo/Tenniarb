@@ -80,6 +80,8 @@ final class InspectorController: NSObject, NSTextFieldDelegate, NSTextViewDelega
     private var collapsed: Set<String> = []
     /// The row the open colour panel writes into, nil when none is bound.
     private var colorPickTag: Int?
+    private(set) var colorPopover: NSPopover?
+    private var recentColors: [String] = []
     /// The selection path the controls were built for; a different one rebuilds them.
     private var shownSelection: [Int]?
     /// The classic selection: one item or link, and the element shown when no single one is selected.
@@ -2150,11 +2152,38 @@ final class InspectorController: NSObject, NSTextFieldDelegate, NSTextViewDelega
         }
     }
 
-    /// Opens the colour panel on the value of a swatch row; the panel writes its colour back through the
-    /// text path of the same row.
-    fileprivate func pickColor(tag: Int) {
+    /// Opens the palette on the value of a swatch row.
+    fileprivate func pickColor(tag: Int, anchor: NSView) {
         guard rows.indices.contains(tag) else { return }
+        closeColorPopover()
         colorPickTag = tag
+        let picker = InspectorColorPicker(current: rows[tag].text, recent: recentColors)
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = false
+        popover.contentViewController = picker
+        picker.onPick = { [weak self] color in
+            self?.closeColorPopover()
+            self?.applyPickedColor(color)
+        }
+        picker.onMore = { [weak self] in
+            self?.closeColorPopover()
+            self?.openColorPanel()
+        }
+        picker.onCancel = { [weak self] in self?.closeColorPopover() }
+        colorPopover = popover
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeFirstResponder(picker.input)
+    }
+
+    private func closeColorPopover() {
+        guard let popover = colorPopover else { return }
+        colorPopover = nil
+        if popover.isShown { popover.close() }
+    }
+
+    private func openColorPanel() {
+        guard let tag = colorPickTag, rows.indices.contains(tag) else { return }
         let panel = NSColorPanel.shared
         panel.setTarget(self)
         panel.setAction(#selector(colorPanelChanged(_:)))
@@ -2163,9 +2192,18 @@ final class InspectorController: NSObject, NSTextFieldDelegate, NSTextViewDelega
         panel.orderFront(nil)
     }
 
-    @objc fileprivate func colorPanelChanged(_ panel: NSColorPanel) {
+    @objc func colorPanelChanged(_ panel: NSColorPanel) {
+        applyPickedColor(InspectorController.colorText(panel.color))
+    }
+
+    private func applyPickedColor(_ color: String) {
         guard let tag = colorPickTag, rows.indices.contains(tag) else { return }
-        commitText(rows[tag], InspectorController.colorText(panel.color))
+        if !color.isEmpty {
+            recentColors.removeAll { $0 == color }
+            recentColors.insert(color, at: 0)
+            recentColors = Array(recentColors.prefix(8))
+        }
+        commitText(rows[tag], color)
     }
 
     /// The text a picked colour is written as: six hex digits, eight when it is not opaque.
@@ -2292,7 +2330,10 @@ private final class RowControl {
             var views: [NSView] = []
             if row.swatch {
                 let chip = ColorSwatchView(frame: .zero)
-                chip.onOpen = { [weak target] in target?.pickColor(tag: tag) }
+                chip.onOpen = { [weak target, weak chip] in
+                    guard let chip else { return }
+                    target?.pickColor(tag: tag, anchor: chip)
+                }
                 chip.identifier = NSUserInterfaceItemIdentifier(
                     "swatch:" + row.section + "." + row.label)
                 chip.toolTip = "Choose color"
@@ -2619,6 +2660,7 @@ private final class ColorSwatchView: NSView {
         slash.lineWidth = 1
         slash.strokeColor = NSColor(white: 0.5, alpha: 0.63).cgColor
         layer?.addSublayer(slash)
+        setAccessibilityRole(.button)
         paint()
     }
 
@@ -2649,4 +2691,194 @@ private final class ColorSwatchView: NSView {
     override func mouseDown(with event: NSEvent) {
         onOpen?()
     }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        if event.charactersIgnoringModifiers == " " || event.keyCode == 36 || event.keyCode == 76 {
+            onOpen?()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onOpen?()
+        return true
+    }
+}
+
+@MainActor
+final class InspectorColorPicker: NSViewController, NSTextFieldDelegate {
+    struct Cell {
+        let name: String
+        let column: Int
+        let row: Int
+    }
+
+    private static let hues = [
+        "gray", "red", "pink", "purple", "deep-purple", "indigo", "blue", "light-blue", "cyan", "teal",
+        "green", "light-green", "lime", "yellow", "amber", "orange", "deep-orange", "brown", "blue-grey",
+    ]
+    private static let shades = ["100", "200", "300", "500", "700", "900"]
+    private static let basics = ["black", "white", "gray", "red", "orange", "yellow", "green", "blue", "purple", "brown"]
+    private(set) var cells: [Cell] = []
+    private(set) var cursor = 0
+    private var current = -1
+    private var buttons: [InspectorPaletteCell] = []
+    let input = NSTextField()
+    var onPick: ((String) -> Void)?
+    var onMore: (() -> Void)?
+    var onCancel: (() -> Void)?
+
+    init(current: String, recent: [String]) {
+        super.init(nibName: nil, bundle: nil)
+        cells = [Cell(name: "", column: 0, row: 0)]
+        cells += Self.basics.enumerated().map { Cell(name: $0.element, column: $0.offset + 1, row: 0) }
+        for (row, shade) in Self.shades.enumerated() {
+            cells += Self.hues.enumerated().map { Cell(name: $0.element + "-" + shade, column: $0.offset, row: row + 1) }
+        }
+        cells += recent.prefix(8).enumerated().map { Cell(name: $0.element, column: $0.offset, row: 7) }
+        let value = current.lowercased()
+        self.current = cells.firstIndex { $0.name == value } ?? -1
+        if self.current < 0, let color = Scene.parseColor(value) {
+            self.current = cells.firstIndex { !$0.name.isEmpty && Scene.parseColor($0.name) == color } ?? -1
+        }
+        cursor = max(0, self.current)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func loadView() {
+        let hasRecent = cells.contains { $0.row == 7 }
+        let gridHeight: CGFloat = hasRecent ? 138 : 114
+        let width: CGFloat = 324
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: gridHeight + 42))
+        for (index, cell) in cells.enumerated() {
+            let y = gridHeight + 26 - CGFloat(cell.row * 16 + (cell.row == 7 ? 8 : 0))
+            let button = InspectorPaletteCell(frame: NSRect(x: 10 + CGFloat(cell.column * 16), y: y, width: 14, height: 14))
+            button.color = RowControl.swatchColor(cell.name)
+            button.marked = index == current
+            button.cursorHighlighted = index == cursor
+            button.identifier = NSUserInterfaceItemIdentifier("palette:" + (cell.name.isEmpty ? "None" : cell.name))
+            button.toolTip = cell.name.isEmpty ? "None" : cell.name
+            button.setAccessibilityLabel(button.toolTip)
+            button.tag = index
+            button.target = self
+            button.action = #selector(selectCell(_:))
+            button.onHover = { [weak self] in self?.setCursor(index) }
+            root.addSubview(button)
+            buttons.append(button)
+        }
+        input.frame = NSRect(x: 8, y: 8, width: 222, height: 24)
+        input.placeholderString = "#rrggbb or name"
+        input.identifier = NSUserInterfaceItemIdentifier("palette-input")
+        input.delegate = self
+        input.target = self
+        input.action = #selector(submit(_:))
+        root.addSubview(input)
+        let more = NSButton(title: "More...", target: self, action: #selector(morePressed(_:)))
+        more.frame = NSRect(x: 236, y: 7, width: 80, height: 26)
+        more.identifier = NSUserInterfaceItemIdentifier("palette-more")
+        root.addSubview(more)
+        view = root
+    }
+
+    static func parseInput(_ raw: String) -> String? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let digits = text.hasPrefix("#") ? String(text.dropFirst()) : text
+        if (digits.count == 6 || digits.count == 8),
+            digits.unicodeScalars.allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) }) {
+            return "#" + digits
+        }
+        guard !text.isEmpty, text.unicodeScalars.allSatisfy({
+            ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-"
+        }), Scene.parseColor(text) != nil else { return nil }
+        return text
+    }
+
+    @objc private func selectCell(_ sender: NSButton) { onPick?(cells[sender.tag].name) }
+    @objc private func morePressed(_ sender: NSButton) { onMore?() }
+    @objc private func submit(_ sender: NSTextField) {
+        let text = sender.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty {
+            onPick?(cells[cursor].name)
+        } else if let value = Self.parseInput(text) {
+            onPick?(value)
+        }
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        let text = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        input.textColor = text.isEmpty || Self.parseInput(text) != nil ? .controlTextColor : .systemRed
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        let dx: Int
+        let dy: Int
+        switch selector {
+        case #selector(NSResponder.moveLeft(_:)): dx = -1; dy = 0
+        case #selector(NSResponder.moveRight(_:)): dx = 1; dy = 0
+        case #selector(NSResponder.moveUp(_:)): dx = 0; dy = -1
+        case #selector(NSResponder.moveDown(_:)): dx = 0; dy = 1
+        case #selector(NSResponder.cancelOperation(_:)): onCancel?(); return true
+        default: return false
+        }
+        if dx != 0 && !input.stringValue.isEmpty { return false }
+        if dx != 0 {
+            setCursor(max(0, min(cells.count - 1, cursor + dx)))
+        } else {
+            let row = cells[cursor].row + dy
+            let col = cells[cursor].column
+            if let next = cells.indices.filter({ cells[$0].row == row }).min(by: {
+                abs(cells[$0].column - col) < abs(cells[$1].column - col)
+            }) { setCursor(next) }
+        }
+        return true
+    }
+
+    private func setCursor(_ index: Int) {
+        guard buttons.indices.contains(index) else { return }
+        buttons[cursor].cursorHighlighted = false
+        cursor = index
+        buttons[cursor].cursorHighlighted = true
+    }
+}
+
+@MainActor
+private final class InspectorPaletteCell: NSButton {
+    var color: NSColor?
+    var marked = false
+    var cursorHighlighted = false { didSet { needsDisplay = true } }
+    var onHover: (() -> Void)?
+
+    override func draw(_ dirtyRect: NSRect) {
+        let rect = bounds.insetBy(dx: 1, dy: 1)
+        (color ?? .controlBackgroundColor).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
+        NSColor.secondaryLabelColor.setStroke()
+        let border = NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2)
+        border.lineWidth = cursorHighlighted ? 2 : 0.5
+        border.stroke()
+        if color == nil {
+            let slash = NSBezierPath()
+            slash.move(to: NSPoint(x: 3, y: 3))
+            slash.line(to: NSPoint(x: bounds.width - 3, y: bounds.height - 3))
+            slash.stroke()
+        } else if marked {
+            let rgb = color?.usingColorSpace(.sRGB)
+            let brightness = (rgb?.redComponent ?? 0) * 0.299 + (rgb?.greenComponent ?? 0) * 0.587
+                + (rgb?.blueComponent ?? 0) * 0.114
+            (brightness > 0.5 ? NSColor.black : NSColor.white).setFill()
+            NSBezierPath(ovalIn: bounds.insetBy(dx: 5, dy: 5)).fill()
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { onHover?() }
 }

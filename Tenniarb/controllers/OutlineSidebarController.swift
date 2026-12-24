@@ -37,7 +37,7 @@ class OutlineSidebarController: NSObject {
     private(set) var itemsDelegate: SceneItemsDelegate?
 
     func createView() -> NSView {
-        let stackView = NSStackView()
+        let stackView = NSStackView(frame: NSRect(x: 0, y: 0, width: 264, height: 764))
         stackView.translatesAutoresizingMaskIntoConstraints = false
         stackView.orientation = .vertical
         stackView.alignment = .leading
@@ -46,12 +46,8 @@ class OutlineSidebarController: NSObject {
         self.containerView = stackView
 
         // Top toolbar box
-        let toolbarBox = NSBox()
+        let toolbarBox = NSView()
         toolbarBox.translatesAutoresizingMaskIntoConstraints = false
-        toolbarBox.boxType = .custom
-        toolbarBox.borderWidth = 0
-        toolbarBox.titlePosition = .noTitle
-        toolbarBox.fillColor = .clear
         stackView.addArrangedSubview(toolbarBox)
         toolbarBox.heightAnchor.constraint(equalToConstant: 30).isActive = true
         toolbarBox.widthAnchor.constraint(equalTo: stackView.widthAnchor).isActive = true
@@ -73,9 +69,9 @@ class OutlineSidebarController: NSObject {
         }
         toolbarControl.setToolTip("New Element", forSegment: 0)
         toolbarControl.setToolTip("Delete Element", forSegment: 1)
-        toolbarBox.contentView!.addSubview(toolbarControl)
-        toolbarControl.trailingAnchor.constraint(equalTo: toolbarBox.contentView!.trailingAnchor).isActive = true
-        toolbarControl.topAnchor.constraint(equalTo: toolbarBox.contentView!.topAnchor).isActive = true
+        toolbarBox.addSubview(toolbarControl)
+        toolbarControl.trailingAnchor.constraint(equalTo: toolbarBox.trailingAnchor, constant: -5).isActive = true
+        toolbarControl.topAnchor.constraint(equalTo: toolbarBox.topAnchor, constant: 5).isActive = true
         self.toolbar = toolbarControl
 
         let outlineScroll = NSScrollView()
@@ -109,12 +105,8 @@ class OutlineSidebarController: NSObject {
 
         // The items of the scene on the canvas, under the elements: go/app/items.go, second level of
         // navigation.
-        let itemsHeader = NSBox()
+        let itemsHeader = NSView()
         itemsHeader.translatesAutoresizingMaskIntoConstraints = false
-        itemsHeader.boxType = .custom
-        itemsHeader.borderWidth = 0
-        itemsHeader.titlePosition = .noTitle
-        itemsHeader.fillColor = .clear
         stackView.addArrangedSubview(itemsHeader)
         itemsHeader.heightAnchor.constraint(equalToConstant: 22).isActive = true
         itemsHeader.widthAnchor.constraint(equalTo: stackView.widthAnchor).isActive = true
@@ -129,10 +121,12 @@ class OutlineSidebarController: NSObject {
         mode.setToolTip("Items", forSegment: 0)
         mode.setToolTip("Components", forSegment: 1)
         mode.setAccessibilityLabel("Items and Components")
-        itemsHeader.contentView!.addSubview(mode)
-        mode.leadingAnchor.constraint(equalTo: itemsHeader.contentView!.leadingAnchor, constant: 6).isActive = true
-        mode.trailingAnchor.constraint(equalTo: itemsHeader.contentView!.trailingAnchor, constant: -6).isActive = true
-        mode.centerYAnchor.constraint(equalTo: itemsHeader.contentView!.centerYAnchor).isActive = true
+        itemsHeader.addSubview(mode)
+        mode.leadingAnchor.constraint(equalTo: itemsHeader.leadingAnchor, constant: 11).isActive = true
+        let modeTrailing = mode.trailingAnchor.constraint(equalTo: itemsHeader.trailingAnchor, constant: -11)
+        modeTrailing.priority = .defaultHigh
+        modeTrailing.isActive = true
+        mode.centerYAnchor.constraint(equalTo: itemsHeader.centerYAnchor).isActive = true
         self.itemsModeControl = mode
 
         // The picture of the component picked in the browser, above the rows it was picked from.

@@ -19,6 +19,7 @@ type drawnOp struct {
 	color      gfx.Color
 	shadow     gfx.Shadow
 	style      gfx.StrokeStyle
+	points     []gfx.Point
 	minX, minY float64
 	maxX, maxY float64
 }
@@ -36,6 +37,7 @@ func selectionOps(pic *gfx.Picture) []drawnOp {
 		}
 		if op.Path != nil {
 			d.minX, d.minY, d.maxX, d.maxY = pathBox(op.Path)
+			d.points = append([]gfx.Point(nil), op.Path.Pts...)
 		}
 		out = append(out, d)
 	}
@@ -130,11 +132,21 @@ func TestSelectionFrameAndHandlesKeepScreenSize(t *testing.T) {
 		centers := resizeHandleCenters(box, zoom)
 		for i, center := range centers {
 			op := ops[i+1]
-			if math.Abs((op.maxX-op.minX)*zoom-8) > 0.01 || math.Abs((op.maxY-op.minY)*zoom-8) > 0.01 || math.Abs((op.minX+op.maxX)/2-center.X) > 0.01 || math.Abs((op.minY+op.maxY)/2-center.Y) > 0.01 {
+			if op.kind != gfx.OpStroke || math.Abs(op.style.Width*zoom-1.5) > 0.01 || math.Abs((op.maxX-op.minX+op.style.Width)*zoom-8) > 0.01 || math.Abs((op.maxY-op.minY+op.style.Width)*zoom-8) > 0.01 || math.Abs((op.minX+op.maxX)/2-center.X) > 0.01 || math.Abs((op.minY+op.maxY)/2-center.Y) > 0.01 {
 				t.Fatalf("zoom %v handle %d: %+v, center %+v", zoom, i, op, center)
 			}
+			wantX, wantY := op.minX, op.minY
+			if i == 1 || i == 2 {
+				wantX = op.maxX
+			}
+			if i == 2 || i == 3 {
+				wantY = op.maxY
+			}
+			if len(op.points) != 3 || op.points[1].X != wantX || op.points[1].Y != wantY {
+				t.Fatalf("zoom %v handle %d has wrong corner: %v", zoom, i, op.points)
+			}
 		}
-		if gap := (frame.minX - ops[1].maxX) * zoom; math.Abs(gap-2) > 0.01 {
+		if gap := (frame.minX - ops[1].maxX - ops[1].style.Width/2) * zoom; math.Abs(gap-2) > 0.01 {
 			t.Fatalf("zoom %v: gap %v, want 2 pt", zoom, gap)
 		}
 		pl := &scene.Placed{X: 0, Y: 0, W: 50, H: 40, Free: true}

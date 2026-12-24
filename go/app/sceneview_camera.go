@@ -71,6 +71,7 @@ func (v *Viewer) selectionPicture() *gfx.Picture {
 	v.sv.selectionScale = 1
 	if v.view != nil {
 		v.sv.selectionScale = 1 / v.view.Compositor().Camera().Zoom
+		v.sv.handleDark = v.app.Dark()
 		if v.rectMode {
 			cam := v.view.Compositor().Camera()
 			p := gfx.Point{X: cam.Origin.X + 12*v.sv.selectionScale, Y: cam.Origin.Y + 24*v.sv.selectionScale}

@@ -288,6 +288,9 @@ func (s *Session) addItem(from *model.DiagramItem, copyProps bool) {
 	if s.opts.Readonly {
 		return
 	}
+	if from != nil {
+		s.pivotRightOf(from)
+	}
 	item := model.NewDiagramItem(model.ItemKindItem, s.untitled())
 	item.X, item.Y = s.pivot.X, s.pivot.Y
 	if copyProps && from != nil {

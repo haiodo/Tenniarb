@@ -120,6 +120,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
     var activeItems: [DiagramItem] = []
     private weak var inspectorItem: DiagramItem?
     private var inspectorSize: CGSize?
+    private weak var pendingLinkedReveal: DiagramItem?
 
     var dragElements: [DiagramItem] = []
     var onRectangleModeChange: ((Bool) -> Void)?
@@ -153,6 +154,8 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
     }
 
     var dragMap: [DiagramItem: CGPoint] = [:]
+    private var dragDelta = CGPoint.zero
+    private var dragPassedThreshold = false
 
     var lineToPoint: CGPoint?
     var lineTarget: DiagramItem?
@@ -537,7 +540,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
 
     /// Centres the first active item when its box is not all on the view, keeping the zoom, as go/app's
     /// revealItem: the history asks for it, a click does not.
-    func revealActiveItem() {
+    func revealActiveItem(minimal: Bool = false) {
         guard let item = activeItems.first, let dr = scene?.drawables[item] else { return }
         let box = dr.getBounds()
         let a = viewPoint(CGPoint(x: box.minX, y: box.minY))
@@ -547,6 +550,18 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
         let maxX = max(a.x, b.x)
         let maxY = max(a.y, b.y)
         guard minX < bounds.minX || minY < bounds.minY || maxX > bounds.maxX || maxY > bounds.maxY else { return }
+        if minimal {
+            let left = bounds.minX - minX + 15
+            let right = bounds.maxX - maxX - 15
+            let bottom = bounds.minY - minY + 15
+            let top = bounds.maxY - maxY - 15
+            let dx = minX < bounds.minX ? left : (maxX > bounds.maxX ? right : 0)
+            let dy = maxY > bounds.maxY ? top : (minY < bounds.minY ? bottom : 0)
+            ox += dx / zoomLevel
+            oy += dy / zoomLevel
+            needsDisplay = true
+            return
+        }
         ox = -box.midX
         oy = -box.midY
         needsDisplay = true
@@ -1315,8 +1330,11 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             let newEl = DiagramItem(kind: .Item, name: "Untitled \(createIndex)")
             self.createIndex += 1
 
-            newEl.x = pivotPoint.x
-            newEl.y = pivotPoint.y
+            let drawn = scene?.drawables[active]
+            let width = active.properties.get("width")?.getFloat(1).map(CGFloat.init)
+                ?? drawn?.getBounds().width ?? 100
+            newEl.x = active.x + width + 10
+            newEl.y = active.y
 
             if copyProps {
                 // Copy parent properties
@@ -1327,6 +1345,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
 
             self.store?.add(self.element!, source: active, target: newEl, undoManager: self.undoManager, refresh: self.scheduleRedraw)
             self.setActiveItem(newEl)
+            pendingLinkedReveal = newEl
             scheduleRedraw()
         }
     }
@@ -1975,23 +1994,19 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             self.lineTarget = nil
             scheduleRedraw()
         } else {
-            // Check if up/down interval is appropriate for dragging.
-
-            let now = Date()
-
-            if let down = self.downDate {
-                if now.timeIntervalSince(down).isLess(than: 0.2) {
-
-                    let drawables = findElement(x: self.x, y: self.y)
-                    if drawables.count == 0 {
-                        self.setActiveItem(nil)
-                        self.scene?.selectionBox = nil
-                    }
-
-                    showPopup()
-                    self.mode = .Normal
-                    return
+            // A click remains a click until the pointer moves three screen points.
+            if !dragPassedThreshold {
+                let drawables = findElement(x: self.x, y: self.y)
+                if drawables.count == 0 {
+                    self.setActiveItem(nil)
+                    self.scene?.selectionBox = nil
                 }
+                dragMap.removeAll()
+                dragElements.removeAll()
+                mouseDownState = false
+                showPopup()
+                self.mode = .Normal
+                return
             }
 
             var ops: [ElementOperation] = []
@@ -2021,8 +2036,6 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
         NSCursor.arrow.set()
         showPopup()
     }
-
-    var downDate: Date? = nil
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)  // the C key reaches the canvas
@@ -2058,7 +2071,8 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             }
         }
 
-        self.downDate = Date()
+        dragDelta = .zero
+        dragPassedThreshold = false
         self.commentPress = false
 
         if self.mode == .Editing {
@@ -2257,6 +2271,16 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
         }
 
         if self.dragElements.count > 0 {
+            var delta = CGPoint(x: event.deltaX, y: event.deltaY)
+            if self.mode != .LineDrawing {
+                dragDelta.x += delta.x
+                dragDelta.y += delta.y
+                if !dragPassedThreshold {
+                    guard hypot(dragDelta.x, dragDelta.y) >= 3 else { return }
+                    dragPassedThreshold = true
+                    delta = dragDelta
+                }
+            }
             var newPositions: [DiagramItem: CGPoint] = [:]
 
             for de in dragElements {
@@ -2269,7 +2293,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
                     scheduleRedraw()
                 } else {
                     if let pos = self.dragMap[de], de.kind == .Item || self.dragElements.count == 1, let dde = self.scene?.drawables[de] {
-                        let newPos = CGPoint(x: pos.x + event.deltaX / zoomLevel, y: pos.y - event.deltaY / zoomLevel)
+                        let newPos = CGPoint(x: pos.x + delta.x / zoomLevel, y: pos.y - delta.y / zoomLevel)
                         self.dragMap[de] = newPos
 
                         var viewPos = CGPoint(x: newPos.x, y: newPos.y)
@@ -2303,6 +2327,9 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
                 scheduleRedraw(invalidRect: newDirty.insetBy(dx: -20, dy: -20))
             }
         } else {
+            dragDelta.x += event.deltaX
+            dragDelta.y += event.deltaY
+            if hypot(dragDelta.x, dragDelta.y) >= 3 { dragPassedThreshold = true }
             ox += event.deltaX / zoomLevel
             oy -= event.deltaY / zoomLevel
 
@@ -2602,6 +2629,13 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             context.scaleBy(x: zoomLevel, y: zoomLevel)
 
             scene.layout(sceneBounds, sceneDirty)
+            if let pending = pendingLinkedReveal, pending === activeItems.first, scene.drawables[pending] != nil {
+                pendingLinkedReveal = nil
+                DispatchQueue.main.async { [weak self, weak pending] in
+                    guard let self, pending === self.activeItems.first else { return }
+                    self.revealActiveItem(minimal: true)
+                }
+            }
             let item = activeItems.count == 1 ? activeItems.first : nil
             let size = item.flatMap { scene.drawables[$0]?.getBounds().size }
             if item !== inspectorItem || size != inspectorSize {
@@ -2622,9 +2656,8 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             item.properties.get("rotate") == nil, let drawable = scene?.drawables[item] as? ItemDrawable,
             drawable is RoundBox || drawable is CircleBox || drawable is EmptyBox {
             let box = drawable.getSelectorBounds()
-            NSColor.systemBlue.setFill()
             let viewBox = rectangleBetween(viewPoint(box.origin), viewPoint(CGPoint(x: box.maxX, y: box.maxY)))
-            for rect in resizeHandleRects(viewBox) { NSBezierPath(rect: rect).fill() }
+            drawResizeHandles(viewBox)
         }
         if resizingRectangle == nil, let start = rectangleStart, let end = rectangleCurrent {
             NSColor.systemBlue.setStroke()
@@ -2702,6 +2735,15 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
 
     @objc public func zoomOut(_ sender: NSMenuItem?) {
         zoomLevel *= 0.75
+        scheduleRedraw()
+    }
+
+    func zoomToFit() {
+        guard let box = scene?.getBounds(), box.width > 0, box.height > 0,
+            bounds.width > 0, bounds.height > 0 else { return }
+        zoomLevel = min(64, max(0.02, min(bounds.width / box.width, bounds.height / box.height) * 0.9))
+        ox = -box.midX
+        oy = -box.midY
         scheduleRedraw()
     }
 

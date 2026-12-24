@@ -20,6 +20,10 @@ import Cocoa
 import Tenn
 import UniformTypeIdentifiers
 
+private final class PaneSplitView: NSSplitView {
+    override func drawDivider(in rect: NSRect) {}
+}
+
 class ViewController: NSViewController, IElementModelListener, NSMenuItemValidation, NSSplitViewDelegate, NSTextViewDelegate {
 
     override func viewDidLayout() {
@@ -121,9 +125,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
     var operationBox: OperationController?
 
-    var exportMgr = ExportManager()
 
-    @IBOutlet weak var exportSegments: NSSegmentedCell!
 
     // MARK: - Component Controllers
     var outlineSidebarController: OutlineSidebarController!
@@ -182,7 +184,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
         // Main split view (left: outline, right: editor)
         // Use constraints with proper frame to avoid zero-size issues
-        let splitView = NSSplitView(frame: initialFrame)
+        let splitView = PaneSplitView(frame: initialFrame)
         splitView.translatesAutoresizingMaskIntoConstraints = false
         splitView.isVertical = true
         splitView.dividerStyle = .thin
@@ -202,7 +204,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         splitView.addArrangedSubview(leftPanel)
 
         // Right split view (editor + properties)
-        let rightSplitView = NSSplitView()
+        let rightSplitView = PaneSplitView()
         rightSplitView.translatesAutoresizingMaskIntoConstraints = false
         rightSplitView.isVertical = false
         rightSplitView.dividerStyle = .thin
@@ -211,7 +213,17 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         // The inspector of a scene: the third column, next to the editor and the code.
         inspectorController = InspectorController()
         let inspectorPanel = inspectorController.createView()
-        let inspectorCard = workspaceCard(inspectorPanel, background: .windowBackgroundColor)
+        let inspectorContent = NSStackView()
+        inspectorContent.orientation = .vertical
+        inspectorContent.alignment = .centerX
+        inspectorContent.spacing = 0
+        inspectorContent.translatesAutoresizingMaskIntoConstraints = false
+        let header = inspectorHeader()
+        inspectorContent.addArrangedSubview(header)
+        inspectorContent.addArrangedSubview(inspectorPanel)
+        header.widthAnchor.constraint(equalTo: inspectorContent.widthAnchor).isActive = true
+        inspectorPanel.widthAnchor.constraint(equalTo: inspectorContent.widthAnchor).isActive = true
+        let inspectorCard = workspaceCard(inspectorContent, background: .windowBackgroundColor)
         splitView.addArrangedSubview(inspectorCard)
 
         // Configure split view behavior
@@ -241,7 +253,6 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         self.toolsSegmentedControl = outlineSidebarController.toolbar
         self.worldTree = outlineSidebarController.outlineView
         self.textView = propertiesPanelController.textView
-        self.exportSegments = editorViewController.exportSegments
         self.zoomLabel = editorViewController.zoomLabel
 
         // Set initial split positions
@@ -268,6 +279,56 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     private weak var codeCard: NSView?
     private var savedSidebarWidth: CGFloat?
     private var adjustingSidebar = false
+    private var inspectorHidden = false
+    private var savedInspectorWidth: CGFloat = InspectorController.width
+    private weak var inspectorSearchButton: NSButton?
+    private weak var inspectorCodeButton: NSButton?
+
+    private func inspectorHeader() -> NSView {
+        let header = NSView()
+        header.translatesAutoresizingMaskIntoConstraints = false
+        header.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        let search = NSButton()
+        let code = NSButton()
+        let inspector = NSButton()
+        search.target = self
+        search.action = #selector(showSearchBox(_:))
+        code.target = self
+        code.action = #selector(toggleSceneCode(_:))
+        inspector.target = self
+        inspector.action = #selector(toggleInspector(_:))
+        for (button, label, symbol) in [(search, "Search", "magnifyingglass"), (code, "Toggle Code", "rectangle.bottomthird.inset.filled"),
+                                        (inspector, "Toggle Inspector", "sidebar.right")] {
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+            button.imagePosition = .imageOnly
+            button.isBordered = false
+            button.toolTip = label
+            button.setAccessibilityLabel(label)
+            button.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        }
+        inspectorSearchButton = search
+        inspectorCodeButton = code
+        let controls = NSStackView(views: [search, code, inspector])
+        controls.orientation = .horizontal
+        controls.spacing = 2
+        controls.translatesAutoresizingMaskIntoConstraints = false
+        header.addSubview(controls)
+        NSLayoutConstraint.activate([
+            controls.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -6),
+            controls.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+        ])
+        return header
+    }
+
+    @objc private func toggleInspector(_ sender: Any?) {
+        guard let split = mainSplitView, split.arrangedSubviews.count > 2 else { return }
+        if !inspectorHidden { savedInspectorWidth = split.arrangedSubviews[2].frame.width }
+        inspectorHidden.toggle()
+        inspectorController.containerView.isHidden = inspectorHidden
+        inspectorSearchButton?.isHidden = inspectorHidden
+        inspectorCodeButton?.isHidden = inspectorHidden
+        split.setPosition(split.bounds.width - (inspectorHidden ? 44 : savedInspectorWidth), ofDividerAt: 1)
+    }
 
     private func workspaceCard(_ content: NSView, background: NSColor) -> NSView {
         let wrapper = NSView()
@@ -326,7 +387,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         if splitView == mainSplitView {
             // Maximum left panel width, and the room the inspector keeps at the last divider
             if dividerIndex == 0 { return 400 }
-            return splitView.bounds.width - InspectorController.minWidth
+            return splitView.bounds.width - (inspectorHidden ? 44 : InspectorController.minWidth)
         } else if splitView == editorSplitView {
             // Maximum height for editor area, leaving at least 50px for text
             return splitView.frame.height - 50
@@ -355,6 +416,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         editorViewController.setupExportMenu(viewController: self)
         inspectorController.attach(canvas: editorViewController.sceneCanvas?.canvas, document: document)
         editorViewController.showScene(sceneTree)
+        inspectorSearchButton?.isEnabled = sceneTree == nil
         reloadSceneItems()
         installComments()
         installNavigationHistory()
@@ -378,12 +440,6 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         if elementStore != nil && self.scene != nil {
             setElementModel(elementStore: elementStore!)
         }
-
-        exportMgr.setViewController(self)
-
-        let exportMenu = exportMgr.createMenu()
-
-        exportSegments.setMenu(exportMenu, forSegment: 0)
 
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(darkModeChanged), name: NSNotification.Name(rawValue: "AppleInterfaceThemeChangedNotification"),
@@ -470,7 +526,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         scene.selectAllByKind(kind: ItemKind.Link)
     }
 
-    @IBAction func showSearchBox(_ sender: NSMenuItem) {
+    @IBAction func showSearchBox(_ sender: Any?) {
         if let active = self.selectedElement {
             hideSearchBox()
 
@@ -559,7 +615,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     }
 
     @objc func zoomToFitAction(_ sender: Any?) {
-        editorViewController?.shownCanvas?.zoomToFit(nil)
+        if let canvas = editorViewController?.shownCanvas { canvas.zoomToFit(nil) } else { scene?.zoomToFit() }
     }
 
     @objc func zoomToSelectionAction(_ sender: Any?) {
@@ -680,6 +736,26 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         addSceneNode(kind: kind.title, body: kind.body)
     }
 
+    func addOutlineItem() {
+        guard let document, worldTree.selectedRow >= 0,
+            let selected = worldTree.item(atRow: worldTree.selectedRow) as? Element,
+            selected === selectedElement else { return }
+        if let file = document.fileURL, !FileManager.default.isWritableFile(atPath: file.path) { return }
+        if sceneTree != nil {
+            guard selectedSceneElementNode != nil else { return }
+            let before = document.sceneText
+            let kind = ViewController.sceneAddKinds[0]
+            addSceneNode(kind: kind.title, body: kind.body, forceScreen: true)
+            if document.sceneText != before, let canvas = editorViewController?.shownCanvas {
+                canvas.window?.makeFirstResponder(canvas)
+            }
+        } else {
+            guard scene.element === selected, scene.store != nil else { return }
+            scene.addTopItem()
+            scene.window?.makeFirstResponder(scene)
+        }
+    }
+
     /// The node a new item goes into: the selected item or use, else the element the canvas shows. A part
     /// of an instance is not a target: its use defines the component for every instance.
     static func sceneAddTarget(selected: Scene.Node?, isPart: Bool, screen: Scene.Node) -> Scene.Node {
@@ -689,7 +765,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
     /// Writes a new item of kind as a child of the selected item, use or element, as go/app's addSceneItem:
     /// only a child of the element gets a free place, one undo step.
-    private func addSceneNode(kind: String, body: String) {
+    private func addSceneNode(kind: String, body: String, forceScreen: Bool = false) {
         guard let document, let canvas = editorViewController?.sceneCanvas?.canvas, let screen = canvas.screenNode
         else { return }
         guard screen.kind == .element else {
@@ -700,7 +776,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             canvas.setMessage("Screens and components go into a scene element: this element is classic.")
             return
         }
-        let target = ViewController.sceneAddTarget(
+        let target = forceScreen ? screen : ViewController.sceneAddTarget(
             selected: canvas.selectedNode, isPart: canvas.part(at: canvas.selection) != nil, screen: screen)
         let spot = target === screen ? canvas.freeSpot() : nil
         do {
@@ -746,7 +822,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             }
             if action == #selector(toggleSceneCode(_:)) {
                 menuItem.state = sceneCodeVisible ? .on : .off
-                return sceneTree != nil
+                return true
             }
             if action == #selector(exportPagesPNG(_:)) || action == #selector(exportPagesPDF(_:)) {
                 return document != nil && selectedElement != nil
@@ -760,7 +836,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                 return true
             }
             if action == #selector(self.showSearchBox(_:)) {
-                return true
+                return sceneTree == nil
             }
             if action == #selector(navigateBack(_:)) {
                 return navigation.can(-1, valid: navigationValid)
@@ -793,7 +869,10 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             if action == #selector(selectAllLinks) || action == #selector(selectAllItemsKind) {
                 return true
             }
-            if action == #selector(self.zoomToFitAction(_:)) || action == #selector(self.zoomToSelectionAction(_:)) {
+            if action == #selector(self.zoomToFitAction(_:)) {
+                return editorViewController?.shownCanvas != nil || (!isSceneTextDocument && selectedElement != nil)
+            }
+            if action == #selector(self.zoomToSelectionAction(_:)) {
                 return editorViewController?.shownCanvas != nil
             }
             if action == #selector(self.editTitle(_:)) || action == #selector(self.editBody(_:)) || action == #selector(self.editValue(_:))
@@ -1299,6 +1378,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     /// Puts the canvas of a scene document in the window, or the classic one when tree is nil.
     func setSceneTree(_ tree: Scene.Tree?) {
         sceneTree = tree
+        inspectorSearchButton?.isEnabled = tree == nil
         if isViewLoaded {
             textViewDelegate?.changes += 1
             textView.delegate = tree == nil ? textViewDelegate : self
@@ -1307,7 +1387,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
                 sceneCodeNode = nil
                 textView.isEditable = true
             }
-            codeCard?.isHidden = tree != nil && !sceneCodeVisible
+            codeCard?.isHidden = !sceneCodeVisible
             if tree == nil, let delegate = textViewDelegate {
                 delegate.setTextValue(delegate.element, delegate.diagramItem, force: true)
             }
@@ -1320,7 +1400,6 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     }
 
     @objc func toggleSceneCode(_ sender: Any?) {
-        guard sceneTree != nil else { return }
         sceneCodeVisible.toggle()
         codeCard?.isHidden = !sceneCodeVisible
         if sceneCodeVisible { refreshSceneCode() }
@@ -2615,6 +2694,8 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         inspectorController?.showClassic(items: scene.activeItems, element: self.selectedElement)
 
         worldTree.reloadData()
+        worldTree.autosaveName = "tenniarb.worldTree"
+        worldTree.autosaveExpandedItems = true
         // Expand all top level elements
 
         self.updateWindowTitle()

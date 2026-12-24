@@ -677,6 +677,11 @@ func TestResizeHandlesAtZoom(t *testing.T) {
 			t.Fatalf("%s: wheel did not zoom or lost selection: %+v", profile.name, h.state())
 		}
 		a.Shot(profile.name + "-wheel")
+		a.State("command", "name", "appearance", "mode", "dark")
+		a.Settle()
+		a.Shot(profile.name + "-dark")
+		a.State("command", "name", "appearance", "mode", "light")
+		a.Settle()
 	}
 }
 
@@ -877,5 +882,145 @@ func TestDrawRectangleAfterLinkedItem(t *testing.T) {
 	a.Settle()
 	if len(h.scene()["Rectangle_2"].Box) != 0 {
 		t.Fatal("undo left the edge rectangle")
+	}
+}
+
+func TestOutlineTabCreatesItems(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	menu(a, "New")
+	a.Settle()
+	a.State("command", "name", "close-others")
+	a.Settle()
+	before := h.text()
+	a.Find(qa.ID("outline")).Focus()
+	a.Key("Tab")
+	a.Settle()
+	if h.text() != before {
+		t.Fatalf("Tab without a selected element changed the document: %s", h.text())
+	}
+	a.Find(qa.Text("Unnamed diagram").In(qa.ID("outline"))).Click()
+	a.Settle()
+	before = h.text()
+	a.Key("Shift+Tab")
+	a.Settle()
+	if h.text() != before {
+		t.Fatalf("Shift-Tab changed document: %s", h.text())
+	}
+	a.Find(qa.Text("Unnamed diagram").In(qa.ID("outline"))).Click()
+	a.Find(qa.ID("outline")).Focus()
+	a.Key("Tab")
+	a.Settle()
+	m := model.ReadTenn(h.text())
+	if len(m.Elements) != 1 || len(m.Elements[0].Items) != 1 || m.Elements[0].Items[0].IsLink() {
+		t.Fatalf("outline Tab did not add one item: %s", h.text())
+	}
+	created := h.text()
+	a.Find(qa.ID("insp-name")).Focus()
+	a.Key("Tab")
+	a.Settle()
+	if h.text() != created {
+		t.Fatalf("Tab from text field changed document: %s", h.text())
+	}
+	a.Find(qa.ID("items")).Focus()
+	a.Key("Tab")
+	a.Settle()
+	if h.text() != created {
+		t.Fatalf("Tab from Items changed document: %s", h.text())
+	}
+	menu(a, "Undo")
+	a.Settle()
+	if h.text() != before {
+		t.Fatalf("outline Tab undo: %s", h.text())
+	}
+	menu(a, "New")
+	a.Settle()
+	a.State("command", "name", "close-others")
+	a.Settle()
+	a.Find(qa.ID("create-screen")).Click()
+	a.Find(qa.Selector{Class: "MenuItem", Text: "Desktop 1440 x 900"}.In(qa.ID("create-screen-menu"))).Click()
+	a.Settle()
+	before = h.text()
+	a.Find(qa.Text("Unnamed diagram").In(qa.ID("outline"))).Click()
+	a.Settle()
+	a.Key("Tab")
+	a.Settle()
+	if st := h.state(); len(st.Nodes) != 1 || st.Nodes[0] != "Frame" {
+		t.Fatalf("outline Tab did not add a top-level Frame: %+v\n%s", st, h.text())
+	}
+	a.Shot("outline-scene-tab")
+	a.Key("Esc")
+	menu(a, "Undo")
+	a.Settle()
+	if h.text() != before {
+		t.Fatalf("scene outline Tab undo: %s", h.text())
+	}
+}
+
+func TestTabAfterMoveAndResize(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	menu(a, "New")
+	a.Settle()
+	a.State("command", "name", "close-others")
+	a.Settle()
+	a.Find(qa.ID("create-item")).Click()
+	a.Settle()
+	menu(a, "Zoom In")
+	menu(a, "Zoom In")
+	a.Settle()
+	canvas := a.Find(qa.ID("canvas"))
+	for i, names := range [][2]string{{"Untitled_1", "Untitled_2"}, {"Untitled_2", "Untitled_3"}} {
+		box := h.scene()[names[0]].Box
+		if len(box) != 4 {
+			t.Fatalf("missing %s: %v", names[0], h.scene())
+		}
+		if i == 1 {
+			canvas.DragTo(box[0]+box[2]+11, box[1]+box[3]+11, box[0]+box[2]+41, box[1]+box[3]+31)
+			a.Settle()
+			box = h.scene()[names[0]].Box
+		}
+		canvas.DragTo(box[0]+box[2]/2, box[1]+box[3]/2, box[0]+box[2]/2-80, box[1]+box[3]/2-45)
+		a.Settle()
+		fromBefore := h.scene()[names[0]].Box
+		zoom := h.state().Zoom
+		before := h.text()
+		canvas.Focus()
+		a.Key("Tab")
+		a.Settle()
+		from, to := h.scene()[names[0]].Box, h.scene()[names[1]].Box
+		if len(from) != 4 || len(to) != 4 || math.Abs(to[0]-(from[0]+from[2])-10*h.state().Zoom) > 2 || math.Abs(to[1]-from[1]) > 2 {
+			t.Fatalf("after move %s -> %s: %v -> %v, zoom %v", names[0], names[1], from, to, h.state().Zoom)
+		}
+		width, height := float64(canvas.Node().Bounds[2]), float64(canvas.Node().Bounds[3])
+		if to[0] < -1 || to[1] < -1 || to[0]+to[2] > width+1 || to[1]+to[3] > height+1 || h.state().Zoom != zoom {
+			t.Fatalf("new item outside canvas or zoom changed: %v, canvas %v x %v, zoom %v", to, width, height, h.state().Zoom)
+		}
+		wantShift := fromBefore[0] + fromBefore[2] + 10*zoom + to[2] - width
+		if wantShift > 0 {
+			wantShift += 15
+		} else {
+			wantShift = 0
+		}
+		if math.Abs((fromBefore[0]-from[0])-wantShift) > 2 {
+			t.Fatalf("camera did not move minimally: from %v to %v, want shift %v", fromBefore, from, wantShift)
+		}
+		if len(editor(t, a).Links) != i+1 {
+			t.Fatalf("missing link after Tab: %+v", editor(t, a).Links)
+		}
+		a.Shot("tab-after-move-" + names[1])
+		if i == 1 {
+			menu(a, "Undo")
+			a.Settle()
+			if h.text() != before {
+				t.Fatalf("undo did not remove the last item and link: %s", h.text())
+			}
+		}
 	}
 }
