@@ -90,6 +90,36 @@ type viewerState struct {
 	Frame              []int
 }
 
+func TestFeatureMapScreenshot(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" || os.Getenv("GOWT_QA_ARTIFACTS") == "" {
+		t.Skip("set GOWT_GUI_TEST and GOWT_QA_ARTIFACTS to capture the feature map")
+	}
+	path, err := filepath.Abs("../../tenniarb.tenn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	h.open(path)
+	a.State("command", "name", "close-others")
+	a.State("command", "name", "window-size", "width", 1500, "height", 950)
+	a.State("select", "path", path, "element", []string{"Tenniarb", "MVP"}, "nodes", []string{})
+	a.State("command", "name", "toolbar", "item", "fit")
+	a.Settle()
+	st := editor(t, a)
+	if st.Path != path || !slices.Equal(st.Element, []string{"Tenniarb", "MVP"}) || len(st.Selection) != 0 || st.Popover {
+		t.Fatalf("unexpected feature map state: %+v", st)
+	}
+	canvas := state(t, a).Canvas
+	for _, name := range []string{"Tenniarb", "UI", "Model", "Quality"} {
+		box, ok := st.Screen[name]
+		if !ok || len(box) != 4 || box[0] < 0 || box[1] < 0 || box[0]+box[2] > float64(canvas[0]) || box[1]+box[3] > float64(canvas[1]) {
+			t.Fatalf("%s is outside the canvas %v: %v", name, canvas, box)
+		}
+	}
+	a.Shot("tenniarb-mvp")
+}
+
 // emptyPoint is a canvas point no item covers: a click there clears the selection, a right click opens
 // the menu of the canvas. The view keeps the zoom when elements are switched, so a corner is not always
 // empty.

@@ -170,7 +170,7 @@ GO_TAGS :=
 endif
 
 run: ## Run the Go app from the checkout, no install
-	cd go && CGO_ENABLED=$(GO_CGO) go run $(GO_TAGS) -ldflags '$(GO_LDFLAGS)' ./cmd/tenniarb
+	cd go && CGO_ENABLED=$(GO_CGO) go run $(GO_TAGS) -ldflags '$(GO_LDFLAGS)' ./cmd/tenniarb $(ARGS)
 
 app: $(EMBED) ## Go app for this machine: build/go/app/Tenniarb.app on macOS, build/go/app/tenniarb elsewhere (unsigned); CGO=0 for purego
 	rm -rf $(GOPKG)/app && mkdir -p $(GOPKG)/app
