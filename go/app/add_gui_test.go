@@ -3,6 +3,8 @@
 package app_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -653,6 +655,22 @@ func TestResizeHandlesAtZoom(t *testing.T) {
 		a.Settle()
 		if math.Abs(h.state().Zoom-1) > 0.001 {
 			t.Fatalf("%s: reset zoom is %v", profile.name, h.state().Zoom)
+		}
+		box = h.scene()["A"].Box
+		for i, point := range [][2]float64{
+			{box[0] - 11, box[1] - 11}, {box[0] + box[2] + 11, box[1] - 11},
+			{box[0] + box[2] + 11, box[1] + box[3] + 11}, {box[0] - 11, box[1] + box[3] + 11},
+		} {
+			canvas.Pointer(qa.PointerEvent{Kind: "move", X: point[0], Y: point[1]})
+			a.Settle()
+			var state struct {
+				ResizeHover  int  `json:"resizeHover"`
+				ResizeCursor bool `json:"resizeCursor"`
+			}
+			if err := json.Unmarshal(a.State("state"), &state); err != nil || state.ResizeHover != i+1 || !state.ResizeCursor {
+				t.Fatalf("%s: handle %d: state %+v, error %v", profile.name, i+1, state, err)
+			}
+			a.Shot(fmt.Sprintf("%s-hover-%d", profile.name, i+1))
 		}
 		a.Shot(profile.name + "-zoom-100")
 		checkHandle()

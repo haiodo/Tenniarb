@@ -164,6 +164,14 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         document.makeWindowControllers()
         let controller = try XCTUnwrap(document.vc)
         _ = controller.view
+        let window = try XCTUnwrap(controller.view.window)
+        defer { window.orderOut(nil) }
+        window.setContentSize(NSSize(width: 944, height: 764))
+        window.makeKeyAndOrderFront(nil)
+        window.layoutIfNeeded()
+        let opened = expectation(description: "scene window layout")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { opened.fulfill() }
+        wait(for: [opened], timeout: 2)
         let canvas = try XCTUnwrap(controller.editorViewController?.sceneCanvas?.canvas)
         let itemPath = try XCTUnwrap(path(in: canvas) { $0.src?.name == "Box" })
         let undo = try XCTUnwrap(document.undoManager)
@@ -178,6 +186,24 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
             let box = NSRect(origin: canvas.viewPoint(Scene.Point(x: item.x, y: item.y)),
                              size: NSSize(width: item.w * zoom, height: item.h * zoom))
             let handle = resizeHandleRects(box)[3]
+            let positions: [NSCursor.FrameResizePosition] = [.bottomLeft, .bottomRight, .topLeft, .topRight]
+            for (index, rect) in resizeHandleRects(box).enumerated() {
+                canvas.mouseMoved(with: try mouse(.mouseMoved, NSPoint(x: rect.midX, y: rect.midY), in: canvas))
+                XCTAssertEqual(canvas.hoveredResizeHandle, index)
+                let position = positions[canvas.isFlipped ? index ^ 2 : index]
+                XCTAssertEqual(NSCursor.current, NSCursor.frameResize(position: position, directions: .all))
+            }
+            if zoom == 1 {
+                let bitmap = try XCTUnwrap(canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds))
+                canvas.cacheDisplay(in: canvas.bounds, to: bitmap)
+                let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                               uniformTypeIdentifier: "public.png")
+                attachment.name = "scene-active-resize-handle"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+            canvas.mouseMoved(with: try mouse(.mouseMoved, NSPoint(x: box.midX, y: box.midY), in: canvas))
+            XCTAssertNil(canvas.hoveredResizeHandle)
             let down = NSPoint(x: handle.midX + 2, y: handle.midY)
             canvas.mouseDown(with: try mouse(.leftMouseDown, down, in: canvas))
             canvas.mouseUp(with: try mouse(.leftMouseUp, down, in: canvas))
@@ -660,6 +686,24 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
             XCTAssertEqual((original.minX - selector.pos.x) * zoom, 5, accuracy: 0.001)
             let viewBox = rectangleBetween(view.viewPoint(original.origin), view.viewPoint(CGPoint(x: original.maxX, y: original.maxY)))
             let handle = resizeHandleRects(viewBox)[3]
+            let positions: [NSCursor.FrameResizePosition] = [.bottomLeft, .bottomRight, .topLeft, .topRight]
+            for (index, rect) in resizeHandleRects(viewBox).enumerated() {
+                view.mouseMoved(with: try mouse(.mouseMoved, NSPoint(x: rect.midX, y: rect.midY), in: view))
+                XCTAssertEqual(view.hoveredResizeHandle, index)
+                let position = positions[view.isFlipped ? index ^ 2 : index]
+                XCTAssertEqual(NSCursor.current, NSCursor.frameResize(position: position, directions: .all))
+            }
+            if zoom == 1 {
+                let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                               uniformTypeIdentifier: "public.png")
+                attachment.name = "classic-active-resize-handle"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+            view.mouseMoved(with: try mouse(.mouseMoved, NSPoint(x: viewBox.midX, y: viewBox.midY), in: view))
+            XCTAssertNil(view.hoveredResizeHandle)
             let pointer = NSPoint(x: handle.midX + 2, y: handle.midY)
             view.mouseDown(with: try mouse(.leftMouseDown, pointer, in: view))
             view.mouseUp(with: try mouse(.leftMouseUp, pointer, in: view))

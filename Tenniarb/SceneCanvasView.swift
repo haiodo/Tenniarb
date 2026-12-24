@@ -30,10 +30,20 @@ func resizeHandleRects(_ box: NSRect) -> [NSRect] {
     ]
 }
 
-func drawResizeHandles(_ box: NSRect) {
+func resizeHandleIndex(_ box: NSRect, at point: NSPoint) -> Int? {
+    resizeHandleRects(box).firstIndex { hypot($0.midX - point.x, $0.midY - point.y) <= 7 }
+}
+
+func resizeHandleCursor(_ index: Int, flipped: Bool) -> NSCursor {
+    let positions: [NSCursor.FrameResizePosition] = [.bottomLeft, .bottomRight, .topLeft, .topRight]
+    return .frameResize(position: positions[flipped ? index ^ 2 : index], directions: .all)
+}
+
+func drawResizeHandles(_ box: NSRect, hovered: Int? = nil) {
     let dark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-    NSColor(calibratedWhite: dark ? 176 / 255 : 102 / 255, alpha: 1).setStroke()
     for (index, rect) in resizeHandleRects(box).enumerated() {
+        let value: CGFloat = index == hovered ? (dark ? 128 : 85) : (dark ? 176 : 153)
+        NSColor(calibratedWhite: value / 255, alpha: 1).setStroke()
         let left = index.isMultiple(of: 2)
         let bottom = index < 2
         let x = left ? rect.minX + 0.75 : rect.maxX - 0.75
@@ -135,7 +145,9 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     weak var document: Document?
 
     /// The indexes from the root of the drawn tree to the selected item; nil when nothing is selected.
-    private(set) var selection: [Int]?
+    private(set) var selection: [Int]? {
+        didSet { if selection != oldValue { clearResizeHover() } }
+    }
     private var selectedLink: Scene.Node?
     var onLinkSelectionChange: (() -> Void)?
     var onLinkSelectionCleared: (() -> Void)?
@@ -439,6 +451,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        window?.acceptsMouseMovedEvents = true
         registerForDraggedTypes([.tenniarbComponent])
         NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
         guard let window else {
@@ -591,7 +604,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
 
     /// Enters or leaves the mode where a plain click places a comment, as go/app setCommentMode.
     func setCommentMode(_ on: Bool) {
-        if on { cancelRectangle() }
+        if on { cancelRectangle(); clearResizeHover() }
         guard on != commentMode else { return }
         if on, let reason = commentUnavailable {
             setMessage(reason)
@@ -1058,6 +1071,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     var onRectangleModeChange: ((Bool) -> Void)?
     var drawingRectangle = false {
         didSet {
+            if drawingRectangle { clearResizeHover() }
             window?.invalidateCursorRects(for: self)
             onRectangleModeChange?(drawingRectangle)
         }
@@ -1066,6 +1080,40 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     private var rectangleCurrent: CGPoint?
     private var rectangleParent: Scene.Placed?
     private var resizingRectangle: (node: Scene.Placed, original: CGRect)?
+    private(set) var hoveredResizeHandle: Int?
+    private var resizeTrackingArea: NSTrackingArea?
+
+    private func clearResizeHover() {
+        guard hoveredResizeHandle != nil else { return }
+        hoveredResizeHandle = nil
+        NSCursor.arrow.set()
+        needsDisplay = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let resizeTrackingArea { removeTrackingArea(resizeTrackingArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        resizeTrackingArea = area
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if resizingRectangle == nil { clearResizeHover() }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard resizingRectangle == nil else { return }
+        let index: Int?
+        if !drawingRectangle, !commentMode, !event.modifierFlags.contains(.control), let pl = placed(at: selection), canResizeRectangle(pl) {
+            index = resizeHandleIndex(viewRect(pl), at: convert(event.locationInWindow, from: nil))
+        } else { index = nil }
+        if index != hoveredResizeHandle {
+            hoveredResizeHandle = index
+            if let index { resizeHandleCursor(index, flipped: isFlipped).set() } else if !drawingRectangle && !commentMode { NSCursor.arrow.set() }
+            needsDisplay = true
+        }
+    }
     private var resizeOriginal: (screen: Scene.Screen, placed: Scene.Placed, painter: ScenePainter)?
     private var resizeOrigin: NSPoint?
     private var rectanglePointer: CGPoint?
@@ -1096,6 +1144,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
         rectangleCurrent = nil
         rectangleParent = nil
         resizingRectangle = nil
+        clearResizeHover()
         NSCursor.arrow.set()
         needsDisplay = true
     }
@@ -1565,8 +1614,9 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
             let box = viewRect(pl)
             let point = convert(event.locationInWindow, from: nil)
             let corners = [box.origin, NSPoint(x: box.maxX, y: box.minY), NSPoint(x: box.minX, y: box.maxY), NSPoint(x: box.maxX, y: box.maxY)]
-            let handles = resizeHandleRects(box)
-            if let index = handles.firstIndex(where: { hypot($0.midX - point.x, $0.midY - point.y) <= 7 }) {
+            if let index = resizeHandleIndex(box, at: point) {
+                hoveredResizeHandle = index
+                resizeHandleCursor(index, flipped: isFlipped).set()
                 let opposite = corners[3 - index]
                 let a = scenePoint(opposite)
                 let corner = scenePoint(corners[index])
@@ -1625,6 +1675,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
                     let now = contentOrigin
                     pan = NSPoint(x: pan.x + origin.x - now.x, y: pan.y + origin.y - now.y)
                 }
+                mouseMoved(with: event)
             } else if drawingRectangle {
                 if rectangleMoved, box.width >= 1, box.height >= 1 {
                     drawingRectangle = false
@@ -1896,7 +1947,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
             path.stroke()
             if canResizeRectangle(pl) {
                 let box = viewRect(pl)
-                drawResizeHandles(box)
+                drawResizeHandles(box, hovered: hoveredResizeHandle)
             }
         }
         if resizingRectangle == nil, let start = rectangleStart, let end = rectangleCurrent {

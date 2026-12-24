@@ -117,7 +117,9 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
 
     var element: Element?
 
-    var activeItems: [DiagramItem] = []
+    var activeItems: [DiagramItem] = [] {
+        didSet { if activeItems != oldValue && resizingRectangle == nil { clearResizeHover() } }
+    }
     private weak var inspectorItem: DiagramItem?
     private var inspectorSize: CGSize?
     private weak var pendingLinkedReveal: DiagramItem?
@@ -126,6 +128,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
     var onRectangleModeChange: ((Bool) -> Void)?
     var drawingRectangle = false {
         didSet {
+            if drawingRectangle { clearResizeHover() }
             window?.invalidateCursorRects(for: self)
             onRectangleModeChange?(drawingRectangle)
         }
@@ -136,6 +139,33 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
     private var rectangleOffset = CGPoint.zero
     private var rectangleMoved = false
     private var resizingRectangle: (item: DiagramItem, original: CGRect)?
+
+    private(set) var hoveredResizeHandle: Int?
+    private var resizeTrackingArea: NSTrackingArea?
+
+    private func clearResizeHover() {
+        guard hoveredResizeHandle != nil else { return }
+        hoveredResizeHandle = nil
+        NSCursor.arrow.set()
+        needsDisplay = true
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.acceptsMouseMovedEvents = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let resizeTrackingArea { removeTrackingArea(resizeTrackingArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        resizeTrackingArea = area
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if resizingRectangle == nil { clearResizeHover() }
+    }
 
     override func resetCursorRects() {
         super.resetCursorRects()
@@ -149,6 +179,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
         rectangleStart = nil
         rectangleCurrent = nil
         resizingRectangle = nil
+        clearResizeHover()
         NSCursor.arrow.set()
         needsDisplay = true
     }
@@ -1861,7 +1892,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
 
     /// Enters or leaves the mode where a plain click places a comment, as go/app setCommentMode.
     func setCommentMode(_ on: Bool) {
-        if on { cancelRectangle() }
+        if on { cancelRectangle(); clearResizeHover() }
         guard on != commentMode else { return }
         if on, let reason = commentUnavailable {
             setMessage(reason)
@@ -1947,9 +1978,10 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             }
             if resizingRectangle != nil || rectangleMoved && box.width >= 1 && box.height >= 1 {
                 drawingRectangle = false
-                NSCursor.arrow.set()
+                if resizingRectangle == nil { NSCursor.arrow.set() }
             }
             resizingRectangle = nil
+            mouseMoved(with: event)
             needsDisplay = true
             return
         }
@@ -2059,8 +2091,9 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             let corners = [box.origin, CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.minX, y: box.maxY), CGPoint(x: box.maxX, y: box.maxY)]
             let view = convert(event.locationInWindow, from: nil)
             let viewBox = rectangleBetween(viewPoint(box.origin), viewPoint(CGPoint(x: box.maxX, y: box.maxY)))
-            let handles = resizeHandleRects(viewBox)
-            if let index = handles.firstIndex(where: { hypot($0.midX - view.x, $0.midY - view.y) <= 7 }) {
+            if let index = resizeHandleIndex(viewBox, at: view) {
+                hoveredResizeHandle = index
+                resizeHandleCursor(index, flipped: isFlipped).set()
                 rectangleStart = corners[3 - index]
                 rectangleCurrent = corners[index]
                 rectanglePointer = rectanglePoint
@@ -2397,6 +2430,23 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             return
         }
         self.updateMousePosition(event)
+        if resizingRectangle == nil {
+            var index: Int?
+            if !drawingRectangle, !commentMode, !spaceKeyDown, !event.modifierFlags.contains(.control),
+                activeItems.count == 1, let item = activeItems.first, item.kind == .Item,
+                item.properties.get("rotate") == nil, let drawable = scene?.drawables[item] as? ItemDrawable,
+                drawable is RoundBox || drawable is CircleBox || drawable is EmptyBox {
+                let box = drawable.getSelectorBounds()
+                let viewBox = rectangleBetween(viewPoint(box.origin), viewPoint(CGPoint(x: box.maxX, y: box.maxY)))
+                index = resizeHandleIndex(viewBox, at: convert(event.locationInWindow, from: nil))
+            }
+            if index != hoveredResizeHandle {
+                hoveredResizeHandle = index
+                if let index { resizeHandleCursor(index, flipped: isFlipped).set() }
+                else if !drawingRectangle && !commentMode { NSCursor.arrow.set() }
+                needsDisplay = true
+            }
+        }
 
         // Show open hand cursor when space is held and hovering over empty space
         if spaceKeyDown && self.mode == .Normal {
@@ -2657,7 +2707,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             drawable is RoundBox || drawable is CircleBox || drawable is EmptyBox {
             let box = drawable.getSelectorBounds()
             let viewBox = rectangleBetween(viewPoint(box.origin), viewPoint(CGPoint(x: box.maxX, y: box.maxY)))
-            drawResizeHandles(viewBox)
+            drawResizeHandles(viewBox, hovered: hoveredResizeHandle)
         }
         if resizingRectangle == nil, let start = rectangleStart, let end = rectangleCurrent {
             NSColor.systemBlue.setStroke()

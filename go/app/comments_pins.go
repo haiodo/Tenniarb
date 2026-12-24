@@ -31,6 +31,7 @@ func (v *Viewer) setCommentMode(on bool) {
 	}
 	v.cm.mode = on
 	if v.view != nil {
+		v.setResizeHover(0, "")
 		cur := view.CursorArrow
 		if on {
 			cur = view.CursorCrosshair

@@ -156,6 +156,59 @@ func TestSelectionFrameAndHandlesKeepScreenSize(t *testing.T) {
 	}
 }
 
+func TestResizeHandleHover(t *testing.T) {
+	box := gfx.R(100, 100, 50, 40)
+	for _, zoom := range []float64{0.25, 1, 4} {
+		for i, center := range resizeHandleCenters(box, zoom) {
+			if got := resizeHandleAt(box, zoom, gfx.Point{X: center.X + 6.9/zoom, Y: center.Y}); got != i+1 {
+				t.Fatalf("zoom %v, handle %d: hit %d", zoom, i, got)
+			}
+			if got := resizeHandleAt(box, zoom, gfx.Point{X: center.X, Y: center.Y - 7.1/zoom}); got != 0 {
+				t.Fatalf("zoom %v, handle %d: outside hit %d", zoom, i, got)
+			}
+		}
+	}
+	for _, dark := range []bool{false, true} {
+		for active := 1; active <= 4; active++ {
+			sv := newSceneView(nil, nil)
+			sv.handles, sv.handleSize, sv.handleDark, sv.handleHover = &box, 8, dark, active
+			ops := selectionOps(sv.selectionPicture(nil, ""))
+			for i, op := range ops {
+				c := uint8(153)
+				if dark {
+					c = 176
+				}
+				if i+1 == active {
+					c = 85
+					if dark {
+						c = 128
+					}
+				}
+				if !sameColor(op.color, gfx.RGB(c, c, c)) {
+					t.Fatalf("dark %v, active %d, handle %d: %v", dark, active, i, op.color)
+				}
+			}
+		}
+	}
+}
+
+func TestResizeCursorImage(t *testing.T) {
+	a, b := resizeCursorImage(false), resizeCursorImage(true)
+	for y := 0; y < 17; y++ {
+		for x := 0; x < 17; x++ {
+			if a.NRGBAAt(x, y) != b.NRGBAAt(16-x, y) || a.NRGBAAt(x, y) != a.NRGBAAt(16-x, 16-y) {
+				t.Fatalf("cursor symmetry at %d,%d", x, y)
+			}
+		}
+	}
+	for i := 2; i <= 14; i++ {
+		p := a.NRGBAAt(i, i)
+		if p.A != 255 || p.R != 0 {
+			t.Fatalf("cursor diagonal at %d: %v", i, p)
+		}
+	}
+}
+
 // The rubber band and the line of a link being drawn are in the same scene coordinates.
 func TestSelectionPicturePreviewGeometry(t *testing.T) {
 	sv := newSceneView(nil, nil)

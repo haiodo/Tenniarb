@@ -366,11 +366,18 @@ func (sv *sceneView) selectionPicture(sel []string, green string, links ...*gfx.
 		selectorStroke(r, selectorPath(*sv.band, 0), selectorBlue, scale)
 	}
 	if sv.handles != nil {
-		color := gfx.RGB(102, 102, 102)
+		color := gfx.RGB(153, 153, 153)
 		if sv.handleDark {
 			color = gfx.RGB(176, 176, 176)
 		}
 		for i, p := range resizeHandleCenters(*sv.handles, 1/scale) {
+			c := color
+			if sv.handleHover == i+1 {
+				c = gfx.RGB(85, 85, 85)
+				if sv.handleDark {
+					c = gfx.RGB(128, 128, 128)
+				}
+			}
 			s := sv.handleSize
 			width := 1.5 * scale
 			half := (s - width) / 2
@@ -385,7 +392,7 @@ func (sv *sceneView) selectionPicture(sel []string, green string, links ...*gfx.
 			path.MoveTo(p.X-sx*half, p.Y+sy*half)
 			path.LineTo(p.X+sx*half, p.Y+sy*half)
 			path.LineTo(p.X+sx*half, p.Y-sy*half)
-			r.StrokePath(path, gfx.StrokeStyle{Width: width, MiterLimit: 10}, color)
+			r.StrokePath(path, gfx.StrokeStyle{Width: width, MiterLimit: 10}, c)
 		}
 		if sv.resizeLabel != "" {
 			font := gfx.Font{Size: sv.handleSize * 1.5}

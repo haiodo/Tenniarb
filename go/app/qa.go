@@ -313,6 +313,8 @@ func (v *Viewer) qaState() map[string]any {
 		"sidebar": look.SidebarVisible(v.win), "inspector": look.InspectorVisible(v.win), "inspectorWidth": look.InspectorWidth(v.win), "titleToolbarHeight": look.TitleToolbarHeight(v.win), "code": look.BottomPanelVisible(v.win),
 		"inline": v.inline != nil, "popover": v.popover != nil, "gotoAsked": v.search.asked,
 	}
+	out["resizeHover"] = v.resizeHover
+	out["resizeCursor"] = v.resizeHover != 0 && v.view.Canvas().Unwrap().GetCursor() == v.resizeCursors[(v.resizeHover-1)%2]
 	out["banner"] = v.banner.Unwrap().GetText()
 	if v.itemsUI.hover != nil && v.itemsUI.addCol != nil {
 		b := v.itemsUI.hover.Unwrap().GetBounds()

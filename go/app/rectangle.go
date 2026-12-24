@@ -3,6 +3,8 @@
 package app
 
 import (
+	"image"
+	"image/color"
 	"math"
 	"slices"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	g "github.com/haiodo/gowt"
 	"github.com/haiodo/gowt/gfx"
 	"github.com/haiodo/gowt/gfx/view"
+	"github.com/haiodo/gowt/swt"
 	"github.com/haiodo/tenniarb/go/scene"
 )
 
@@ -42,6 +45,59 @@ func resizeHandleCenters(r gfx.Rect, zoom float64) [4]gfx.Point {
 	return rectangleCorners(gfx.R(r.Min.X-d, r.Min.Y-d, r.W()+2*d, r.H()+2*d))
 }
 
+func resizeHandleAt(r gfx.Rect, zoom float64, p gfx.Point) int {
+	for i, handle := range resizeHandleCenters(r, zoom) {
+		if math.Hypot(p.X-handle.X, p.Y-handle.Y)*zoom <= resizeHandleHit {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+func resizeCursorImage(mirror bool) *image.NRGBA {
+	mask := []string{
+		".................", ".WWWWWWW.........", ".WBBBBBW.........", ".WBBWWWW.........",
+		".WBWBW...........", ".WBWWBW..........", ".WWW.WBW.........", "......WBW........",
+		".......WBW.......", "........WBW......", ".........WBW.WWW.", "..........WBWWBW.",
+		"...........WBWBW.", ".........WWWWBBW.", ".........WBBBBBW.", ".........WWWWWWW.",
+		".................",
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, 17, 17))
+	for y, row := range mask {
+		for x := range row {
+			xx := x
+			if mirror {
+				xx = 16 - x
+			}
+			switch row[xx] {
+			case 'B':
+				img.SetNRGBA(x, y, color.NRGBA{A: 255})
+			case 'W':
+				img.SetNRGBA(x, y, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
+			}
+		}
+	}
+	return img
+}
+
+func (v *Viewer) setResizeHover(handle int, path string) {
+	if v.resizeHover == handle && v.resizePath == path {
+		return
+	}
+	v.resizeHover, v.resizePath = handle, path
+	if handle == 0 {
+		v.view.SetCursor(view.CursorArrow)
+	} else {
+		index := (handle - 1) % 2
+		if v.resizeCursors[index] == nil {
+			img := resizeCursorImage(index == 1)
+			v.resizeCursors[index] = swt.NewCursorDeviceSourceHotspotXHotspotY(v.view.Canvas().Unwrap().GetDisplay(), swt.NewImageDataFromNRGBA(img), 8, 8)
+		}
+		v.view.Canvas().Unwrap().SetCursor(v.resizeCursors[index])
+	}
+	v.drawSceneOverlay()
+}
+
 func (v *Viewer) resizableSelection() *scene.Placed {
 	if v.session == nil || v.session.Readonly() || v.sv == nil {
 		return nil
@@ -69,9 +125,30 @@ func (v *Viewer) resizableSelection() *scene.Placed {
 	return pl
 }
 
+func (v *Viewer) updateResizeHover(p *view.Pointer) bool {
+	handle, path := 0, ""
+	if pl := v.resizableSelection(); pl != nil && !p.Outside && !v.cm.mode && !v.rectMode && p.Mods == (g.Mods{}) {
+		r := gfx.R(pl.X+v.sv.off.X, pl.Y+v.sv.off.Y, pl.W, pl.H)
+		handle = resizeHandleAt(r, v.view.Compositor().Camera().Zoom, p.Scene)
+		if handle != 0 {
+			path = v.canvasSelection()[0]
+		}
+	}
+	if v.resizeHover != 0 || handle != 0 {
+		v.setResizeHover(handle, path)
+	}
+	return handle != 0
+}
+
 func (v *Viewer) resizePointer(p *view.Pointer) bool {
 	d := &v.resizeRect
 	if !d.active {
+		if p.Kind == view.PointerMove && !p.Drag && !v.press.active {
+			return v.updateResizeHover(p)
+		}
+		if p.Kind == view.PointerDown && (p.Button != 1 || p.Mods != (g.Mods{})) {
+			v.setResizeHover(0, "")
+		}
 		if p.Kind != view.PointerDown || p.Button != 1 || p.Mods != (g.Mods{}) {
 			return false
 		}
@@ -82,11 +159,11 @@ func (v *Viewer) resizePointer(p *view.Pointer) bool {
 		r := gfx.R(pl.X+v.sv.off.X, pl.Y+v.sv.off.Y, pl.W, pl.H)
 		corners := rectangleCorners(r)
 		zoom := v.view.Compositor().Camera().Zoom
-		for i, handle := range resizeHandleCenters(r, zoom) {
-			if math.Hypot(p.Scene.X-handle.X, p.Scene.Y-handle.Y)*zoom <= resizeHandleHit {
-				*d = rectangleResize{active: true, start: p.Scene, startView: p.Pos, corner: corners[i], opposite: corners[(i+2)%4], pl: pl, original: v.sv}
-				return true
-			}
+		if hit := resizeHandleAt(r, zoom, p.Scene); hit != 0 {
+			i := hit - 1
+			v.setResizeHover(hit, v.canvasSelection()[0])
+			*d = rectangleResize{active: true, start: p.Scene, startView: p.Pos, corner: corners[i], opposite: corners[(i+2)%4], pl: pl, original: v.sv}
+			return true
 		}
 		return false
 	}
@@ -104,6 +181,11 @@ func (v *Viewer) resizePointer(p *view.Pointer) bool {
 		*d = rectangleResize{}
 		v.drawSceneOverlay()
 		if p.Kind == view.PointerCancel || !moved || r.W() <= 0 || r.H() <= 0 {
+			if p.Kind == view.PointerCancel {
+				v.setResizeHover(0, "")
+			} else {
+				v.updateResizeHover(p)
+			}
 			return true
 		}
 		widthChanged := math.Abs(r.W()-pl.W) > 0.0001
@@ -113,6 +195,7 @@ func (v *Viewer) resizePointer(p *view.Pointer) bool {
 		} else {
 			v.resizeSceneRectangle(pl, r, widthChanged, heightChanged)
 		}
+		v.updateResizeHover(p)
 	}
 	return true
 }
@@ -253,6 +336,7 @@ func (v *Viewer) startRectangle() {
 	if v.session == nil || v.session.Readonly() || v.sv == nil || v.view == nil {
 		return
 	}
+	v.setResizeHover(0, "")
 	if v.cm.mode {
 		v.setCommentMode(false)
 	}

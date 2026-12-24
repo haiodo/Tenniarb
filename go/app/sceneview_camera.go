@@ -66,6 +66,12 @@ func (v *Viewer) drawSceneOverlay() {
 }
 
 func (v *Viewer) selectionPicture() *gfx.Picture {
+	paths := v.canvasSelection()
+	if v.resizeHover != 0 && !v.resizeRect.active && (len(paths) != 1 || paths[0] != v.resizePath || v.resizableSelection() == nil) {
+		v.resizeHover, v.resizePath = 0, ""
+		v.view.SetCursor(view.CursorArrow)
+	}
+	v.sv.handleHover = v.resizeHover
 	v.sv.handles = nil
 	v.sv.drawHintAt = nil
 	v.sv.selectionScale = 1

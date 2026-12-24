@@ -54,6 +54,9 @@ type Viewer struct {
 	rectStart     gfx.Point
 	rectStartView gfx.Point
 	resizeRect    rectangleResize
+	resizeHover   int
+	resizePath    string
+	resizeCursors [2]*swt.Cursor
 
 	*docCore
 	// conflict: the file changed on disk while the document had unsaved edits and the edits were kept.
@@ -395,6 +398,18 @@ func paneCard(id string, bg g.Adaptive, leading int, child g.Option, opts ...g.O
 // pointer and keys to the editor.
 func (v *Viewer) initView(vw *view.View) {
 	v.view = vw
+	vw.Canvas().OnMouseLeave(func(g.Mouse) {
+		if !v.resizeRect.active {
+			v.setResizeHover(0, "")
+		}
+	})
+	vw.Canvas().OnDispose(func() {
+		for _, cursor := range v.resizeCursors {
+			if cursor != nil {
+				cursor.Dispose()
+			}
+		}
+	})
 	vw.SetZoomLimits(MinZoom, MaxZoom)
 	// Tab adds a top-level item; a traversal would take the focus away first.
 	vw.Canvas().Unwrap().AddListener(swt.Traverse, listenerFunc(func(e *swt.Event) {
