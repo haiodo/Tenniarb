@@ -283,7 +283,7 @@ func TestDrawRectangle(t *testing.T) {
 	}
 	a.Shot("rectangle-created")
 	rect := h.scene()["Screen.Rectangle"].Box
-	canvas.DragTo(rect[0]+rect[2], rect[1]+rect[3], rect[0]+rect[2]+30, rect[1]+rect[3]+20)
+	canvas.DragTo(rect[0]+rect[2]+11, rect[1]+rect[3]+11, rect[0]+rect[2]+41, rect[1]+rect[3]+31)
 	a.Settle()
 	resized := h.scene()["Screen.Rectangle"].Box
 	if resized[2] <= rect[2] || resized[3] <= rect[3] {
@@ -390,20 +390,20 @@ func TestDrawRectangleClassic(t *testing.T) {
 		t.Fatalf("rectangle is not drawn and selected: %+v\n%s", h.state(), h.text())
 	}
 	created := h.text()
-	canvas.ClickAt(box[0]+box[2]-3, box[1]+box[3])
+	canvas.ClickAt(box[0]+box[2]+8, box[1]+box[3]+11)
 	a.Settle()
 	if h.text() != created {
 		t.Fatal("click on a handle changed the rectangle")
 	}
-	canvas.Pointer(qa.PointerEvent{Kind: "down", X: box[0] + box[2], Y: box[1] + box[3]})
-	canvas.Pointer(qa.PointerEvent{Kind: "move", X: box[0] + box[2] + 30, Y: box[1] + box[3] + 20, Button: 1})
+	canvas.Pointer(qa.PointerEvent{Kind: "down", X: box[0] + box[2] + 11, Y: box[1] + box[3] + 11})
+	canvas.Pointer(qa.PointerEvent{Kind: "move", X: box[0] + box[2] + 41, Y: box[1] + box[3] + 31, Button: 1})
 	a.Settle()
 	preview := h.scene()["Rectangle"].Box
 	if h.text() != created || preview[2] <= box[2] || preview[3] <= box[3] {
 		t.Fatalf("classic preview: %v, text %s", preview, h.text())
 	}
 	a.Shot("classic-resize-preview")
-	canvas.Pointer(qa.PointerEvent{Kind: "up", X: box[0] + box[2] + 30, Y: box[1] + box[3] + 20})
+	canvas.Pointer(qa.PointerEvent{Kind: "up", X: box[0] + box[2] + 41, Y: box[1] + box[3] + 31})
 	a.Settle()
 	resized := h.scene()["Rectangle"].Box
 	if resized[2] <= box[2] || resized[3] <= box[3] {
@@ -449,7 +449,7 @@ func TestResizeFlowPreview(t *testing.T) {
 		t.Fatalf("missing frame or sibling: %+v", scene)
 	}
 	canvas := a.Find(qa.ID("canvas"))
-	x, y := frame[0]+frame[2], frame[1]+frame[3]
+	x, y := frame[0]+frame[2]+11, frame[1]+frame[3]+11
 	canvas.Pointer(qa.PointerEvent{Kind: "down", X: x, Y: y})
 	canvas.Pointer(qa.PointerEvent{Kind: "move", X: x + 50, Y: y, Button: 1})
 	a.Settle()
@@ -513,7 +513,7 @@ func TestResizeFreePreviewKeepsCamera(t *testing.T) {
 	item, peer := boxes["A"].Box, boxes["B"].Box
 	canvas := a.Find(qa.ID("canvas"))
 	bounds := canvas.Node().Bounds
-	canvas.Pointer(qa.PointerEvent{Kind: "down", X: item[0] + item[2], Y: item[1] + item[3]})
+	canvas.Pointer(qa.PointerEvent{Kind: "down", X: item[0] + item[2] + 11, Y: item[1] + item[3] + 11})
 	canvas.Pointer(qa.PointerEvent{Kind: "move", X: float64(bounds[2] - 4), Y: float64(bounds[3] - 4), Button: 1})
 	a.Settle()
 	a.Shot("free-label-at-edge")
@@ -523,15 +523,15 @@ func TestResizeFreePreviewKeepsCamera(t *testing.T) {
 	if h.text() != before {
 		t.Fatal("Escape at the canvas edge changed the document")
 	}
-	canvas.Pointer(qa.PointerEvent{Kind: "down", X: item[0], Y: item[1]})
-	canvas.Pointer(qa.PointerEvent{Kind: "move", X: item[0] - 50, Y: item[1] - 30, Button: 1})
+	canvas.Pointer(qa.PointerEvent{Kind: "down", X: item[0] - 11, Y: item[1] - 11})
+	canvas.Pointer(qa.PointerEvent{Kind: "move", X: item[0] - 61, Y: item[1] - 41, Button: 1})
 	a.Settle()
 	preview := h.scene()
 	if h.text() != before || preview["A"].Box[2] <= item[2] || math.Abs(preview["B"].Box[0]-peer[0]) > 1 || math.Abs(preview["B"].Box[1]-peer[1]) > 1 {
 		t.Fatalf("free preview moved the camera or wrote text: %+v\n%s", preview, h.text())
 	}
 	a.Shot("free-preview")
-	canvas.Pointer(qa.PointerEvent{Kind: "up", X: item[0] - 50, Y: item[1] - 30})
+	canvas.Pointer(qa.PointerEvent{Kind: "up", X: item[0] - 61, Y: item[1] - 41})
 	a.Settle()
 	committed := h.scene()
 	if math.Abs(committed["B"].Box[0]-peer[0]) > 1 || math.Abs(committed["B"].Box[1]-peer[1]) > 1 || math.Abs(committed["A"].Box[2]-preview["A"].Box[2]) > 1 {
@@ -541,6 +541,90 @@ func TestResizeFreePreviewKeepsCamera(t *testing.T) {
 	a.Settle()
 	if h.text() != before {
 		t.Fatalf("undo did not restore the source: %s", h.text())
+	}
+}
+
+func TestResizeHandlesAtZoom(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	for _, profile := range []struct{ name, extra string }{{"classic", ""}, {"scene", "; auto-layout abs"}} {
+		file := filepath.Join(t.TempDir(), profile.name+".tenn")
+		text := "element E { item A { pos 0 0; width 120; height 80; color #d9e8ff" + profile.extra + " } }\n"
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		h.open(file)
+		a.State("command", "name", "close-others")
+		a.State("command", "name", "window-size", "width", 1180, "height", 760)
+		a.State("select", "path", file, "element", []string{"E"}, "nodes", []string{})
+		a.Settle()
+		canvas := a.Find(qa.ID("canvas"))
+		box := h.scene()["A"].Box
+		canvas.ClickAt(box[0]+box[2]/2, box[1]+box[3]/2)
+		a.Settle()
+		checkHandle := func() {
+			t.Helper()
+			box := h.scene()["A"].Box
+			before := h.text()
+			x, y := box[0]+box[2]+11+3, box[1]+box[3]+11
+			canvas.ClickAt(x, y)
+			a.Settle()
+			if h.text() != before {
+				t.Fatalf("%s: handle click changed the document", profile.name)
+			}
+			canvas.DragTo(x, y, x+20, y+15)
+			a.Settle()
+			after := h.scene()["A"].Box
+			if math.Abs(after[2]-box[2]-20) > 2 || math.Abs(after[3]-box[3]-15) > 2 || math.Abs(after[0]-box[0]) > 1 || math.Abs(after[1]-box[1]) > 1 {
+				t.Fatalf("%s: handle jumped at zoom %v: %v -> %v", profile.name, h.state().Zoom, box, after)
+			}
+			menu(a, "Undo")
+			a.Settle()
+			if h.text() != before {
+				t.Fatalf("%s: undo did not restore the source", profile.name)
+			}
+		}
+		menu(a, "Reset Zoom")
+		for i := 0; i < 3; i++ {
+			menu(a, "Zoom Out")
+		}
+		a.Settle()
+		if h.state().Zoom >= 1 {
+			t.Fatalf("%s: zoom out did not reduce zoom", profile.name)
+		}
+		a.Shot(profile.name + "-zoom-out")
+		checkHandle()
+		menu(a, "Reset Zoom")
+		a.Settle()
+		if math.Abs(h.state().Zoom-1) > 0.001 {
+			t.Fatalf("%s: reset zoom is %v", profile.name, h.state().Zoom)
+		}
+		a.Shot(profile.name + "-zoom-100")
+		checkHandle()
+		for i := 0; i < 3; i++ {
+			menu(a, "Zoom In")
+		}
+		a.Settle()
+		if h.state().Zoom <= 1 || h.state().ItemSelected != "A" {
+			t.Fatalf("%s: zoom in or selection: %+v", profile.name, h.state())
+		}
+		a.Shot(profile.name + "-zoom-in")
+		checkHandle()
+		menu(a, "Zoom to Fit")
+		a.Settle()
+		if h.state().ItemSelected != "A" {
+			t.Fatalf("%s: fit lost selection", profile.name)
+		}
+		beforeWheel := h.state().Zoom
+		canvas.ScrollEvent(qa.ScrollEvent{X: 300, Y: 200, DY: 40, Precise: true, Mods: "Mod"})
+		a.Settle()
+		if h.state().ItemSelected != "A" || math.Abs(h.state().Zoom-beforeWheel) < 0.001 {
+			t.Fatalf("%s: wheel did not zoom or lost selection: %+v", profile.name, h.state())
+		}
+		a.Shot(profile.name + "-wheel")
 	}
 }
 

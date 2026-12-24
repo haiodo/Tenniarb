@@ -118,7 +118,7 @@
 
 | Go | Swift | Статус | Что сверять |
 |---|---|---|---|
-| `go/app/rectangle.go` рисование и размер | `SceneCanvasView`, `SceneDrawView`, `EditorViewController`, `Scene.Tree.buildElement` | есть | живой resize классики и элементов потока, перераскладка соседей, размеры и один undo; оконные тесты Screen > Row > Frame, ограничений размера и отмены |
+| `go/app/rectangle.go` рисование и размер | `SceneCanvasView`, `SceneDrawView`, `EditorViewController`, `Scene.Tree.buildElement` | есть | живой resize классики и элементов потока, перераскладка соседей, размеры и один undo; вынесенные маркеры и рамка заданы в экранных точках; тесты Screen > Row > Frame, zoom, ограничений размера и отмены |
 | `go/app/add_scene.go`, `go/app/sceneview_edit.go` создание объектов | `EditorViewController.refreshCreationBar`, `ViewController.createFirstScreen` | есть | иконки в верхней панели, в узкой панели меню Add; оконный XCTest проверяет смену действий и создание первого экрана |
 | `go/app/shell.go:184` окно на документ | `Tenniarb/document/Document.swift:57`, `Tenniarb/WindowController.swift:1` | есть | открытие второго файла даёт второе окно |
 | `go/app/menus.go:20` меню | `Tenniarb/Application.swift:92` | есть | состав меню: `../my-tasks/tenniarb/swift-parity.md` §1.1; визуально не проверено |

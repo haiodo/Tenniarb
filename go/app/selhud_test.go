@@ -112,6 +112,38 @@ func TestSelectionFrameFollowsTheScene(t *testing.T) {
 	}
 }
 
+func TestSelectionFrameAndHandlesKeepScreenSize(t *testing.T) {
+	for _, zoom := range []float64{0.25, 1, 4} {
+		sv := newSceneView(nil, nil)
+		sv.selectionScale = 1 / zoom
+		sv.byPath["a"] = &scene.Placed{X: 100, Y: 100, W: 50, H: 40}
+		box := gfx.R(100, 100, 50, 40)
+		sv.handles, sv.handleSize = &box, resizeHandleSize/zoom
+		ops := selectionOps(sv.selectionPicture([]string{"a"}, ""))
+		if len(ops) != 5 {
+			t.Fatalf("zoom %v: got %d operations", zoom, len(ops))
+		}
+		frame := ops[0]
+		if math.Abs((box.Min.X-frame.minX)*zoom-5) > 0.01 || frame.style.Width*zoom != 1 || frame.style.Dash[0]*zoom != 5 || frame.style.Dash[1]*zoom != 5 {
+			t.Fatalf("zoom %v: frame %+v", zoom, frame)
+		}
+		centers := resizeHandleCenters(box, zoom)
+		for i, center := range centers {
+			op := ops[i+1]
+			if math.Abs((op.maxX-op.minX)*zoom-8) > 0.01 || math.Abs((op.maxY-op.minY)*zoom-8) > 0.01 || math.Abs((op.minX+op.maxX)/2-center.X) > 0.01 || math.Abs((op.minY+op.maxY)/2-center.Y) > 0.01 {
+				t.Fatalf("zoom %v handle %d: %+v, center %+v", zoom, i, op, center)
+			}
+		}
+		if gap := (frame.minX - ops[1].maxX) * zoom; math.Abs(gap-2) > 0.01 {
+			t.Fatalf("zoom %v: gap %v, want 2 pt", zoom, gap)
+		}
+		pl := &scene.Placed{X: 0, Y: 0, W: 50, H: 40, Free: true}
+		if !picksUp(pl, gfx.Point{X: -4 / zoom, Y: 20}, zoom) || picksUp(pl, gfx.Point{X: -6 / zoom, Y: 20}, zoom) {
+			t.Fatalf("zoom %v: selection frame hit area is not 5 pt", zoom)
+		}
+	}
+}
+
 // The rubber band and the line of a link being drawn are in the same scene coordinates.
 func TestSelectionPicturePreviewGeometry(t *testing.T) {
 	sv := newSceneView(nil, nil)

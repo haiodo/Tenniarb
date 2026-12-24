@@ -28,7 +28,11 @@ func (v *Viewer) scenePressPlan(at gfx.Point, mods g.Mods, count int) (hit, move
 	}
 	// A press on the selected item moves it even under a child, so an item made of one instance
 	// stays draggable; a node without a place moves the nearest ancestor, a second click enters it.
-	if cur != nil && count < 2 && picksUp(cur, at) {
+	zoom := 1.0
+	if v.view != nil {
+		zoom = v.view.Compositor().Camera().Zoom
+	}
+	if cur != nil && count < 2 && picksUp(cur, at, zoom) {
 		move = sv.movable(cur)
 		if move != nil {
 			hit = move
@@ -60,12 +64,13 @@ func (v *Viewer) sceneEditAt(at gfx.Point, count int) (*scene.Placed, bool) {
 
 // picksUp reports whether a press at at grabs the selected pl: anywhere on its box, or on the frame
 // drawn round it when it moves itself. A line one point high is under the pointer only at its frame.
-func picksUp(pl *scene.Placed, at gfx.Point) bool {
+func picksUp(pl *scene.Placed, at gfx.Point, zoom float64) bool {
 	if pl.X <= at.X && at.X <= pl.X+pl.W && pl.Y <= at.Y && at.Y <= pl.Y+pl.H {
 		return true
 	}
-	return pl.Free && pl.X-selectorGrow <= at.X && at.X <= pl.X+pl.W+selectorGrow &&
-		pl.Y-selectorGrow <= at.Y && at.Y <= pl.Y+pl.H+selectorGrow
+	padding := selectorGrow / zoom
+	return pl.Free && pl.X-padding <= at.X && at.X <= pl.X+pl.W+padding &&
+		pl.Y-padding <= at.Y && at.Y <= pl.Y+pl.H+padding
 }
 
 // scenePointer selects with a click, moves a selected free item with a drag and pans elsewhere.

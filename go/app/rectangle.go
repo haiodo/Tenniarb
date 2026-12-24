@@ -27,8 +27,19 @@ type resizeProp struct {
 	args []string
 }
 
+const (
+	resizeHandleSize = 8.0
+	resizeHandleGap  = 2.0
+	resizeHandleHit  = 7.0
+)
+
 func rectangleCorners(r gfx.Rect) [4]gfx.Point {
 	return [4]gfx.Point{r.Min, {X: r.Max.X, Y: r.Min.Y}, r.Max, {X: r.Min.X, Y: r.Max.Y}}
+}
+
+func resizeHandleCenters(r gfx.Rect, zoom float64) [4]gfx.Point {
+	d := (selectorGrow + resizeHandleGap + resizeHandleSize/2) / zoom
+	return rectangleCorners(gfx.R(r.Min.X-d, r.Min.Y-d, r.W()+2*d, r.H()+2*d))
 }
 
 func (v *Viewer) resizableSelection() *scene.Placed {
@@ -70,9 +81,10 @@ func (v *Viewer) resizePointer(p *view.Pointer) bool {
 		}
 		r := gfx.R(pl.X+v.sv.off.X, pl.Y+v.sv.off.Y, pl.W, pl.H)
 		corners := rectangleCorners(r)
-		for i, corner := range corners {
-			if math.Hypot(p.Scene.X-corner.X, p.Scene.Y-corner.Y)*v.view.Compositor().Camera().Zoom <= 7 {
-				*d = rectangleResize{active: true, start: p.Scene, startView: p.Pos, corner: corner, opposite: corners[(i+2)%4], pl: pl, original: v.sv}
+		zoom := v.view.Compositor().Camera().Zoom
+		for i, handle := range resizeHandleCenters(r, zoom) {
+			if math.Hypot(p.Scene.X-handle.X, p.Scene.Y-handle.Y)*zoom <= resizeHandleHit {
+				*d = rectangleResize{active: true, start: p.Scene, startView: p.Pos, corner: corners[i], opposite: corners[(i+2)%4], pl: pl, original: v.sv}
 				return true
 			}
 		}

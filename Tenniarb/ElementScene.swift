@@ -820,6 +820,7 @@ open class DrawableScene: DrawableContainer, @unchecked Sendable {
     var itemToLink: [DiagramItem: [DiagramItem]] = [:]
 
     var activeDrawables: [Drawable] = []
+    var selectionZoom: CGFloat = 1
 
     var lineToDrawable: Drawable?
 
@@ -926,15 +927,18 @@ open class DrawableScene: DrawableContainer, @unchecked Sendable {
                         if let newPos = positions[ae] {
                             deBounds.origin = newPos
                         }
-                        self.activeDrawables.append(
-                            SelectorBox(
-                                pos: CGPoint(x: deBounds.origin.x - 5, y: deBounds.origin.y - 5),
-                                size: CGSize(
-                                    width: (editBoxBounds?.width ?? deBounds.width) + 10,
-                                    height: (editBoxBounds?.height ?? deBounds.height) + 10),
-                                color: !self.editingMode ? SelectorBox.normalColor : SelectorBox.editingColor
-                            )
-                        )
+                        let scale = max(selectionZoom, 0.0001)
+                        let inset = 5 / scale
+                        let selector = SelectorBox(
+                            pos: CGPoint(x: deBounds.origin.x - inset, y: deBounds.origin.y - inset),
+                            size: CGSize(
+                                width: (editBoxBounds?.width ?? deBounds.width) + 2 * inset,
+                                height: (editBoxBounds?.height ?? deBounds.height) + 2 * inset),
+                            color: !self.editingMode ? SelectorBox.normalColor : SelectorBox.editingColor)
+                        selector.lineWidth = 1 / scale
+                        selector.radius = 9 / scale
+                        selector.dashLength = 5 / scale
+                        self.activeDrawables.append(selector)
                     }
                 }
             }
@@ -2393,6 +2397,7 @@ public class SelectorBox: Drawable {
     var lineWidth: CGFloat = 1
 
     var radius: CGFloat = 9.0
+    var dashLength: CGFloat = 5
 
     static let normalColor = CGColor(red: 0, green: 0, blue: 1, alpha: 1)
     static let editingColor = CGColor(red: 0, green: 1, blue: 0, alpha: 1)
@@ -2417,12 +2422,13 @@ public class SelectorBox: Drawable {
 
         context.setStrokeColor(self.color)
         context.setFillColor(self.color)
-        context.setLineWidth(1)
+        context.setLineWidth(lineWidth)
 
-        context.setShadow(offset: CGSize(width: 0.0, height: 0.0), blur: 5.0, color: self.color)
-        context.setLineDash(phase: 5, lengths: [5])
+        context.setShadow(offset: CGSize(width: 0.0, height: 0.0), blur: 5, color: self.color)
+        context.setLineDash(phase: dashLength, lengths: [dashLength])
 
         let rect = CGRect(origin: CGPoint(x: pos.x + point.x, y: pos.y + point.y), size: self.size)
+        let radius = min(self.radius, rect.width / 2, rect.height / 2)
         //        context.addRect(rect)
 
         let path = CGMutablePath()

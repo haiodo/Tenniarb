@@ -20,6 +20,16 @@ func rectangleBetween(_ a: CGPoint, _ b: CGPoint) -> CGRect {
     CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
 }
 
+func resizeHandleRects(_ box: NSRect) -> [NSRect] {
+    let frame = box.insetBy(dx: -5, dy: -5)
+    return [
+        NSRect(x: frame.minX - 10, y: frame.minY - 10, width: 8, height: 8),
+        NSRect(x: frame.maxX + 2, y: frame.minY - 10, width: 8, height: 8),
+        NSRect(x: frame.minX - 10, y: frame.maxY + 2, width: 8, height: 8),
+        NSRect(x: frame.maxX + 2, y: frame.maxY + 2, width: 8, height: 8),
+    ]
+}
+
 func resizeLabelFrame(_ size: NSSize, near point: NSPoint, inside visible: NSRect) -> NSRect {
     let bounds = visible.insetBy(dx: 4, dy: 4)
     let width = min(size.width + 8, max(0, bounds.width))
@@ -29,11 +39,25 @@ func resizeLabelFrame(_ size: NSSize, near point: NSPoint, inside visible: NSRec
                   width: width, height: height)
 }
 
-func drawResizeLabel(_ size: NSSize, near point: NSPoint, inside visible: NSRect) {
+func resizeLabelFrame(_ textSize: NSSize, around box: NSRect, inside visible: NSRect, avoiding handles: [NSRect]) -> NSRect? {
+    let labelWidth = textSize.width + 8
+    let labelHeight = textSize.height + 4
+    let candidates = [
+        NSPoint(x: box.midX - labelWidth / 2, y: box.maxY + 19),
+        NSPoint(x: box.midX - labelWidth / 2, y: box.minY - 19 - labelHeight),
+        NSPoint(x: box.maxX + 19, y: box.midY - labelHeight / 2),
+        NSPoint(x: box.minX - 19 - labelWidth, y: box.midY - labelHeight / 2),
+        NSPoint(x: visible.minX, y: visible.minY), NSPoint(x: visible.maxX, y: visible.maxY),
+    ]
+    return candidates.map({ resizeLabelFrame(textSize, near: $0, inside: visible) })
+        .first(where: { candidate in !handles.contains { candidate.intersects($0) } })
+}
+
+func drawResizeLabel(_ size: NSSize, around box: NSRect, inside visible: NSRect, avoiding handles: [NSRect]) {
     let text = NSAttributedString(string: "\(numText(size.width)) x \(numText(size.height))", attributes: [
         .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor,
     ])
-    let frame = resizeLabelFrame(text.size(), near: point, inside: visible)
+    guard let frame = resizeLabelFrame(text.size(), around: box, inside: visible, avoiding: handles) else { return }
     NSColor.windowBackgroundColor.setFill()
     NSBezierPath(roundedRect: frame, xRadius: 3, yRadius: 3).fill()
     NSGraphicsContext.saveGraphicsState()
@@ -1231,7 +1255,9 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func holds(_ pl: Scene.Placed, _ p: Scene.Point) -> Bool {
-        pl.x <= p.x && p.x <= pl.x + pl.w && pl.y <= p.y && p.y <= pl.y + pl.h
+        let margin = 5 / max(zoom, 0.0001)
+        return pl.x - margin <= p.x && p.x <= pl.x + pl.w + margin
+            && pl.y - margin <= p.y && p.y <= pl.y + pl.h + margin
     }
 
     /// A press on the selected item picks it up, wherever on it the press lands; false when the press is
@@ -1515,7 +1541,8 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
             let box = viewRect(pl)
             let point = convert(event.locationInWindow, from: nil)
             let corners = [box.origin, NSPoint(x: box.maxX, y: box.minY), NSPoint(x: box.minX, y: box.maxY), NSPoint(x: box.maxX, y: box.maxY)]
-            if let index = corners.firstIndex(where: { abs($0.x - point.x) <= 6 && abs($0.y - point.y) <= 6 }) {
+            let handles = resizeHandleRects(box)
+            if let index = handles.firstIndex(where: { hypot($0.midX - point.x, $0.midY - point.y) <= 7 }) {
                 let opposite = corners[3 - index]
                 let a = scenePoint(opposite)
                 let corner = scenePoint(corners[index])
@@ -1834,15 +1861,16 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
         }
         if let pl = placed(at: selection) {
             NSColor.systemBlue.setStroke()
-            let path = NSBezierPath(roundedRect: viewRect(pl, grow: 2), xRadius: 3, yRadius: 3)
-            path.lineWidth = 1.5
+            let frame = viewRect(pl, grow: 5)
+            let radius = min(9, frame.width / 2, frame.height / 2)
+            let path = NSBezierPath(roundedRect: frame, xRadius: radius, yRadius: radius)
+            path.lineWidth = 1
+            path.setLineDash([5, 5], count: 2, phase: 0)
             path.stroke()
             if canResizeRectangle(pl) {
                 let box = viewRect(pl)
                 NSColor.systemBlue.setFill()
-                for point in [box.origin, NSPoint(x: box.maxX, y: box.minY), NSPoint(x: box.minX, y: box.maxY), NSPoint(x: box.maxX, y: box.maxY)] {
-                    NSBezierPath(rect: NSRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)).fill()
-                }
+                for rect in resizeHandleRects(box) { NSBezierPath(rect: rect).fill() }
             }
         }
         if resizingRectangle == nil, let start = rectangleStart, let end = rectangleCurrent {
@@ -1853,8 +1881,8 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
         }
         if resizingRectangle != nil, rectangleMoved, let pl = placed(at: selection) {
             let box = viewRect(pl)
-            drawResizeLabel(NSSize(width: pl.w, height: pl.h),
-                            near: NSPoint(x: box.maxX + 4, y: box.maxY + 4), inside: visibleRect)
+            drawResizeLabel(NSSize(width: pl.w, height: pl.h), around: box, inside: visibleRect,
+                            avoiding: resizeHandleRects(box))
         }
         if let from = lineFrom, let point = linePoint {
             NSColor.systemBlue.setStroke()

@@ -142,12 +142,72 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
 
     // MARK: - Selection
 
+    func testResizeHandlesStayOutsideFrameAtAnyZoom() {
+        for zoom in [0.1, 1.0, 4.0] {
+            let box = NSRect(x: 80, y: 120, width: 90 * zoom, height: 50 * zoom)
+            let frame = box.insetBy(dx: -5, dy: -5)
+            let handles = resizeHandleRects(box)
+            XCTAssertEqual(handles.count, 4)
+            for handle in handles {
+                XCTAssertEqual(handle.size, NSSize(width: 8, height: 8))
+                XCTAssertFalse(handle.intersects(frame))
+            }
+            XCTAssertEqual(handles[0].maxX, frame.minX - 2, accuracy: 0.001)
+            XCTAssertEqual(handles[3].minX, frame.maxX + 2, accuracy: 0.001)
+            XCTAssertEqual(handles[0].maxY, frame.minY - 2, accuracy: 0.001)
+            XCTAssertEqual(handles[3].minY, frame.maxY + 2, accuracy: 0.001)
+        }
+    }
+
+    func testSceneHandleHitAndResizeAtDifferentZooms() throws {
+        let document = try document("element Page { item Screen { auto-layout abs; width 400; height 300; item Box { pos 30 -40; width 80; height 60; color #d9e8ff } } }")
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.vc)
+        _ = controller.view
+        let canvas = try XCTUnwrap(controller.editorViewController?.sceneCanvas?.canvas)
+        let itemPath = try XCTUnwrap(path(in: canvas) { $0.src?.name == "Box" })
+        let undo = try XCTUnwrap(document.undoManager)
+        let groupsByEvent = undo.groupsByEvent
+        undo.groupsByEvent = false
+        defer { undo.groupsByEvent = groupsByEvent }
+        let before = try XCTUnwrap(document.sceneText)
+        for zoom in [0.1, 1.0, 4.0] {
+            canvas.zoom = zoom
+            canvas.select(itemPath)
+            let item = try XCTUnwrap(canvas.placed(at: itemPath))
+            let box = NSRect(origin: canvas.viewPoint(Scene.Point(x: item.x, y: item.y)),
+                             size: NSSize(width: item.w * zoom, height: item.h * zoom))
+            let handle = resizeHandleRects(box)[3]
+            let down = NSPoint(x: handle.midX + 2, y: handle.midY)
+            canvas.mouseDown(with: try mouse(.leftMouseDown, down, in: canvas))
+            canvas.mouseUp(with: try mouse(.leftMouseUp, down, in: canvas))
+            XCTAssertEqual(document.sceneText, before)
+            undo.beginUndoGrouping()
+            canvas.mouseDown(with: try mouse(.leftMouseDown, down, in: canvas))
+            let up = NSPoint(x: down.x + 10, y: down.y)
+            canvas.mouseDragged(with: try mouse(.leftMouseDragged, up, in: canvas))
+            XCTAssertEqual(try XCTUnwrap(canvas.placed(at: itemPath)).w, 80 + 10 / zoom, accuracy: 0.01)
+            canvas.mouseUp(with: try mouse(.leftMouseUp, up, in: canvas))
+            undo.endUndoGrouping()
+            undo.undo()
+            XCTAssertEqual(document.sceneText, before)
+        }
+    }
+
     func testResizeLabelStaysInsideVisibleCanvas() {
         let visible = NSRect(x: 10, y: 15, width: 100, height: 80)
         let frame = resizeLabelFrame(NSSize(width: 50, height: 14), near: NSPoint(x: 150, y: 140), inside: visible)
         XCTAssertTrue(visible.contains(frame))
         XCTAssertEqual(frame.maxX, visible.maxX - 4, accuracy: 0.01)
         XCTAssertEqual(frame.maxY, visible.maxY - 4, accuracy: 0.01)
+        let box = NSRect(x: 60, y: 50, width: 45, height: 40)
+        let handles = resizeHandleRects(box)
+        let label = resizeLabelFrame(NSSize(width: 35, height: 14), around: box, inside: visible, avoiding: handles)
+        XCTAssertNotNil(label)
+        if let label {
+            XCTAssertTrue(visible.contains(label))
+            XCTAssertFalse(handles.contains { $0.intersects(label) })
+        }
     }
 
     func testRotatedAncestorHasNoResizeHandles() throws {
@@ -180,10 +240,30 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         canvas.select(framePath)
         XCTAssertTrue(canvas.canResizeRectangle(try XCTUnwrap(canvas.placed(at: framePath))))
         let frame = try XCTUnwrap(canvas.placed(at: framePath))
+        let originalZoom = canvas.zoom
+        let originalPan = canvas.pan
+        for zoom in [0.1, 1.0, 4.0] {
+            canvas.zoom = zoom
+            let centre = canvas.viewPoint(Scene.Point(x: frame.x + frame.w / 2, y: frame.y + frame.h / 2))
+            canvas.pan = NSPoint(x: canvas.pan.x + canvas.bounds.midX - centre.x,
+                                 y: canvas.pan.y + canvas.bounds.midY - centre.y)
+            let bitmap = try XCTUnwrap(canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds))
+            canvas.cacheDisplay(in: canvas.bounds, to: bitmap)
+            let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                           uniformTypeIdentifier: "public.png")
+            attachment.name = "scene-handles-zoom-\(zoom)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        canvas.zoom = originalZoom
+        canvas.pan = originalPan
         let siblingPath = try XCTUnwrap(path(in: canvas) { $0.src?.name == "Sibling" })
         let siblingX = try XCTUnwrap(canvas.placed(at: siblingPath)).x
         let origin = canvas.viewPoint(Scene.Point(x: 0, y: 0))
-        let corner = canvas.viewPoint(Scene.Point(x: frame.x + frame.w, y: frame.y + frame.h))
+        let box = NSRect(origin: canvas.viewPoint(Scene.Point(x: frame.x, y: frame.y)),
+                         size: NSSize(width: frame.w * canvas.zoom, height: frame.h * canvas.zoom))
+        let handle = resizeHandleRects(box)[3]
+        let corner = NSPoint(x: handle.midX, y: handle.midY)
         let target = NSPoint(x: corner.x + 30 * canvas.zoom, y: corner.y)
         let before = try XCTUnwrap(document.sceneText)
         canvas.mouseDown(with: try mouse(.leftMouseDown, corner, in: canvas))
@@ -225,7 +305,10 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         let framePath = try XCTUnwrap(path(in: canvas) { $0.src?.name == "Frame" })
         canvas.select(framePath)
         let frame = try XCTUnwrap(canvas.placed(at: framePath))
-        let corner = canvas.viewPoint(Scene.Point(x: frame.x + frame.w, y: frame.y + frame.h))
+        let box = NSRect(origin: canvas.viewPoint(Scene.Point(x: frame.x, y: frame.y)),
+                         size: NSSize(width: frame.w * canvas.zoom, height: frame.h * canvas.zoom))
+        let handle = resizeHandleRects(box)[3]
+        let corner = NSPoint(x: handle.midX, y: handle.midY)
         let target = NSPoint(x: corner.x + 20 * canvas.zoom, y: corner.y)
         let before = try XCTUnwrap(document.sceneText)
         canvas.mouseDown(with: try mouse(.leftMouseDown, corner, in: canvas))
@@ -258,7 +341,10 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         let node = try XCTUnwrap(frame.src)
         let source = try XCTUnwrap(document.sceneTree?.source(node.pos.file))
         let before = try XCTUnwrap(document.sceneText)
-        let corner = canvas.viewPoint(Scene.Point(x: frame.x + frame.w, y: frame.y + frame.h))
+        let box = NSRect(origin: canvas.viewPoint(Scene.Point(x: frame.x, y: frame.y)),
+                         size: NSSize(width: frame.w * canvas.zoom, height: frame.h * canvas.zoom))
+        let handle = resizeHandleRects(box)[3]
+        let corner = NSPoint(x: handle.midX, y: handle.midY)
         let target = NSPoint(x: corner.x + 20 * canvas.zoom, y: corner.y)
         canvas.mouseDown(with: try mouse(.leftMouseDown, corner, in: canvas))
         canvas.mouseDragged(with: try mouse(.leftMouseDragged, target, in: canvas))
@@ -323,7 +409,10 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         shot.lifetime = .keepAlways
         add(shot)
         let selected = try XCTUnwrap(canvas.placed(at: canvas.selection))
-        let corner = canvas.viewPoint(Scene.Point(x: selected.x + selected.w, y: selected.y + selected.h))
+        let box = NSRect(origin: canvas.viewPoint(Scene.Point(x: selected.x, y: selected.y)),
+                         size: NSSize(width: selected.w * canvas.zoom, height: selected.h * canvas.zoom))
+        let handle = resizeHandleRects(box)[3]
+        let corner = NSPoint(x: handle.midX, y: handle.midY)
         let target = NSPoint(x: corner.x + 20, y: corner.y + 10)
         let before = try XCTUnwrap(document.sceneText)
         let near = NSPoint(x: corner.x + 2, y: corner.y + 2)
@@ -401,7 +490,43 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         shot.lifetime = .keepAlways
         add(shot)
         let original = try XCTUnwrap(view.scene?.drawables[item]?.getSelectorBounds())
-        let corner = view.viewPoint(CGPoint(x: original.maxX, y: original.maxY))
+        for zoom: CGFloat in [0.1, 1, 4] {
+            view.zoomLevel = zoom
+            let selector = try XCTUnwrap(view.scene?.activeDrawables.first as? SelectorBox)
+            XCTAssertEqual(selector.lineWidth * zoom, 1, accuracy: 0.001)
+            XCTAssertEqual(selector.dashLength * zoom, 5, accuracy: 0.001)
+            XCTAssertEqual((original.minX - selector.pos.x) * zoom, 5, accuracy: 0.001)
+            let viewBox = rectangleBetween(view.viewPoint(original.origin), view.viewPoint(CGPoint(x: original.maxX, y: original.maxY)))
+            let handle = resizeHandleRects(viewBox)[3]
+            let pointer = NSPoint(x: handle.midX + 2, y: handle.midY)
+            view.mouseDown(with: try mouse(.leftMouseDown, pointer, in: view))
+            view.mouseUp(with: try mouse(.leftMouseUp, pointer, in: view))
+            XCTAssertTrue(view.activeItems.first === item)
+            XCTAssertEqual(item.properties.get("width")?.getFloat(1), 80)
+            view.mouseDown(with: try mouse(.leftMouseDown, pointer, in: view))
+            view.mouseDragged(with: try mouse(.leftMouseDragged, NSPoint(x: pointer.x + 10, y: pointer.y), in: view))
+            XCTAssertEqual(try XCTUnwrap(view.scene?.drawables[item]?.getSelectorBounds()).width,
+                           original.width + 10 / zoom, accuracy: 0.02)
+            let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                isARepeat: false, keyCode: 53))
+            view.keyDown(with: escape)
+            XCTAssertEqual(try XCTUnwrap(view.scene?.drawables[item]?.getSelectorBounds()), original)
+            XCTAssertEqual(item.properties.get("width")?.getFloat(1), 80)
+            if zoom != 1 {
+                let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                               uniformTypeIdentifier: "public.png")
+                attachment.name = "classic-handles-zoom-\(zoom)"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+        }
+        view.zoomLevel = 1
+        let box = rectangleBetween(view.viewPoint(original.origin), view.viewPoint(CGPoint(x: original.maxX, y: original.maxY)))
+        let handle = resizeHandleRects(box)[3]
+        let corner = NSPoint(x: handle.midX, y: handle.midY)
         let near = NSPoint(x: corner.x + 2, y: corner.y + 2)
         view.mouseDown(with: try mouse(.leftMouseDown, near, in: view))
         view.mouseDragged(with: try mouse(.leftMouseDragged, NSPoint(x: corner.x + 20, y: corner.y + 10), in: view))
@@ -462,8 +587,12 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
 
         let shot = try bitmap(canvas)
         let corner = canvas.viewPoint(Scene.Point(x: 160, y: 20))
-        let left = (x: corner.x - 2, y: corner.y + 22)  // the grown box of LeafTitle, middle of its left edge
-        XCTAssertTrue(isAccent(try color(shot, left.x, left.y)), "the selection stroke is not on the box edge")
+        let left = (x: corner.x - 5, y: corner.y + 22)
+        var foundStroke = false
+        for offset in 12...32 {
+            if isAccent(try color(shot, left.x, corner.y + Double(offset))) { foundStroke = true }
+        }
+        XCTAssertTrue(foundStroke, "the dashed selection stroke is not on the box edge")
         XCTAssertFalse(isAccent(try color(shot, left.x - 6, left.y)), "the stroke is thin, not a fill")
         XCTAssertFalse(isAccent(try color(shot, left.x + 6, left.y)), "the stroke does not cover the item")
 

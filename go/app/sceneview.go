@@ -36,13 +36,14 @@ type sceneView struct {
 
 	// The classic preview, in gfx scene coordinates: the rubber band, the line of a link being drawn and
 	// where the dragged boxes were when the press started.
-	band          *gfx.Rect
-	handles       *gfx.Rect
-	handleSize    float64
-	resizeLabel   string
-	resizeLabelAt gfx.Point
-	line          *[2]gfx.Point
-	dragBase      map[*scene.Placed]gfx.Point
+	band           *gfx.Rect
+	handles        *gfx.Rect
+	handleSize     float64
+	selectionScale float64
+	resizeLabel    string
+	resizeLabelAt  gfx.Point
+	line           *[2]gfx.Point
+	dragBase       map[*scene.Placed]gfx.Point
 
 	// A link drawn in the scene with Ctrl held: the item it leaves and the one under the pointer.
 	lineFrom, lineTarget *scene.Placed

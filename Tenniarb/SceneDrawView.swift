@@ -179,6 +179,9 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
 
     var zoomLevel: CGFloat = 1 {
         didSet {
+            scene?.selectionZoom = max(zoomLevel, 0.0001)
+            scene?.updateActiveElements(activeItems)
+            needsDisplay = true
             onZoomChanged?(Int(zoomLevel * 100))
         }
     }
@@ -288,12 +291,12 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             DispatchQueue.main.asyncAfter(
                 deadline: .now() + 0.01,
                 execute: {
-                    if let rect = invalidRect {
+                    if let rect = self.lastInvalidRect {
                         self.setNeedsDisplay(rect)
-                        self.lastInvalidRect = nil
                     } else {
                         self.needsDisplay = true
                     }
+                    self.lastInvalidRect = nil
                     self.drawScheduled = false
                 })
         } else {
@@ -580,6 +583,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
         let scene = DrawableScene(
             self.element!, darkMode: darkMode, executionContext: self.store!.executionContext,
             scaleFactor: self.scaleFactor)
+        scene.selectionZoom = max(zoomLevel, 0.0001)
 
         if oldActiveItem.count > 0 {
             scene.updateActiveElements(oldActiveItem)
@@ -2031,7 +2035,9 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             let box = drawable.getSelectorBounds()
             let corners = [box.origin, CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.minX, y: box.maxY), CGPoint(x: box.maxX, y: box.maxY)]
             let view = convert(event.locationInWindow, from: nil)
-            if let index = corners.firstIndex(where: { abs(viewPoint($0).x - view.x) <= 6 && abs(viewPoint($0).y - view.y) <= 6 }) {
+            let viewBox = rectangleBetween(viewPoint(box.origin), viewPoint(CGPoint(x: box.maxX, y: box.maxY)))
+            let handles = resizeHandleRects(viewBox)
+            if let index = handles.firstIndex(where: { hypot($0.midX - view.x, $0.midY - view.y) <= 7 }) {
                 rectangleStart = corners[3 - index]
                 rectangleCurrent = corners[index]
                 rectanglePointer = rectanglePoint
@@ -2086,7 +2092,9 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
         if event.clickCount == 1 {
             for active in self.activeItems {
                 if let activeDr = scene?.drawables[active] {
-                    if activeDr.getBounds().contains(point) {
+                    let margin = activeDr is DrawableLine ? 0 : 5 / max(zoomLevel, 0.0001)
+                    let hitBounds = activeDr is DrawableLine ? activeDr.getBounds() : activeDr.getSelectorBounds()
+                    if hitBounds.insetBy(dx: -margin, dy: -margin).contains(point) {
                         if let ln = activeDr as? DrawableLine {
                             if ln.find(point) {
                                 if let act = activeDr as? ItemDrawable {
@@ -2282,7 +2290,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
                     y: (self.oy + sceneBounds.midY + dirtyRegion.origin.y) * zoomLevel)
                 let newDirty = CGRect(
                     origin: p, size: CGSize(width: dirtyRegion.size.width * zoomLevel, height: dirtyRegion.size.height * zoomLevel))
-                scheduleRedraw(invalidRect: newDirty)
+                scheduleRedraw(invalidRect: newDirty.insetBy(dx: -20, dy: -20))
             }
         } else {
             ox += event.deltaX / zoomLevel
@@ -2598,10 +2606,8 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             drawable is RoundBox || drawable is CircleBox || drawable is EmptyBox {
             let box = drawable.getSelectorBounds()
             NSColor.systemBlue.setFill()
-            for corner in [box.origin, CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.minX, y: box.maxY), CGPoint(x: box.maxX, y: box.maxY)] {
-                let point = viewPoint(corner)
-                NSBezierPath(rect: NSRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)).fill()
-            }
+            let viewBox = rectangleBetween(viewPoint(box.origin), viewPoint(CGPoint(x: box.maxX, y: box.maxY)))
+            for rect in resizeHandleRects(viewBox) { NSBezierPath(rect: rect).fill() }
         }
         if resizingRectangle == nil, let start = rectangleStart, let end = rectangleCurrent {
             NSColor.systemBlue.setStroke()
@@ -2609,8 +2615,9 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
         }
         if let resize = resizingRectangle, rectangleMoved,
             let box = scene?.drawables[resize.item]?.getSelectorBounds() {
-            let point = viewPoint(CGPoint(x: box.maxX, y: box.minY))
-            drawResizeLabel(box.size, near: NSPoint(x: point.x + 4, y: point.y + 4), inside: visibleRect)
+            let viewBox = rectangleBetween(viewPoint(box.origin), viewPoint(CGPoint(x: box.maxX, y: box.maxY)))
+            drawResizeLabel(box.size, around: viewBox, inside: visibleRect,
+                            avoiding: resizeHandleRects(viewBox))
         }
         //        Swift.debugPrint("draw \(Date().timeIntervalSince(now))")
     }

@@ -67,9 +67,13 @@ func (v *Viewer) drawSceneOverlay() {
 
 func (v *Viewer) selectionPicture() *gfx.Picture {
 	v.sv.handles = nil
+	v.sv.selectionScale = 1
+	if v.view != nil {
+		v.sv.selectionScale = 1 / v.view.Compositor().Camera().Zoom
+	}
 	if pl := v.resizableSelection(); pl != nil && v.view != nil {
 		r := gfx.R(pl.X+v.sv.off.X, pl.Y+v.sv.off.Y, pl.W, pl.H)
-		v.sv.handles, v.sv.handleSize = &r, 8/v.view.Compositor().Camera().Zoom
+		v.sv.handles, v.sv.handleSize = &r, resizeHandleSize*v.sv.selectionScale
 		if v.sv.resizeLabel != "" {
 			cam := v.view.Compositor().Camera()
 			width, height := v.view.Canvas().Size()
@@ -79,9 +83,10 @@ func (v *Viewer) selectionPicture() *gfx.Picture {
 			left, right := cam.Origin.X+pad, cam.Origin.X+float64(width)/cam.Zoom-m.Width-pad
 			top, bottom := cam.Origin.Y+m.Ascent+pad, cam.Origin.Y+float64(height)/cam.Zoom-m.Descent-pad
 			x := math.Max(left, math.Min(r.Min.X, right))
-			y := r.Max.Y + font.Size*1.5
+			outside := (selectorGrow + resizeHandleGap + resizeHandleSize) * v.sv.selectionScale
+			y := r.Max.Y + outside + pad + m.Ascent
 			if y > bottom {
-				y = r.Min.Y - font.Size/2
+				y = r.Min.Y - outside - pad - m.Descent
 				x = math.Max(left, math.Min(r.Max.X-m.Width, right))
 			}
 			y = math.Max(top, math.Min(y, bottom))

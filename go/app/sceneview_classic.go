@@ -321,6 +321,7 @@ var (
 
 // selectorPath is the rounded rectangle of Swift's SelectorBox, its arcs the addArc of the corners.
 func selectorPath(r gfx.Rect, radius float64) *gfx.Path {
+	radius = math.Min(radius, math.Min(r.W(), r.H())/2)
 	p := &gfx.Path{}
 	p.MoveTo((r.Min.X+r.Max.X)/2, r.Min.Y)
 	p.ArcTo(r.Max.X, r.Min.Y, r.Max.X, r.Max.Y, radius)
@@ -332,8 +333,8 @@ func selectorPath(r gfx.Rect, radius float64) *gfx.Path {
 }
 
 // selectorStroke is the dashed glow of the selector frame, the one of Swift's SelectorBox.draw.
-func selectorStroke(r *gfx.Recorder, path *gfx.Path, color gfx.Color) {
-	r.StrokeShadowPath(path, gfx.StrokeStyle{Width: 1, MiterLimit: 10, Dash: []float64{5, 5}, DashPhase: 5},
+func selectorStroke(r *gfx.Recorder, path *gfx.Path, color gfx.Color, scale float64) {
+	r.StrokeShadowPath(path, gfx.StrokeStyle{Width: scale, MiterLimit: 10, Dash: []float64{5 * scale, 5 * scale}, DashPhase: 5 * scale},
 		color, gfx.Shadow{Blur: selectorBlur, Color: color, Screen: true})
 }
 
@@ -341,6 +342,10 @@ func selectorStroke(r *gfx.Recorder, path *gfx.Path, color gfx.Color) {
 // with the content. green is the path of the item being edited; the lines of a drag come after.
 func (sv *sceneView) selectionPicture(sel []string, green string, links ...*gfx.Path) *gfx.Picture {
 	r := gfx.NewRecorder()
+	scale := sv.selectionScale
+	if scale <= 0 {
+		scale = 1
+	}
 	for _, p := range sel {
 		pl := sv.byPath[p]
 		if pl == nil {
@@ -350,18 +355,18 @@ func (sv *sceneView) selectionPicture(sel []string, green string, links ...*gfx.
 		if p == green {
 			c = selectorGreen
 		}
-		box := gfx.R(pl.X+sv.off.X-selectorGrow, pl.Y+sv.off.Y-selectorGrow,
-			pl.W+2*selectorGrow, pl.H+2*selectorGrow)
-		selectorStroke(r, selectorPath(box, selectorRound), c)
+		grow := selectorGrow * scale
+		box := gfx.R(pl.X+sv.off.X-grow, pl.Y+sv.off.Y-grow, pl.W+2*grow, pl.H+2*grow)
+		selectorStroke(r, selectorPath(box, selectorRound*scale), c, scale)
 	}
 	for _, path := range links {
-		selectorStroke(r, path, selectorBlue)
+		selectorStroke(r, path, selectorBlue, scale)
 	}
 	if sv.band != nil {
-		selectorStroke(r, selectorPath(*sv.band, 0), selectorBlue)
+		selectorStroke(r, selectorPath(*sv.band, 0), selectorBlue, scale)
 	}
 	if sv.handles != nil {
-		for _, p := range rectangleCorners(*sv.handles) {
+		for _, p := range resizeHandleCenters(*sv.handles, 1/scale) {
 			s := sv.handleSize
 			r.FillRect(gfx.R(p.X-s/2, p.Y-s/2, s, s), selectorBlue)
 		}
@@ -378,13 +383,13 @@ func (sv *sceneView) selectionPicture(sel []string, green string, links ...*gfx.
 		path := &gfx.Path{}
 		path.MoveTo(p[0].X, p[0].Y)
 		path.LineTo(p[1].X, p[1].Y)
-		r.StrokePath(path, gfx.StrokeStyle{Width: 2, MiterLimit: 10}, selectorBlue)
+		r.StrokePath(path, gfx.StrokeStyle{Width: 2 * scale, MiterLimit: 10}, selectorBlue)
 	}
 	if sv.line != nil {
 		p := &gfx.Path{}
 		p.MoveTo(sv.line[0].X, sv.line[0].Y)
 		p.LineTo(sv.line[1].X, sv.line[1].Y)
-		r.StrokeShadowPath(p, gfx.StrokeStyle{Width: 1, MiterLimit: 10}, selectorBlue,
+		r.StrokeShadowPath(p, gfx.StrokeStyle{Width: scale, MiterLimit: 10}, selectorBlue,
 			gfx.Shadow{Blur: selectorBlur, Color: selectorBlue, Screen: true})
 	}
 	return r.Finish()
