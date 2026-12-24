@@ -118,6 +118,8 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
     var element: Element?
 
     var activeItems: [DiagramItem] = []
+    private weak var inspectorItem: DiagramItem?
+    private var inspectorSize: CGSize?
 
     var dragElements: [DiagramItem] = []
     var onRectangleModeChange: ((Bool) -> Void)?
@@ -2569,7 +2571,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             context.clip(to: self.bounds)
             context.saveGState()
             // Draw background
-            var color = PreferenceConstants.preference.background
+            var color = PreferenceConstants.preference.getBackground()
 
             if PreferenceConstants.preference.uiTransparentBackground {
                 color = color.copy(alpha: 0.1)!
@@ -2600,6 +2602,13 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             context.scaleBy(x: zoomLevel, y: zoomLevel)
 
             scene.layout(sceneBounds, sceneDirty)
+            let item = activeItems.count == 1 ? activeItems.first : nil
+            let size = item.flatMap { scene.drawables[$0]?.getBounds().size }
+            if item !== inspectorItem || size != inspectorSize {
+                inspectorItem = item
+                inspectorSize = size
+                DispatchQueue.main.async { [weak self] in self?.viewController?.inspectorController?.refresh() }
+            }
             scene.draw(context: context)
 
             drawRulers(scene, context)

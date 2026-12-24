@@ -38,6 +38,12 @@ class EditorViewController: NSObject {
     private weak var fullZoom: NSStackView?
     private weak var compactZoom: NSPopUpButton?
     private weak var commentButton: NSButton?
+    private weak var fitButton: NSButton?
+    private weak var codeButton: NSButton?
+    private weak var helpControl: NSSegmentedControl?
+    private weak var extraControl: NSSegmentedControl?
+    private weak var exportControl: NSSegmentedControl?
+    private weak var compactMore: NSPopUpButton?
 
     func createView() -> NSView {
         let stackView = NSStackView()
@@ -108,6 +114,9 @@ class EditorViewController: NSObject {
         sceneView?.isHidden = tree != nil
         sceneCanvas?.canvas.document = viewController?.document
         sceneCanvas?.show(tree)
+        fitButton?.isHidden = tree == nil
+        codeButton?.isHidden = tree == nil
+        compactZoom?.item(withTitle: "Zoom to Fit")?.isEnabled = tree != nil
         refreshCreationBar()
         layoutCreationBar()
     }
@@ -285,8 +294,14 @@ class EditorViewController: NSObject {
 
     func layoutCreationBar() {
         guard let titleBar, titleBar.bounds.width > 0 else { return }
-        let collapsed = titleBar.bounds.width < 370
-        let zoomCompact = titleBar.bounds.width < (viewController?.document?.sceneTree == nil ? 410 : 500)
+        let isScene = viewController?.document?.sceneTree != nil
+        let collapsed = titleBar.bounds.width < (isScene ? 520 : 370)
+        let zoomCompact = titleBar.bounds.width < (isScene ? 560 : 460)
+        let moreCompact = titleBar.bounds.width < 330
+        helpControl?.isHidden = moreCompact
+        extraControl?.isHidden = moreCompact
+        exportControl?.isHidden = moreCompact
+        compactMore?.isHidden = !moreCompact
         if zoomCompact != zoomCollapsed {
             zoomCollapsed = zoomCompact
             fullZoom?.isHidden = zoomCompact
@@ -401,7 +416,8 @@ class EditorViewController: NSObject {
         creationBar.alignment = .centerY
         creationBar.spacing = 2
         creationBar.translatesAutoresizingMaskIntoConstraints = false
-        titleBar.contentView!.addSubview(creationBar)
+        let creationGroup = toolbarGroup(creationBar)
+        titleBar.contentView!.addSubview(creationGroup)
 
         let zoomStack = NSStackView()
         zoomStack.orientation = .horizontal
@@ -411,7 +427,9 @@ class EditorViewController: NSObject {
         zoomStack.addArrangedSubview(fullZoom)
         self.fullZoom = fullZoom
         let compactZoom = NSPopUpButton(frame: .zero, pullsDown: true)
-        compactZoom.addItems(withTitles: ["Zoom", "Zoom Out", "Zoom In", "Reset Zoom"])
+        compactZoom.addItems(withTitles: ["Zoom", "Zoom Out", "Zoom In", "Zoom to Fit", "Reset Zoom"])
+        compactZoom.menu?.autoenablesItems = false
+        compactZoom.item(withTitle: "Zoom to Fit")?.isEnabled = false
         compactZoom.item(at: 0)?.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Zoom")
         compactZoom.imagePosition = .imageOnly
         compactZoom.isBordered = false
@@ -425,7 +443,8 @@ class EditorViewController: NSObject {
         self.compactZoom = compactZoom
         fullZoom.isHidden = zoomCollapsed
         compactZoom.isHidden = !zoomCollapsed
-        titleBar.contentView!.addSubview(zoomStack)
+        let zoomGroup = toolbarGroup(zoomStack)
+        titleBar.contentView!.addSubview(zoomGroup)
 
         let comment = NSButton()
         comment.image = NSImage(systemSymbolName: "text.bubble", accessibilityDescription: "Comments")
@@ -440,52 +459,94 @@ class EditorViewController: NSObject {
         titleBar.contentView!.addSubview(comment)
         commentButton = comment
 
+        let code = NSButton()
+        code.image = NSImage(systemSymbolName: "rectangle.bottomthird.inset.filled", accessibilityDescription: "Toggle Code")
+        code.imagePosition = .imageOnly
+        code.isBordered = false
+        code.toolTip = "Toggle Code"
+        code.setAccessibilityLabel("Toggle Code")
+        code.target = self
+        code.action = #selector(toggleCode(_:))
+        code.translatesAutoresizingMaskIntoConstraints = false
+        code.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        code.isHidden = true
+        titleBar.contentView!.addSubview(code)
+        codeButton = code
+
         let extraSeg = createExtraButtons()
-        titleBar.contentView!.addSubview(extraSeg)
+        extraControl = extraSeg
 
         let helpSeg = createHelpButton()
-        titleBar.contentView!.addSubview(helpSeg)
+        helpControl = helpSeg
 
         let exportControl = createExportButton()
-        titleBar.contentView!.addSubview(exportControl)
+        self.exportControl = exportControl
+        let more = NSPopUpButton(frame: .zero, pullsDown: true)
+        more.addItems(withTitles: ["More", "Help", "New Item", "Delete Item", "Export"])
+        more.item(at: 0)?.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "More")
+        more.imagePosition = .imageOnly
+        more.isBordered = false
+        more.toolTip = "More"
+        more.setAccessibilityLabel("More")
+        more.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        more.target = self
+        more.action = #selector(compactMoreAction(_:))
+        more.isHidden = true
+        compactMore = more
+        let trailing = NSStackView(views: [helpSeg, exportControl, extraSeg, more])
+        trailing.orientation = .horizontal
+        trailing.alignment = .centerY
+        trailing.spacing = 2
+        trailing.translatesAutoresizingMaskIntoConstraints = false
+        titleBar.contentView!.addSubview(trailing)
 
         // Layout
         // Lower priority for spacing constraints to avoid conflicts during initial layout with zero width
         let spacingPriority = NSLayoutConstraint.Priority(999)
 
-        let zoomLeading = zoomStack.leadingAnchor.constraint(greaterThanOrEqualTo: creationBar.trailingAnchor, constant: 6)
+        let zoomLeading = zoomGroup.leadingAnchor.constraint(greaterThanOrEqualTo: creationGroup.trailingAnchor, constant: 6)
         zoomLeading.priority = spacingPriority
 
-        let helpLeading = helpSeg.leadingAnchor.constraint(greaterThanOrEqualTo: comment.trailingAnchor, constant: 6)
+        let helpLeading = trailing.leadingAnchor.constraint(greaterThanOrEqualTo: code.trailingAnchor, constant: 6)
         helpLeading.priority = spacingPriority
 
-        let exportLeading = exportControl.leadingAnchor.constraint(greaterThanOrEqualTo: helpSeg.trailingAnchor, constant: 2)
-        exportLeading.priority = spacingPriority
-
-        let extraLeading = extraSeg.leadingAnchor.constraint(greaterThanOrEqualTo: exportControl.trailingAnchor, constant: 2)
-        extraLeading.priority = spacingPriority
-
         NSLayoutConstraint.activate([
-            creationBar.leadingAnchor.constraint(equalTo: titleField.trailingAnchor, constant: 6),
-            creationBar.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
+            creationGroup.leadingAnchor.constraint(equalTo: titleField.trailingAnchor, constant: 6),
+            creationGroup.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
             zoomLeading,
-            zoomStack.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
+            zoomGroup.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
 
-            comment.leadingAnchor.constraint(greaterThanOrEqualTo: zoomStack.trailingAnchor, constant: 6),
+            comment.leadingAnchor.constraint(greaterThanOrEqualTo: zoomGroup.trailingAnchor, constant: 6),
             comment.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
+            code.leadingAnchor.constraint(greaterThanOrEqualTo: comment.trailingAnchor, constant: 2),
+            code.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
 
             helpLeading,
-            helpSeg.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
-
-            exportLeading,
-            exportControl.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
-
-            extraLeading,
-            extraSeg.trailingAnchor.constraint(equalTo: titleBar.contentView!.trailingAnchor, constant: -10),
-            extraSeg.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
+            trailing.trailingAnchor.constraint(equalTo: titleBar.contentView!.trailingAnchor, constant: -10),
+            trailing.centerYAnchor.constraint(equalTo: titleBar.contentView!.centerYAnchor),
         ])
 
         return titleBar
+    }
+
+    private func toolbarGroup(_ content: NSView) -> NSBox {
+        let box = NSBox()
+        box.translatesAutoresizingMaskIntoConstraints = false
+        box.boxType = .custom
+        box.titlePosition = .noTitle
+        box.borderWidth = 1
+        box.borderColor = .separatorColor
+        box.cornerRadius = 13
+        box.fillColor = .clear
+        box.contentViewMargins = .zero
+        box.contentView!.addSubview(content)
+        NSLayoutConstraint.activate([
+            box.heightAnchor.constraint(equalToConstant: 28),
+            content.leadingAnchor.constraint(equalTo: box.contentView!.leadingAnchor, constant: 2),
+            content.trailingAnchor.constraint(equalTo: box.contentView!.trailingAnchor, constant: -2),
+            content.centerYAnchor.constraint(equalTo: box.contentView!.centerYAnchor),
+        ])
+        return box
     }
 
     @objc private func toggleComment(_ sender: Any?) {
@@ -500,11 +561,16 @@ class EditorViewController: NSObject {
         }
     }
 
+    @objc private func toggleCode(_ sender: Any?) {
+        viewController?.toggleSceneCode(nil)
+    }
+
     @objc private func compactZoomAction(_ sender: NSPopUpButton) {
         switch sender.indexOfSelectedItem {
         case 1: zoomOutAction(nil)
         case 2: zoomInAction(nil)
-        case 3: resetZoomAction(nil)
+        case 3: viewController?.zoomToFitAction(nil)
+        case 4: resetZoomAction(nil)
         default: break
         }
     }
@@ -557,6 +623,19 @@ class EditorViewController: NSObject {
         zoomInButton.action = #selector(zoomInAction(_:))
         zoomStack.addArrangedSubview(zoomInButton)
 
+        let fit = NSButton()
+        fit.isBordered = false
+        fit.image = NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right", accessibilityDescription: "Zoom to Fit")
+        fit.imagePosition = .imageOnly
+        fit.toolTip = "Zoom to Fit"
+        fit.setAccessibilityLabel("Zoom to Fit")
+        fit.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        fit.target = self
+        fit.action = #selector(zoomToFitAction(_:))
+        fit.isHidden = true
+        zoomStack.addArrangedSubview(fit)
+        fitButton = fit
+
         let resetZoomButton = NSButton()
         resetZoomButton.isBordered = false
         resetZoomButton.image = NSImage(systemSymbolName: "1.magnifyingglass", accessibilityDescription: "Reset Zoom")
@@ -568,6 +647,10 @@ class EditorViewController: NSObject {
         zoomStack.addArrangedSubview(resetZoomButton)
 
         return zoomStack
+    }
+
+    @objc private func zoomToFitAction(_ sender: Any?) {
+        viewController?.zoomToFitAction(nil)
     }
 
     private func createExtraButtons() -> NSSegmentedControl {
@@ -626,6 +709,7 @@ class EditorViewController: NSObject {
         exportMgr.setViewController(viewController)
         let exportMenu = exportMgr.createMenu()
         exportSegments?.setMenu(exportMenu, forSegment: 0)
+        compactMore?.item(withTitle: "Export")?.submenu = exportMenu.copy() as? NSMenu
     }
 
     func onLoad(_ viewController: ViewController) {
@@ -676,8 +760,18 @@ class EditorViewController: NSObject {
     }
 
     @objc private func extraSegmentAction(_ sender: NSSegmentedControl) {
+        changeItem(sender.selectedSegment)
+    }
+
+    @objc private func compactMoreAction(_ sender: NSPopUpButton) {
+        if sender.indexOfSelectedItem == 1 { showHelp(nil); return }
+        guard sender.indexOfSelectedItem < 4 else { return }
+        changeItem(sender.indexOfSelectedItem - 2)
+    }
+
+    private func changeItem(_ action: Int) {
         if viewController?.refuseSceneTextEdit("adding or removing an item") == true { return }
-        switch sender.selectedSegment {
+        switch action {
         case 0:
             viewController?.scene?.addNewItem()
         case 1:

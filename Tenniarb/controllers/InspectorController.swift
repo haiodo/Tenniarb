@@ -1154,6 +1154,7 @@ final class InspectorController: NSObject, NSTextFieldDelegate, NSTextViewDelega
         let label: String
         var kind: InspectorRow.Kind = .text
         var text = ""
+        var placeholder = ""
         var choices: [String] = []
         var unset: String?
         var numeric = false
@@ -1228,8 +1229,14 @@ final class InspectorController: NSObject, NSTextFieldDelegate, NSTextViewDelega
         if let item, link == nil {
             fields.append(positionField("Position X", 0, item))
             fields.append(positionField("Position Y", 1, item))
-            fields.append(itemField("Layout", "Size W", "width", item, numeric: true))
-            fields.append(itemField("Layout", "Size H", "height", item, numeric: true))
+            var width = itemField("Layout", "Size W", "width", item, numeric: true)
+            var height = itemField("Layout", "Size H", "height", item, numeric: true)
+            if let bounds = document?.vc?.scene?.scene?.drawables[item]?.getBounds() {
+                width.placeholder = String(format: "%.2f", bounds.width)
+                height.placeholder = String(format: "%.2f", bounds.height)
+            }
+            fields.append(width)
+            fields.append(height)
             fields.append(itemField("Layout", "Padding", "padding", item, list: true))
             fields.append(itemField("Fill", "Color", "color", item))
         }
@@ -1295,7 +1302,7 @@ final class InspectorController: NSObject, NSTextFieldDelegate, NSTextViewDelega
         classicFields = fields
         let rows = fields.map {
             InspectorRow(
-                section: $0.section, label: $0.label, text: $0.text,
+                section: $0.section, label: $0.label, text: $0.text, placeholder: $0.placeholder,
                 kind: $0.kind, choices: $0.choices, action: $0.action, layer: $0.layer,
                 swatch: $0.swatch)
         }
@@ -2065,7 +2072,8 @@ final class InspectorController: NSObject, NSTextFieldDelegate, NSTextViewDelega
     /// The caption a pair of rows shares, nil when the two rows are not the two sides of one value.
     private static func pairTitle(_ a: InspectorRow, _ b: InspectorRow) -> String? {
         guard a.kind == .text, b.kind == .text, a.section == b.section,
-            a.label.hasSuffix(" X"), b.label.hasSuffix(" Y"),
+            (a.label.hasSuffix(" X") && b.label.hasSuffix(" Y"))
+                || (a.label.hasSuffix(" W") && b.label.hasSuffix(" H")),
             a.label.dropLast(2) == b.label.dropLast(2),
             a.segments.isEmpty, b.segments.isEmpty, a.action.isEmpty, b.action.isEmpty,
             !a.swatch, !b.swatch
@@ -2336,6 +2344,9 @@ private final class RowControl {
             segmented = seg
             action = more
             let group = NSStackView(views: views)
+            if let pair, let second = texts[pair.row.label] {
+                first.widthAnchor.constraint(equalTo: second.widthAnchor).isActive = true
+            }
             group.orientation = .horizontal
             group.alignment = .centerY
             group.spacing = 8

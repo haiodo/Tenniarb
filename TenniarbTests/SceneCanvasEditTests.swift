@@ -367,7 +367,7 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         _ = controller.view
         let window = try XCTUnwrap(controller.view.window)
         defer { window.orderOut(nil) }
-        window.setContentSize(NSSize(width: 944, height: 764))
+        window.setContentSize(NSSize(width: 1180, height: 764))
         window.makeKeyAndOrderFront(nil)
         window.layoutIfNeeded()
         let opened = expectation(description: "window layout")
@@ -465,7 +465,7 @@ final class SceneCanvasEditTests: SceneDocumentTestCase {
         let window = try XCTUnwrap(controller.view.window)
         let frame = window.frame
         defer { window.setFrame(frame, display: false); window.orderOut(nil) }
-        window.setContentSize(NSSize(width: 944, height: 764))
+        window.setContentSize(NSSize(width: 1180, height: 764))
         window.makeKeyAndOrderFront(nil)
         window.layoutIfNeeded()
         let ready = expectation(description: "window layout")

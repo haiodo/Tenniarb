@@ -1845,7 +1845,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let c = NSGraphicsContext.current?.cgContext else { return }
-        c.setFillColor(PreferenceConstants.preference.background)
+        c.setFillColor(PreferenceConstants.preference.getBackground())
         c.fill(bounds)
         if let painter, let placed {
             let o = contentOrigin

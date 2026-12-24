@@ -27,7 +27,8 @@ class OutlineSidebarController: NSObject {
     private(set) var containerView: NSView!
     private(set) var itemsOutlineView: NSOutlineView!
     /// The switch of the Items pane: the drawn items, or the components to insert.
-    private var itemsModeControl: NSSegmentedControl!
+    private(set) var itemsModeControl: NSSegmentedControl!
+    private var itemsModeCompact = false
     /// The picture of the component the pane has selected; shown in the components mode only.
     private var itemsPreview: NSImageView!
     private var itemsPreviewBox: NSView!
@@ -64,12 +65,14 @@ class OutlineSidebarController: NSObject {
         )
         toolbarControl.segmentStyle = .texturedRounded
         toolbarControl.translatesAutoresizingMaskIntoConstraints = false
-        if let addImg = NSImage(named: NSImage.addTemplateName) {
+        if let addImg = NSImage(systemSymbolName: "plus", accessibilityDescription: "New Element") {
             toolbarControl.setImage(addImg, forSegment: 0)
         }
-        if let removeImg = NSImage(named: NSImage.removeTemplateName) {
+        if let removeImg = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete Element") {
             toolbarControl.setImage(removeImg, forSegment: 1)
         }
+        toolbarControl.setToolTip("New Element", forSegment: 0)
+        toolbarControl.setToolTip("Delete Element", forSegment: 1)
         toolbarBox.contentView!.addSubview(toolbarControl)
         toolbarControl.trailingAnchor.constraint(equalTo: toolbarBox.contentView!.trailingAnchor).isActive = true
         toolbarControl.topAnchor.constraint(equalTo: toolbarBox.contentView!.topAnchor).isActive = true
@@ -123,6 +126,9 @@ class OutlineSidebarController: NSObject {
         mode.controlSize = .small
         mode.font = NSFont.systemFont(ofSize: 11)
         mode.selectedSegment = 0
+        mode.setToolTip("Items", forSegment: 0)
+        mode.setToolTip("Components", forSegment: 1)
+        mode.setAccessibilityLabel("Items and Components")
         itemsHeader.contentView!.addSubview(mode)
         mode.leadingAnchor.constraint(equalTo: itemsHeader.contentView!.leadingAnchor, constant: 6).isActive = true
         mode.trailingAnchor.constraint(equalTo: itemsHeader.contentView!.trailingAnchor, constant: -6).isActive = true
@@ -156,7 +162,7 @@ class OutlineSidebarController: NSObject {
         itemsScroll.drawsBackground = false
         itemsScroll.contentView.drawsBackground = false
         stackView.addArrangedSubview(itemsScroll)
-        itemsScroll.heightAnchor.constraint(equalToConstant: 180).isActive = true
+        itemsScroll.heightAnchor.constraint(equalTo: stackView.heightAnchor, multiplier: 0.55, constant: -22).isActive = true
         itemsScroll.widthAnchor.constraint(equalTo: stackView.widthAnchor).isActive = true
 
         let items = SceneItemsOutlineView(frame: .zero)
@@ -176,6 +182,17 @@ class OutlineSidebarController: NSObject {
         self.itemsOutlineView = items
 
         return stackView
+    }
+
+    func layoutItemsMode() {
+        guard let containerView, let itemsModeControl, containerView.bounds.width > 0 else { return }
+        let compact = containerView.bounds.width < 190
+        guard compact != itemsModeCompact else { return }
+        itemsModeCompact = compact
+        for (index, label, symbol) in [(0, "Items", "list.bullet"), (1, "Components", "square.grid.2x2")] {
+            itemsModeControl.setLabel(compact ? "" : label, forSegment: index)
+            itemsModeControl.setImage(compact ? NSImage(systemSymbolName: symbol, accessibilityDescription: label) : nil, forSegment: index)
+        }
     }
 
     func setupDelegate() {
@@ -925,6 +942,11 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
         if cell == nil {
             let view = NSTableCellView(frame: NSRect(x: 0, y: 0, width: 180, height: 20))
             view.identifier = identifier
+            let icon = NSImageView()
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            icon.contentTintColor = .secondaryLabelColor
+            view.addSubview(icon)
+            view.imageView = icon
             let text = NSTextField(labelWithString: "")
             text.translatesAutoresizingMaskIntoConstraints = false
             text.font = NSFont.menuFont(ofSize: 13)
@@ -932,13 +954,19 @@ final class SceneItemsDelegate: NSObject, NSOutlineViewDataSource, NSOutlineView
             view.addSubview(text)
             view.textField = text
             NSLayoutConstraint.activate([
-                text.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 2),
+                icon.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 2),
+                icon.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+                icon.widthAnchor.constraint(equalToConstant: 14),
+                icon.heightAnchor.constraint(equalToConstant: 14),
+                text.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 4),
                 text.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
                 text.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             ])
             cell = view
         }
         let row = item as? Row
+        let symbol = row?.item is LinkItem || row?.link != nil ? "chevron.right" : "doc"
+        cell?.imageView?.image = row?.kind == .hint || row?.kind == .group ? nil : NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         cell?.textField?.stringValue = row?.label ?? ""
         cell?.textField?.textColor = row?.kind == .group || row?.kind == .hint ? .secondaryLabelColor : .labelColor
         return cell

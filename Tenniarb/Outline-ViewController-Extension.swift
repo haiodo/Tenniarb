@@ -389,11 +389,8 @@ class OutlineViewControllerDelegate: NSObject, NSOutlineViewDataSource, NSOutlin
             }
 
             if let imageField = cellView?.imageView {
-                if el.items.count > 0 {
-                    imageField.image = NSImage(named: "ico-group")
-                } else {
-                    imageField.image = NSImage(named: "ico-component")
-                }
+                imageField.image = NSImage(systemSymbolName: "doc", accessibilityDescription: nil)
+                imageField.contentTintColor = .secondaryLabelColor
             }
             return cellView
         }

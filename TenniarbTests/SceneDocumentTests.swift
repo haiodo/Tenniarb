@@ -3045,6 +3045,66 @@ final class SceneDocumentTests: SceneDocumentTestCase {
 
     // MARK: - Classic properties document drafts
 
+    func testClassicToolbarParityWindow() throws {
+        let document = Document()
+        document.makeWindowControllers()
+        let controller = try XCTUnwrap(document.vc)
+        let window = try XCTUnwrap(controller.view.window)
+        let frame = window.frame
+        let appearance = window.appearance
+        let darkMode = PreferenceConstants.preference.darkMode
+        defer {
+            PreferenceConstants.preference.darkMode = darkMode
+            window.appearance = appearance
+            window.setFrame(frame, display: false)
+            window.orderOut(nil)
+        }
+        window.setFrame(NSRect(x: frame.minX, y: frame.minY, width: 1180, height: 760), display: true)
+        window.makeKeyAndOrderFront(nil)
+        window.layoutIfNeeded()
+        settleProperties()
+        func button(_ view: NSView, title: String) -> NSButton? {
+            if let button = view as? NSButton, button.title == title { return button }
+            return view.subviews.lazy.compactMap { button($0, title: title) }.first
+        }
+        try XCTUnwrap(button(controller.view, title: "New Item")).performClick(nil)
+        settleProperties()
+        try XCTUnwrap(button(controller.view, title: "New Linked Item")).performClick(nil)
+        settleProperties()
+        controller.scene.zoomIn(nil)
+        controller.scene.zoomIn(nil)
+        settleProperties()
+        XCTAssertEqual(controller.scene.activeItems.count, 1)
+        controller.inspectorController.refresh()
+        let width = try XCTUnwrap(controller.inspectorController.rows.first { $0.label == "Size W" })
+        let height = try XCTUnwrap(controller.inspectorController.rows.first { $0.label == "Size H" })
+        XCTAssertFalse(width.placeholder.isEmpty)
+        XCTAssertFalse(height.placeholder.isEmpty)
+        let selected = try XCTUnwrap(controller.scene.activeItems.first)
+        controller.inspectorController.setText("30", for: "Position X")
+        XCTAssertNil(selected.properties.get("width"))
+        XCTAssertNil(selected.properties.get("height"))
+        controller.inspectorController.setText("100", for: "Position X")
+        settleProperties()
+        func capture(_ name: String) throws {
+            let view = try XCTUnwrap(window.contentView)
+            let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: image)
+            let attachment = XCTAttachment(data: try XCTUnwrap(image.representation(using: .png, properties: [:])), uniformTypeIdentifier: "public.png")
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        try capture("classic-light")
+        PreferenceConstants.preference.darkMode = true
+        window.appearance = NSAppearance(named: .darkAqua)
+        controller.textViewDelegate?.highlight()
+        controller.scene.needsDisplay = true
+        window.layoutIfNeeded()
+        settleProperties()
+        try capture("classic-dark")
+    }
+
     func testCreationBarActionsFollowTheDocument() throws {
         let document = Document()
         document.makeWindowControllers()
@@ -3093,7 +3153,13 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         try capture("drawing")
         rectangleButton.performClick(nil)
         XCTAssertFalse(controller.scene.drawingRectangle)
+        let undo = try XCTUnwrap(document.undoManager)
+        let groupsByEvent = undo.groupsByEvent
+        undo.groupsByEvent = false
+        defer { undo.groupsByEvent = groupsByEvent }
+        undo.beginUndoGrouping()
         try XCTUnwrap(actions.arrangedSubviews.first as? NSButton).performClick(nil)
+        undo.endUndoGrouping()
         settleProperties()
         actions = try XCTUnwrap(bar(controller.view))
         XCTAssertEqual(actions.arrangedSubviews.compactMap { ($0 as? NSButton)?.title }, ["New Item", "New Linked Item", "Draw Rectangle"])
@@ -3113,14 +3179,20 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         settleProperties()
         document.undoManager?.undo()
         settleProperties()
+        undo.groupsByEvent = groupsByEvent
         actions = try XCTUnwrap(bar(controller.view))
         let screens = try XCTUnwrap(actions.arrangedSubviews[1] as? NSPopUpButton)
         screens.selectItem(at: 1)
         NSApp.sendAction(try XCTUnwrap(screens.action), to: screens.target, from: screens)
         settleProperties()
-        let sceneBar = try XCTUnwrap(bar(controller.view, containing: "Frame"))
-        XCTAssertEqual(sceneBar.arrangedSubviews.compactMap { ($0 as? NSButton)?.title }, ["Frame", "Row", "Text", "Box", "Draw Rectangle"])
-        for case let button as NSButton in sceneBar.arrangedSubviews { XCTAssertNotNil(button.image) }
+        let sceneBar = try XCTUnwrap(bar(controller.view, containing: "Add"))
+        let sceneMenu = try XCTUnwrap(sceneBar.arrangedSubviews.first as? NSPopUpButton)
+        XCTAssertEqual(sceneMenu.itemTitles, ["Add", "Frame", "Row", "Text", "Box", "Draw Rectangle"])
+        XCTAssertNotNil(sceneMenu.item(at: 0)?.image)
+        sceneMenu.selectItem(withTitle: "Draw Rectangle")
+        NSApp.sendAction(try XCTUnwrap(sceneMenu.action), to: sceneMenu.target, from: sceneMenu)
+        XCTAssertTrue(try XCTUnwrap(controller.editorViewController?.sceneCanvas?.canvas).drawingRectangle)
+        controller.editorViewController?.sceneCanvas?.canvas.cancelRectangle()
         let title = try XCTUnwrap(controller.editorViewController?.titleField)
         XCTAssertGreaterThanOrEqual(title.frame.width + 1, title.intrinsicContentSize.width)
         try capture("scene")
@@ -3129,28 +3201,86 @@ final class SceneDocumentTests: SceneDocumentTestCase {
         let codeCard = try XCTUnwrap(card)
         let canvas = try XCTUnwrap(controller.editorViewController?.sceneCanvas)
         let oldHeight = canvas.frame.height
-        controller.toggleSceneCode(nil)
+        func button(_ view: NSView, tooltip: String) -> NSButton? {
+            if let button = view as? NSButton, button.toolTip == tooltip { return button }
+            return view.subviews.lazy.compactMap { button($0, tooltip: tooltip) }.first
+        }
+        let codeButton = try XCTUnwrap(button(controller.view, tooltip: "Toggle Code"))
+        XCTAssertFalse(codeButton.isHidden)
+        let zoomMenu = try XCTUnwrap(button(controller.view, tooltip: "Zoom") as? NSPopUpButton)
+        XCTAssertTrue(try XCTUnwrap(zoomMenu.item(withTitle: "Zoom to Fit")).isEnabled)
+        codeButton.performClick(nil)
         window.layoutIfNeeded()
         XCTAssertTrue(codeCard.isHidden)
         XCTAssertGreaterThan(canvas.frame.height, oldHeight)
-        controller.toggleSceneCode(nil)
+        codeButton.performClick(nil)
         window.layoutIfNeeded()
         XCTAssertFalse(codeCard.isHidden)
+        window.setContentSize(NSSize(width: 1180, height: 764))
+        window.layoutIfNeeded()
+        settleProperties()
+        let wideBar = try XCTUnwrap(bar(controller.view, containing: "Frame"))
+        XCTAssertEqual(wideBar.arrangedSubviews.compactMap { ($0 as? NSButton)?.title }, ["Frame", "Row", "Text", "Box", "Draw Rectangle"])
+        for case let control as NSButton in wideBar.arrangedSubviews { XCTAssertNotNil(control.image) }
+        let fit = try XCTUnwrap(button(controller.view, tooltip: "Zoom to Fit"))
+        XCTAssertFalse(fit.isHidden)
+        XCTAssertNotNil(fit.image)
+        let sidebarWidth = controller.outlineSidebarController.containerView.frame.width
+        window.setContentSize(NSSize(width: 849, height: 764))
+        window.layoutIfNeeded()
+        settleProperties()
         window.setContentSize(NSSize(width: 650, height: 764))
         window.layoutIfNeeded()
         settleProperties()
+        XCTAssertGreaterThanOrEqual(controller.outlineSidebarController.containerView.frame.width, 149)
+        let mode = try XCTUnwrap(controller.outlineSidebarController.itemsModeControl)
+        XCTAssertEqual(mode.label(forSegment: 0), "")
+        XCTAssertEqual(mode.label(forSegment: 1), "")
+        XCTAssertNotNil(mode.image(forSegment: 0))
+        XCTAssertNotNil(mode.image(forSegment: 1))
+        XCTAssertEqual(mode.toolTip(forSegment: 0), "Items")
+        XCTAssertEqual(mode.toolTip(forSegment: 1), "Components")
+        mode.selectedSegment = 1
+        NSApp.sendAction(try XCTUnwrap(mode.action), to: mode.target, from: mode)
+        XCTAssertTrue(try XCTUnwrap(controller.outlineSidebarController.itemsDelegate).components)
+        mode.selectedSegment = 0
+        NSApp.sendAction(try XCTUnwrap(mode.action), to: mode.target, from: mode)
+        XCTAssertFalse(try XCTUnwrap(controller.outlineSidebarController.itemsDelegate).components)
         try capture("narrow")
         let compact = try XCTUnwrap(bar(controller.view, containing: "Add"))
         let menu = try XCTUnwrap(compact.arrangedSubviews.first as? NSPopUpButton)
         XCTAssertEqual(menu.itemTitles, ["Add", "Frame", "Row", "Text", "Box", "Draw Rectangle"])
-        let container = try XCTUnwrap(compact.superview)
-        for control in container.subviews where control !== compact && !control.isHidden {
-            XCTAssertFalse(compact.frame.intersects(control.frame), "creation menu overlaps \(control)")
+        let container = try XCTUnwrap(title.superview)
+        var creationGroup: NSView = compact
+        while let parent = creationGroup.superview, parent !== container { creationGroup = parent }
+        let creationFrame = creationGroup.convert(creationGroup.bounds, to: container)
+        for control in container.subviews where control !== creationGroup && !control.isHidden {
+            let frame = control.convert(control.bounds, to: container)
+            XCTAssertFalse(creationFrame.intersects(frame), "creation menu overlaps \(control)")
         }
+        let visible = container.subviews.filter { !$0.isHidden }
+        for (index, control) in visible.enumerated() {
+            for other in visible.dropFirst(index + 1) {
+                XCTAssertFalse(control.convert(control.bounds, to: container).intersects(other.convert(other.bounds, to: container)),
+                    "toolbar controls overlap: \(control), \(other)")
+            }
+        }
+        XCTAssertFalse(codeButton.isHidden)
+        XCTAssertTrue(try XCTUnwrap(zoomMenu.item(withTitle: "Zoom to Fit")).isEnabled)
+        let more = try XCTUnwrap(button(controller.view, tooltip: "More") as? NSPopUpButton)
+        XCTAssertFalse(more.isHidden)
+        XCTAssertEqual(more.itemTitles, ["More", "Help", "New Item", "Delete Item", "Export"])
+        XCTAssertNotNil(more.item(withTitle: "Export")?.submenu)
         XCTAssertGreaterThan(try XCTUnwrap(controller.editorViewController?.titleField).frame.width, 25)
         menu.selectItem(at: 1)
         NSApp.sendAction(try XCTUnwrap(menu.action), to: menu.target, from: menu)
         XCTAssertTrue(document.sceneText?.contains("Frame") ?? false)
+        window.setContentSize(NSSize(width: 1180, height: 764))
+        window.layoutIfNeeded()
+        settleProperties()
+        XCTAssertEqual(controller.outlineSidebarController.containerView.frame.width, sidebarWidth, accuracy: 1)
+        XCTAssertEqual(mode.label(forSegment: 0), "Items")
+        XCTAssertEqual(mode.label(forSegment: 1), "Components")
     }
 
     func testRectangleToolbarDrawsInClassicAtZoom() throws {

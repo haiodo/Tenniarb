@@ -24,7 +24,28 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
     override func viewDidLayout() {
         super.viewDidLayout()
+        adjustSidebarForWindow()
+        outlineSidebarController?.layoutItemsMode()
         editorViewController?.layoutCreationBar()
+    }
+
+    private func adjustSidebarForWindow() {
+        guard !adjustingSidebar else { return }
+        adjustingSidebar = true
+        defer { adjustingSidebar = false }
+        if let split = mainSplitView, split.arrangedSubviews.count > 2 {
+            let width = split.bounds.width
+            if width < 850 {
+                let current = split.arrangedSubviews[0].frame.width
+                if savedSidebarWidth == nil { savedSidebarWidth = current }
+                let maximum = max(150, width - InspectorController.width - 270)
+                if current > maximum + 1 { split.setPosition(maximum, ofDividerAt: 0) }
+                if current < 149 { split.setPosition(150, ofDividerAt: 0) }
+            } else if width >= 850, let saved = savedSidebarWidth {
+                savedSidebarWidth = nil
+                split.setPosition(saved, ofDividerAt: 0)
+            }
+        }
     }
 
     @IBOutlet weak var scene: SceneDrawView!
@@ -191,7 +212,6 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
         inspectorController = InspectorController()
         let inspectorPanel = inspectorController.createView()
         let inspectorCard = workspaceCard(inspectorPanel, background: .windowBackgroundColor)
-        self.inspectorCard = inspectorCard
         splitView.addArrangedSubview(inspectorCard)
 
         // Configure split view behavior
@@ -226,7 +246,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
         // Set initial split positions
         DispatchQueue.main.async {
-            splitView.setPosition(217, ofDividerAt: 0)
+            splitView.setPosition(264, ofDividerAt: 0)
             if splitView.arrangedSubviews.count > 2 {
                 splitView.setPosition(
                     splitView.bounds.width - InspectorController.width - splitView.dividerThickness,
@@ -245,8 +265,9 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
     // Properties to hold references to the split views
     private var mainSplitView: NSSplitView?
     private var editorSplitView: NSSplitView?
-    private weak var inspectorCard: NSView?
     private weak var codeCard: NSView?
+    private var savedSidebarWidth: CGFloat?
+    private var adjustingSidebar = false
 
     private func workspaceCard(_ content: NSView, background: NSColor) -> NSView {
         let wrapper = NSView()
@@ -315,7 +336,13 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
     /// The inspector keeps its width when the window resizes; the middle column takes the room.
     func splitView(_ splitView: NSSplitView, shouldAdjustSizeOfSubview view: NSView) -> Bool {
-        !(splitView == mainSplitView && view === inspectorCard)
+        splitView != mainSplitView || view === editorSplitView
+    }
+
+    func splitViewDidResizeSubviews(_ notification: Notification) {
+        guard notification.object as? NSSplitView === mainSplitView else { return }
+        adjustSidebarForWindow()
+        outlineSidebarController?.layoutItemsMode()
     }
 
     override func viewDidLoad() {
@@ -376,6 +403,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
             deadline: .now() + 0.2,
             execute: {
                 self.scene.scheduleRedraw()
+                self.editorViewController?.sceneCanvas?.canvas.needsDisplay = true
                 if let delegate = self.textViewDelegate {
                     delegate.highlight()
                 }

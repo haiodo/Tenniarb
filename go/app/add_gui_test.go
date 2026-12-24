@@ -827,4 +827,55 @@ func TestDrawRectangleAfterLinkedItem(t *testing.T) {
 		t.Fatalf("rectangle is not selected: %+v", h.state())
 	}
 	a.Shot("linked-after")
+	canvas.DragTo(box[0]+box[2]/2, box[1]+box[3]/2, box[0]+box[2]/2+30, box[1]+box[3]/2+20)
+	a.Settle()
+	moved := h.scene()["Rectangle"].Box
+	if len(moved) != 4 || math.Abs(moved[0]-box[0]-30) > 2 || math.Abs(moved[1]-box[1]-20) > 2 {
+		t.Fatalf("move: %v -> %v", box, moved)
+	}
+	canvas.DragTo(moved[0]+moved[2]+11, moved[1]+moved[3]+11, moved[0]+moved[2]+41, moved[1]+moved[3]+31)
+	a.Settle()
+	resized := h.scene()["Rectangle"].Box
+	if len(resized) != 4 || resized[2] <= moved[2] || resized[3] <= moved[3] {
+		t.Fatalf("resize: %v -> %v", moved, resized)
+	}
+	a.Shot("linked-resized")
+	menu(a, "Undo")
+	menu(a, "Undo")
+	a.Settle()
+	restored := h.scene()["Rectangle"].Box
+	if len(restored) != 4 || math.Abs(restored[0]-box[0]) > 2 || math.Abs(restored[1]-box[1]) > 2 || math.Abs(restored[2]-box[2]) > 2 || math.Abs(restored[3]-box[3]) > 2 {
+		t.Fatalf("undo move and resize: %v -> %v", box, restored)
+	}
+	first := h.scene()["Untitled_1"].Box
+	if len(first) != 4 {
+		t.Fatalf("missing first item: %v", h.scene())
+	}
+	links := len(editor(t, a).Links)
+	canvas.Pointer(qa.PointerEvent{Kind: "drag", X: first[0] + first[2]/2, Y: first[1] + first[3]/2, ToX: box[0] + box[2]/2, ToY: box[1] + box[3]/2, Mods: linkMods()})
+	a.Settle()
+	if got := len(editor(t, a).Links); got != links+1 {
+		t.Fatalf("link count: %d -> %d", links, got)
+	}
+	a.Shot("linked-new-link")
+	width := float64(canvas.Node().Bounds[2])
+	a.Find(qa.ID("draw-rectangle")).Click()
+	canvas.Pointer(qa.PointerEvent{Kind: "down", X: width - 145, Y: 25})
+	for i := 1; i <= 20; i++ {
+		canvas.Pointer(qa.PointerEvent{Kind: "move", X: width - 145 + float64(i)*6, Y: 25 + float64(i)*4, Button: 1})
+	}
+	a.Settle()
+	a.Shot("edge-preview")
+	canvas.Pointer(qa.PointerEvent{Kind: "up", X: width - 25, Y: 105})
+	a.Settle()
+	edge := h.scene()["Rectangle_2"].Box
+	if len(edge) != 4 || math.Abs(edge[0]-(width-145)) > 2 || math.Abs(edge[1]-25) > 2 || math.Abs(edge[2]-120) > 2 || math.Abs(edge[3]-80) > 2 {
+		t.Fatalf("edge rectangle differs from preview: %v, canvas width %v", edge, width)
+	}
+	a.Shot("edge-after")
+	menu(a, "Undo")
+	a.Settle()
+	if len(h.scene()["Rectangle_2"].Box) != 0 {
+		t.Fatal("undo left the edge rectangle")
+	}
 }
