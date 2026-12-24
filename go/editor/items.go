@@ -230,6 +230,40 @@ func (s *Session) untitled() string {
 // AddTopItem is Swift addTopItem (the menu "New item"): a new item at the pivot, selected.
 func (s *Session) AddTopItem() { s.addItem(nil, false) }
 
+// AddRectangle adds a positioned rectangle as one edit and selects it.
+func (s *Session) AddRectangle(r geometry.Rect) {
+	defer s.EndEvent()
+	if s.opts.Readonly || r.Width <= 0 || r.Height <= 0 {
+		return
+	}
+	name := "Rectangle"
+	for i := 2; slices.ContainsFunc(s.element.Items, func(item *model.DiagramItem) bool { return item.Name == name }); i++ {
+		name = "Rectangle_" + strconv.Itoa(i)
+	}
+	item := model.NewDiagramItem(model.ItemKindItem, name)
+	item.X, item.Y = roundCoord(r.X), roundCoord(r.Y+r.Height)
+	item.Properties.Append(tenn.NewCommand("width", tenn.NewFloatNode(roundCoord(r.Width))))
+	item.Properties.Append(tenn.NewCommand("height", tenn.NewFloatNode(roundCoord(r.Height))))
+	item.Properties.Append(tenn.NewCommand("color", tenn.NewIdent("#d9e8ff")))
+	s.addSelected([]*model.DiagramItem{item})
+}
+
+// ResizeRectangle writes the bounds of a selected item as one undo step.
+func (s *Session) ResizeRectangle(r geometry.Rect) {
+	defer s.EndEvent()
+	if s.opts.Readonly || len(s.selection) != 1 || s.selection[0].IsLink() || r.Width <= 0 || r.Height <= 0 {
+		return
+	}
+	item := s.selection[0]
+	props := model.ItemToTennAsProps(item, tenn.KindBlockExpr, false)
+	setCommand(props, "width", tenn.NewFloatNode(roundCoord(r.Width)))
+	setCommand(props, "height", tenn.NewFloatNode(roundCoord(r.Height)))
+	s.commit([]model.ElementOperation{
+		s.store.CreateProperties(s.element, item, props),
+		s.store.CreateUpdatePosition(item, model.Point{X: roundCoord(r.X), Y: roundCoord(r.Y + r.Height)}),
+	})
+}
+
 // AddNewItem is Swift addNewItem (Tab): nothing selected - as AddTopItem; an item selected - a new
 // item linked from it (copyProps: with its properties); a link selected - nothing.
 func (s *Session) AddNewItem(copyProps bool) {

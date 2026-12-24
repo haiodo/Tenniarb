@@ -66,6 +66,11 @@ func (v *Viewer) drawSceneOverlay() {
 }
 
 func (v *Viewer) selectionPicture() *gfx.Picture {
+	v.sv.handles = nil
+	if pl := v.resizableSelection(); pl != nil && v.view != nil {
+		r := gfx.R(pl.X+v.sv.off.X, pl.Y+v.sv.off.Y, pl.W, pl.H)
+		v.sv.handles, v.sv.handleSize = &r, 8/v.view.Compositor().Camera().Zoom
+	}
 	var links []*gfx.Path
 	if !v.sceneMode() {
 		for _, it := range v.sessionItems() {

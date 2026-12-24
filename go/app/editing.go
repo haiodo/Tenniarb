@@ -56,6 +56,15 @@ func (v *Viewer) onRedraw(r editor.Redraw) {
 
 // onElement runs when the session puts another element on the canvas; the camera of the old one is kept.
 func (v *Viewer) onElement() {
+	if v.rectMode {
+		v.cancelRectangle()
+	}
+	if v.resizeRect.active {
+		v.resizeRect = rectangleResize{}
+		if v.sv != nil {
+			v.sv.band = nil
+		}
+	}
 	// The paths of the marks name nodes of the element that was on the canvas: they mean nothing here.
 	v.marks.list = nil
 	v.saveCamera()
@@ -108,6 +117,12 @@ func (v *Viewer) sceneEvent(p *view.Pointer, at gfx.Point) editor.MouseEvent {
 // The middle button always pans; the right one opens the context menu.
 func (v *Viewer) onPointer(p *view.Pointer) {
 	if v.commentPointer(p) {
+		return
+	}
+	if v.rectanglePointer(p) {
+		return
+	}
+	if v.resizePointer(p) {
 		return
 	}
 	if p.Button == 3 {
@@ -199,6 +214,16 @@ func (v *Viewer) onKey(k *view.Key) {
 		return
 	}
 	name := KeyName(k.Code, k.Char)
+	if name == "Escape" && v.rectMode {
+		v.cancelRectangle()
+		return
+	}
+	if name == "Escape" && v.resizeRect.active {
+		v.resizeRect = rectangleResize{}
+		v.sv.band = nil
+		v.drawSceneOverlay()
+		return
+	}
 	if name == "" || menuOwned(name, k.Mods, cmdIsCtrl) {
 		return
 	}

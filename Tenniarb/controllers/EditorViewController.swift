@@ -33,6 +33,7 @@ class EditorViewController: NSObject {
     private var creationBar: NSStackView!
     private var creationMode = ""
     private var creationCollapsed = false
+    private var zoomCollapsed = false
     private weak var titleBar: NSBox?
     private weak var fullZoom: NSStackView?
     private weak var compactZoom: NSPopUpButton?
@@ -91,6 +92,7 @@ class EditorViewController: NSObject {
 
     /// Shows another element of the scene on the canvas, as a click in the outline does.
     func showSceneElement(_ path: [Int]?) {
+        sceneCanvas?.canvas.cancelRectangle()
         sceneCanvas?.canvas.showElement(path)
         refreshCreationBar()
     }
@@ -102,6 +104,7 @@ class EditorViewController: NSObject {
         sceneCanvas?.canvas.document = viewController?.document
         sceneCanvas?.show(tree)
         refreshCreationBar()
+        layoutCreationBar()
     }
 
     func refreshCreationBar() {
@@ -109,14 +112,14 @@ class EditorViewController: NSObject {
         let mode = controller.document?.sceneTree != nil ? "scene" : (controller.canCreateFirstScreen ? "empty" : "classic")
         if creationMode == mode {
             if creationCollapsed, let popup = creationBar.arrangedSubviews.first as? NSPopUpButton {
-                if mode == "classic" { popup.lastItem?.isEnabled = controller.activeItems.first?.kind == .Item }
+                if mode == "classic" { popup.item(withTitle: "New Linked Item")?.isEnabled = controller.activeItems.first?.kind == .Item }
                 if mode == "scene" { popup.isEnabled = sceneCanvas?.canvas.screen?.classic == false }
                 return
             }
             if mode != "scene", let button = creationBar.arrangedSubviews.first as? NSButton {
                 button.isEnabled = controller.selectedElement != nil || controller.canCreateFirstScreen
             }
-            if mode == "classic", let button = creationBar.arrangedSubviews.last as? NSButton {
+            if mode == "classic", creationBar.arrangedSubviews.count > 1, let button = creationBar.arrangedSubviews[1] as? NSButton {
                 button.isEnabled = controller.activeItems.first?.kind == .Item
             }
             if mode == "scene" {
@@ -159,6 +162,7 @@ class EditorViewController: NSObject {
                     popup.lastItem?.isEnabled = controller.activeItems.first?.kind == .Item
                 }
             }
+            popup.addItem(withTitle: "Draw Rectangle")
             popup.target = self
             popup.action = #selector(createCompact(_:))
             creationBar.addArrangedSubview(popup)
@@ -177,6 +181,7 @@ class EditorViewController: NSObject {
                 button.isEnabled = sceneCanvas?.canvas.screen?.classic == false
                 creationBar.addArrangedSubview(button)
             }
+            addRectangleButton()
             return
         }
         let add = NSButton(title: "New Item", target: self, action: #selector(addClassicItem(_:)))
@@ -214,17 +219,55 @@ class EditorViewController: NSObject {
             linked.toolTip = "Select an item to add a linked item"
             creationBar.addArrangedSubview(linked)
         }
+        addRectangleButton()
+    }
+
+    private func addRectangleButton() {
+        let button = NSButton(title: "Draw Rectangle", target: self, action: #selector(startRectangle(_:)))
+        button.image = NSImage(systemSymbolName: "pencil.and.outline", accessibilityDescription: "Draw Rectangle")
+        button.imagePosition = .imageOnly
+        button.isBordered = false
+        button.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        button.toolTip = "Draw Rectangle"
+        button.setAccessibilityLabel("Draw Rectangle")
+        button.isEnabled = viewController?.document?.sceneTree == nil || sceneCanvas?.canvas.screen?.classic == false
+        creationBar.addArrangedSubview(button)
+    }
+
+    @objc private func startRectangle(_ sender: Any?) {
+        guard let controller = viewController else { return }
+        if let canvas = shownCanvas {
+            guard canvas.screen?.classic == false else { return }
+            canvas.setCommentMode(false)
+            canvas.drawingRectangle = true
+            NSCursor.crosshair.set()
+            canvas.window?.makeFirstResponder(canvas)
+        } else {
+            if controller.selectedElement == nil, controller.canCreateFirstScreen {
+                controller.onElementSelected(controller.elementStore?.model.elements.first)
+            }
+            guard controller.selectedElement != nil else { return }
+            sceneView.setCommentMode(false)
+            sceneView.drawingRectangle = true
+            NSCursor.crosshair.set()
+            sceneView.window?.makeFirstResponder(sceneView)
+        }
     }
 
     func layoutCreationBar() {
         guard let titleBar, titleBar.bounds.width > 0 else { return }
         let collapsed = titleBar.bounds.width < 370
-        guard collapsed != creationCollapsed else { return }
-        creationCollapsed = collapsed
-        fullZoom?.isHidden = collapsed
-        compactZoom?.isHidden = !collapsed
-        creationMode = ""
-        refreshCreationBar()
+        let zoomCompact = titleBar.bounds.width < (viewController?.document?.sceneTree == nil ? 410 : 500)
+        if zoomCompact != zoomCollapsed {
+            zoomCollapsed = zoomCompact
+            fullZoom?.isHidden = zoomCompact
+            compactZoom?.isHidden = !zoomCompact
+        }
+        if collapsed != creationCollapsed {
+            creationCollapsed = collapsed
+            creationMode = ""
+            refreshCreationBar()
+        }
     }
 
     @objc private func createScreenMenu(_ item: NSMenuItem) {
@@ -233,6 +276,10 @@ class EditorViewController: NSObject {
 
     @objc private func createCompact(_ popup: NSPopUpButton) {
         let index = popup.indexOfSelectedItem - 1
+        if popup.selectedItem?.title == "Draw Rectangle" {
+            startRectangle(nil)
+            return
+        }
         if creationMode == "scene" {
             viewController?.addSceneKindAt(index)
         } else if index == 0 {
@@ -347,8 +394,8 @@ class EditorViewController: NSObject {
         compactZoom.isHidden = true
         zoomStack.addArrangedSubview(compactZoom)
         self.compactZoom = compactZoom
-        fullZoom.isHidden = creationCollapsed
-        compactZoom.isHidden = !creationCollapsed
+        fullZoom.isHidden = zoomCollapsed
+        compactZoom.isHidden = !zoomCollapsed
         titleBar.contentView!.addSubview(zoomStack)
 
         let extraSeg = createExtraButtons()

@@ -1050,6 +1050,7 @@ class ViewController: NSViewController, IElementModelListener, NSMenuItemValidat
 
     func onElementSelected(_ element: Element?) {
         if selectedElement != element {
+            scene?.cancelRectangle()
             self.selectedElement = element
             self.activeItems = []
             self.editorViewController?.refreshCreationBar()

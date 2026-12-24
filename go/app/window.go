@@ -49,6 +49,11 @@ type Viewer struct {
 	createEnabled *rx.State[bool]
 	createScreen  *g.Menu
 	createMore    *g.Menu
+	rectMode      bool
+	rectDrawing   bool
+	rectStart     gfx.Point
+	rectStartView gfx.Point
+	resizeRect    rectangleResize
 
 	*docCore
 	// conflict: the file changed on disk while the document had unsaved edits and the edits were kept.
@@ -433,9 +438,9 @@ func (v *Viewer) sizeDocumentTitle() {
 		count := 0
 		switch v.createMode {
 		case "empty", "classic":
-			count = 2
+			count = 3
 		case "scene":
-			count = len(SceneKinds)
+			count = len(SceneKinds) + 1
 		case "scene-small":
 			count = 1
 		}

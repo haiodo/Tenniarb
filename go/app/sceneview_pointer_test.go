@@ -3,11 +3,30 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	g "github.com/haiodo/gowt"
 	"github.com/haiodo/gowt/gfx"
 )
+
+func TestResizeSceneRectanglePreservesPropertiesAndUndo(t *testing.T) {
+	const text = "element E { item Screen { width 400; height 300; auto-layout column; item Rectangle { absolute yes; pos 10 -20; width 40; color #d9e8ff } } }\n"
+	v, sv, _ := classicView(t, text)
+	pl := sv.byPath["Screen.Rectangle"]
+	if pl == nil {
+		t.Fatal("rectangle not found")
+	}
+	r := gfx.R(pl.X+sv.off.X, pl.Y+sv.off.Y, 80, 60)
+	v.resizeSceneRectangle(pl, r)
+	if !strings.Contains(v.text, "width 80") || !strings.Contains(v.text, "height 60") || !strings.Contains(v.text, "color #d9e8ff") {
+		t.Fatalf("resize lost properties: %s", v.text)
+	}
+	v.session.Undo()
+	if v.text != text {
+		t.Fatalf("undo did not restore the source: %s", v.text)
+	}
+}
 
 // An item placed by pos inside an absolute item of a component reached through a use: the frame of
 // the selection is the only part of it the pointer can hit.

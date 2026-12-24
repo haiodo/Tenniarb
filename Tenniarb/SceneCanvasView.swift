@@ -15,6 +15,10 @@
 
 import Cocoa
 
+func rectangleBetween(_ a: CGPoint, _ b: CGPoint) -> CGRect {
+    CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+}
+
 extension NSPasteboard.PasteboardType {
     /// The drag of a component row of the Items pane; the path of the use is the string it carries.
     static let tenniarbComponent = NSPasteboard.PasteboardType("tenniarb.component")
@@ -520,6 +524,7 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
 
     /// Enters or leaves the mode where a plain click places a comment, as go/app setCommentMode.
     func setCommentMode(_ on: Bool) {
+        if on { cancelRectangle() }
         guard on != commentMode else { return }
         if on, let reason = commentUnavailable {
             setMessage(reason)
@@ -982,6 +987,82 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private var drag: Drag?
+    var drawingRectangle = false {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
+    private var rectangleStart: CGPoint?
+    private var rectangleCurrent: CGPoint?
+    private var rectangleParent: Scene.Placed?
+    private var resizingRectangle: (node: Scene.Placed, original: CGRect)?
+    private var rectanglePointer: CGPoint?
+    private var rectangleOffset = CGPoint.zero
+    private var rectangleMoved = false
+
+    func canResizeRectangle(_ pl: Scene.Placed) -> Bool {
+        guard pl.free, written(pl), pl.src?.kind == .item,
+            pl.src?.pos.file == tree?.main?.pos.file, partOf[ObjectIdentifier(pl)] == nil else { return false }
+        var current: Scene.Placed? = pl
+        while let node = current {
+            if node.prop("rotate") != nil { return false }
+            current = node.parent
+        }
+        return true
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if drawingRectangle { addCursorRect(bounds, cursor: .crosshair) }
+    }
+
+    func cancelRectangle() {
+        guard drawingRectangle || rectangleStart != nil else { return }
+        drawingRectangle = false
+        rectangleStart = nil
+        rectangleCurrent = nil
+        rectangleParent = nil
+        resizingRectangle = nil
+        NSCursor.arrow.set()
+        needsDisplay = true
+    }
+
+    private func insertRectangle(_ box: CGRect) {
+        guard let document, let parent = rectangleParent?.src ?? screenNode else { return }
+        let x = box.minX - (rectangleParent?.x ?? 0)
+        let y = (rectangleParent?.y ?? 0) - box.minY
+        var body = "pos \(numText(x)) \(numText(y)); width \(numText(box.width)); height \(numText(box.height)); color #d9e8ff"
+        if rectangleParent != nil { body += "; absolute yes" }
+        do {
+            let at = try document.insertSceneItem("Rectangle", body: body, into: parent)
+            if let next = document.sceneTree, next !== tree { show(next) }
+            selectSource(at: at, file: parent.pos.file)
+            onSelectionChange?()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func resizeSceneRectangle(_ pl: Scene.Placed, _ original: CGRect, _ box: CGRect) {
+        guard let node = pl.src, let tree, let source = tree.source(node.pos.file) else { return }
+        let pos = pl.prop("pos")
+        let x = Double(pos?.args.first?.getIdentText() ?? "") ?? 0
+        let y = Double(pos?.args.dropFirst().first?.getIdentText() ?? "") ?? 0
+        let values: [(String, [String])] = [
+            ("pos", [numText(x + box.minX - original.minX), numText(y - box.minY + original.minY)]),
+            ("width", [numText(box.width)]), ("height", [numText(box.height)]),
+        ]
+        var edits: [Scene.TextEdit] = []
+        var missing: [String] = []
+        for (name, args) in values {
+            if ownProp(node, name) == nil {
+                missing.append(commandText(name, args))
+            } else if let edit = args.count == 2 ? setPropEdit(source, node, name, args[0], args[1]) : setPropEdit(source, node, name, args[0]) {
+                edits.append(edit)
+            }
+        }
+        if !missing.isEmpty { edits.append(insertEdit(source, node, missing.joined(separator: "; "))) }
+        edits.sort { $0.start > $1.start }
+        _ = apply(edits, in: node.pos.file)
+    }
     private var lineFrom: Scene.Placed?
     private var lineTarget: Scene.Placed?
     private var linePoint: Scene.Point?
@@ -1314,6 +1395,39 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)  // the C key reaches the canvas
         let p = scenePoint(convert(event.locationInWindow, from: nil))
+        if drawingRectangle {
+            let hit = hitItem(p).flatMap { placed(at: $0) }
+            if let hit, hit.prop("auto-layout") == nil || !written(hit) || hit.src?.kind != .item
+                || partOf[ObjectIdentifier(hit)] != nil || hit.src?.pos.file != tree?.main?.pos.file {
+                cancelRectangle()
+                return
+            }
+            rectangleParent = hit
+            rectangleStart = CGPoint(x: p.x, y: p.y)
+            rectangleCurrent = rectangleStart
+            rectanglePointer = rectangleStart
+            rectangleOffset = .zero
+            rectangleMoved = false
+            needsDisplay = true
+            return
+        }
+        if !commentMode, !event.modifierFlags.contains(.control), let pl = placed(at: selection), canResizeRectangle(pl) {
+            let box = viewRect(pl)
+            let point = convert(event.locationInWindow, from: nil)
+            let corners = [box.origin, NSPoint(x: box.maxX, y: box.minY), NSPoint(x: box.minX, y: box.maxY), NSPoint(x: box.maxX, y: box.maxY)]
+            if let index = corners.firstIndex(where: { abs($0.x - point.x) <= 6 && abs($0.y - point.y) <= 6 }) {
+                let opposite = corners[3 - index]
+                let a = scenePoint(opposite)
+                let corner = scenePoint(corners[index])
+                resizingRectangle = (pl, CGRect(x: pl.x, y: pl.y, width: pl.w, height: pl.h))
+                rectangleStart = CGPoint(x: a.x, y: a.y)
+                rectangleCurrent = CGPoint(x: corner.x, y: corner.y)
+                rectanglePointer = CGPoint(x: p.x, y: p.y)
+                rectangleOffset = CGPoint(x: corner.x - p.x, y: corner.y - p.y)
+                rectangleMoved = false
+                return
+            }
+        }
         if let pin = pin(at: p) {
             onPinClick?(pin.id)
             return
@@ -1328,6 +1442,13 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if rectangleStart != nil {
+            let p = scenePoint(convert(event.locationInWindow, from: nil))
+            if let down = rectanglePointer, hypot(p.x - down.x, p.y - down.y) * zoom >= 3 { rectangleMoved = true }
+            rectangleCurrent = CGPoint(x: p.x + rectangleOffset.x, y: p.y + rectangleOffset.y)
+            needsDisplay = true
+            return
+        }
         if lineFrom != nil {
             moveLink(scenePoint(convert(event.locationInWindow, from: nil)))
             return
@@ -1336,6 +1457,22 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if let start = rectangleStart, let end = rectangleCurrent {
+            rectangleStart = nil
+            rectangleCurrent = nil
+            let box = rectangleBetween(start, end)
+            if let resize = resizingRectangle {
+                resizingRectangle = nil
+                if rectangleMoved, box.width >= 1, box.height >= 1 { resizeSceneRectangle(resize.node, resize.original, box) }
+            } else if drawingRectangle {
+                drawingRectangle = false
+                NSCursor.arrow.set()
+                if rectangleMoved, box.width >= 1, box.height >= 1 { insertRectangle(box) }
+            }
+            rectangleParent = nil
+            needsDisplay = true
+            return
+        }
         if lineFrom != nil {
             endLink()
             return
@@ -1345,6 +1482,10 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
 
     /// C toggles the comment mode and Esc leaves it, as go/app commentKey; the title field keeps its keys.
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, drawingRectangle || rectangleStart != nil {
+            cancelRectangle()
+            return
+        }
         if commentMode, event.keyCode == 53 {
             setCommentMode(false)
             return
@@ -1585,6 +1726,19 @@ final class SceneCanvasView: NSView, NSTextFieldDelegate {
             let path = NSBezierPath(roundedRect: viewRect(pl, grow: 2), xRadius: 3, yRadius: 3)
             path.lineWidth = 1.5
             path.stroke()
+            if canResizeRectangle(pl) {
+                let box = viewRect(pl)
+                NSColor.systemBlue.setFill()
+                for point in [box.origin, NSPoint(x: box.maxX, y: box.minY), NSPoint(x: box.minX, y: box.maxY), NSPoint(x: box.maxX, y: box.maxY)] {
+                    NSBezierPath(rect: NSRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)).fill()
+                }
+            }
+        }
+        if let start = rectangleStart, let end = rectangleCurrent {
+            let a = viewPoint(Scene.Point(x: start.x, y: start.y))
+            let b = viewPoint(Scene.Point(x: end.x, y: end.y))
+            NSColor.systemBlue.setStroke()
+            NSBezierPath(rect: rectangleBetween(a, b)).stroke()
         }
         if let from = lineFrom, let point = linePoint {
             NSColor.systemBlue.setStroke()

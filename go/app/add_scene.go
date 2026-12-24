@@ -13,6 +13,7 @@ import (
 const createItemIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 7v10M7 12h10"/></svg>`
 const createLinkIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 15l6-6M7 17l-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 5 0M17 7l1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-5 0" transform="translate(0 0) scale(.9)"/></svg>`
 const createScreenIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M12 7v8M8 11h8M8 21h8"/></svg>`
+const drawRectangleIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="13" height="14" rx="1"/><path d="M12 14l7-7 3 3-7 7-4 1z"/></svg>`
 
 var createIcons = map[string]struct{ symbol, svg string }{
 	"Frame": {"rectangle", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10v8H7z"/></svg>`},
@@ -35,13 +36,17 @@ func (v *Viewer) creationItems() []look.ToolbarItem {
 			icon := createIcons[kind]
 			items = append(items, look.ToolbarItem{Title: kind, ID: "create-" + kind, Symbol: icon.symbol, IconSVG: []byte(icon.svg), Enabled: v.createEnabled, Small: true, OnClick: func() { v.addSceneItem(kind) }})
 		}
-		return items
+		return append(items, v.drawRectangleItem())
 	}
 	item := look.ToolbarItem{Title: "New Item", ID: "create-item", Symbol: "plus.square", IconSVG: []byte(createItemIcon), Enabled: v.createEnabled, Small: true, OnClick: func() { v.creationTarget(); v.session.AddTopItem() }}
 	if v.createMode == "classic" {
-		return []look.ToolbarItem{item, {Title: "New Linked Item - Select an item to link", ID: "create-linked", Symbol: "link", IconSVG: []byte(createLinkIcon), Small: true, Enabled: v.createLinked, OnClick: func() { v.session.AddNewItem(false) }}}
+		return []look.ToolbarItem{item, {Title: "New Linked Item - Select an item to link", ID: "create-linked", Symbol: "link", IconSVG: []byte(createLinkIcon), Small: true, Enabled: v.createLinked, OnClick: func() { v.session.AddNewItem(false) }}, v.drawRectangleItem()}
 	}
-	return []look.ToolbarItem{item, {Title: "New Screen", ID: "create-screen", Symbol: "rectangle.badge.plus", IconSVG: []byte(createScreenIcon), Enabled: v.createEnabled, Small: true, OnClick: v.showCreateScreen}}
+	return []look.ToolbarItem{item, {Title: "New Screen", ID: "create-screen", Symbol: "rectangle.badge.plus", IconSVG: []byte(createScreenIcon), Enabled: v.createEnabled, Small: true, OnClick: v.showCreateScreen}, v.drawRectangleItem()}
+}
+
+func (v *Viewer) drawRectangleItem() look.ToolbarItem {
+	return look.ToolbarItem{Title: "Draw Rectangle", ID: "draw-rectangle", Symbol: "pencil.and.outline", IconSVG: []byte(drawRectangleIcon), Small: true, Enabled: v.createEnabled, OnClick: v.startRectangle}
 }
 
 func (v *Viewer) showCreateMore() {
@@ -49,7 +54,9 @@ func (v *Viewer) showCreateMore() {
 		v.createMore = g.PopupMenu(v.win)
 		v.createMore.Unwrap().SetDataKeyValue("gowt.id", "create-more-menu")
 	}
-	fillMenu(v.createMore, v.addEntries())
+	entries := v.addEntries()
+	entries = append(entries, editor.Entry{Label: "Draw Rectangle", Run: v.startRectangle})
+	fillMenu(v.createMore, entries)
 	v.createMore.Show()
 }
 

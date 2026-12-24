@@ -58,6 +58,34 @@ private func items(_ element: Element) -> [DiagramItem] {
 @MainActor
 class SceneDrawViewEditingTests: XCTestCase {
 
+    func testDrawRectangleAndClickWithoutDrag() throws {
+        let (view, _, diagram) = makeView("element Page { }")
+        func event(_ type: NSEvent.EventType, _ point: NSPoint) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        view.drawingRectangle = true
+        view.mouseDown(with: try event(.leftMouseDown, NSPoint(x: 100, y: 100)))
+        view.mouseUp(with: try event(.leftMouseUp, NSPoint(x: 100, y: 100)))
+        XCTAssertTrue(diagram.items.isEmpty)
+        view.drawingRectangle = true
+        view.mouseDown(with: try event(.leftMouseDown, NSPoint(x: 100, y: 100)))
+        view.mouseDragged(with: try event(.leftMouseDragged, NSPoint(x: 180, y: 160)))
+        view.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+            isARepeat: false, keyCode: 53)))
+        XCTAssertTrue(diagram.items.isEmpty)
+        XCTAssertFalse(view.drawingRectangle)
+        view.drawingRectangle = true
+        view.mouseDown(with: try event(.leftMouseDown, NSPoint(x: 180, y: 160)))
+        view.mouseDragged(with: try event(.leftMouseDragged, NSPoint(x: 100, y: 100)))
+        view.mouseUp(with: try event(.leftMouseUp, NSPoint(x: 100, y: 100)))
+        let item = try XCTUnwrap(diagram.items.first)
+        XCTAssertEqual(item.name, "Rectangle")
+        XCTAssertEqual(item.properties.get("width")?.getFloat(1), 80)
+        XCTAssertEqual(item.properties.get("height")?.getFloat(1), 60)
+    }
+
     func testAddNewItemWithoutSelectionAddsATopLevelItem() {
         let (view, _, diagram) = makeView()
         let before = diagram.items.count

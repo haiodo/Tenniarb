@@ -3,6 +3,7 @@
 package app_test
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -240,6 +241,180 @@ func TestCreationBar(t *testing.T) {
 	a.Settle()
 	if st := h.state(); st.SceneMode || len(model.ReadTenn(h.text()).Elements[0].Items) != 0 {
 		t.Fatalf("undo did not restore the empty classic diagram: %+v\n%s", st, h.text())
+	}
+}
+
+func TestDrawRectangle(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	file := filepath.Join(t.TempDir(), "rectangle.tenn")
+	text := "element E { item Screen { pos 0 0; width 400; height 300; auto-layout column; color #ffffff } }\n"
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.open(file)
+	a.State("command", "name", "close-others")
+	a.State("command", "name", "window-size", "width", 1180, "height", 760)
+	menu(a, "Zoom In")
+	a.Settle()
+	box := h.scene()["Screen"].Box
+	if len(box) != 4 {
+		t.Fatalf("no Screen: %+v", h.scene())
+	}
+	canvas := a.Find(qa.ID("canvas"))
+	menu(a, "Comment Mode")
+	a.Settle()
+	a.Find(qa.ID("draw-rectangle")).Click()
+	canvas.DragTo(box[0]+120, box[1]+100, box[0]+40, box[1]+40)
+	a.Settle()
+	if st := h.state(); len(st.Nodes) != 1 || st.Nodes[0] != "Screen.Rectangle" {
+		t.Fatalf("new rectangle is not selected: %+v\n%s", st, h.text())
+	}
+	if got := h.text(); !strings.Contains(got, "absolute yes") || !strings.Contains(got, "color #d9e8ff") {
+		t.Fatalf("rectangle is not absolute and filled: %s", got)
+	}
+	screen := h.scene()["Screen"].Box
+	placed := h.scene()["Screen.Rectangle"].Box
+	if math.Abs(placed[0]-screen[0]-40) > 2 || math.Abs(placed[1]-screen[1]-40) > 2 || math.Abs(placed[2]-80) > 2 || math.Abs(placed[3]-60) > 2 {
+		t.Fatalf("rectangle does not match the drag at zoom: screen %v rectangle %v", screen, placed)
+	}
+	a.Shot("rectangle-created")
+	rect := h.scene()["Screen.Rectangle"].Box
+	canvas.DragTo(rect[0]+rect[2], rect[1]+rect[3], rect[0]+rect[2]+30, rect[1]+rect[3]+20)
+	a.Settle()
+	resized := h.scene()["Screen.Rectangle"].Box
+	if resized[2] <= rect[2] || resized[3] <= rect[3] {
+		t.Fatalf("resize: before %v, after %v", rect, resized)
+	}
+	menu(a, "Undo")
+	a.Settle()
+	menu(a, "Redo")
+	a.Settle()
+	if got := h.scene()["Screen.Rectangle"].Box; got[2] <= rect[2] || got[3] <= rect[3] {
+		t.Fatalf("redo did not restore resize: %v", got)
+	}
+	menu(a, "Undo")
+	a.Settle()
+	a.Find(qa.ID("draw-rectangle")).Click()
+	canvas.DragTo(box[0]+180, box[1]+40, box[0]+240, box[1]+100)
+	a.Settle()
+	if st := h.state(); len(st.Nodes) != 1 || st.Nodes[0] != "Screen.Rectangle_2" {
+		t.Fatalf("second rectangle is not a sibling: %+v\n%s", st, h.text())
+	}
+	menu(a, "Undo")
+	a.Settle()
+	menu(a, "Undo")
+	a.Settle()
+	if strings.Contains(h.text(), "item Rectangle") {
+		t.Fatalf("undo left the rectangle: %s", h.text())
+	}
+}
+
+func TestDrawRectangleAfterNewScreen(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	menu(a, "New")
+	a.Settle()
+	a.State("command", "name", "close-others")
+	a.State("command", "name", "window-size", "width", 1180, "height", 760)
+	a.Settle()
+	a.Find(qa.ID("create-screen")).Click()
+	a.Settle()
+	a.Find(qa.Selector{Class: "MenuItem", Text: "Desktop 1440 x 900"}.In(qa.ID("create-screen-menu"))).Click()
+	a.Settle()
+	box := h.scene()["Screen"].Box
+	if len(box) != 4 {
+		t.Fatalf("no Screen: %+v", h.scene())
+	}
+	a.Find(qa.ID("draw-rectangle")).Click()
+	a.Find(qa.ID("canvas")).DragTo(box[0]+40, box[1]+40, box[0]+120, box[1]+100)
+	a.Settle()
+	if st := h.state(); len(st.Nodes) != 1 || st.Nodes[0] != "Screen.Rectangle" {
+		t.Fatalf("rectangle after New Screen: %+v\n%s", st, h.text())
+	}
+	a.Shot("rectangle-new-screen")
+}
+
+func TestDrawRectangleClassic(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	menu(a, "New")
+	a.Settle()
+	a.State("command", "name", "close-others")
+	a.State("command", "name", "window-size", "width", 1180, "height", 760)
+	a.Settle()
+	canvas := a.Find(qa.ID("canvas"))
+	before := h.text()
+	a.Find(qa.ID("draw-rectangle")).Click()
+	canvas.ClickAt(40, 40)
+	a.Settle()
+	if h.text() != before {
+		t.Fatal("click created a rectangle")
+	}
+	a.Find(qa.ID("draw-rectangle")).Click()
+	a.Key("Esc")
+	a.Settle()
+	if h.text() != before {
+		t.Fatal("Escape changed the document")
+	}
+	a.Find(qa.ID("draw-rectangle")).Click()
+	canvas.Pointer(qa.PointerEvent{Kind: "down", X: 40, Y: 40})
+	canvas.Pointer(qa.PointerEvent{Kind: "move", X: 120, Y: 100, Button: 1})
+	a.Key("Esc")
+	canvas.Pointer(qa.PointerEvent{Kind: "up", X: 120, Y: 100})
+	a.Settle()
+	if h.text() != before {
+		t.Fatal("Escape during drawing changed the document")
+	}
+	a.Find(qa.ID("draw-rectangle")).Click()
+	canvas.Pointer(qa.PointerEvent{Kind: "down", X: 150, Y: 140})
+	canvas.Pointer(qa.PointerEvent{Kind: "move", X: 50, Y: 60, Button: 1})
+	a.Settle()
+	if h.text() != before {
+		t.Fatal("preview changed the document")
+	}
+	a.Shot("classic-preview")
+	canvas.Pointer(qa.PointerEvent{Kind: "up", X: 50, Y: 60})
+	a.Settle()
+	box := h.scene()["Rectangle"].Box
+	if len(box) != 4 || h.state().ItemSelected != "Rectangle" {
+		t.Fatalf("rectangle is not drawn and selected: %+v\n%s", h.state(), h.text())
+	}
+	created := h.text()
+	canvas.ClickAt(box[0]+box[2]-3, box[1]+box[3])
+	a.Settle()
+	if h.text() != created {
+		t.Fatal("click on a handle changed the rectangle")
+	}
+	canvas.DragTo(box[0]+box[2], box[1]+box[3], box[0]+box[2]+30, box[1]+box[3]+20)
+	a.Settle()
+	resized := h.scene()["Rectangle"].Box
+	if resized[2] <= box[2] || resized[3] <= box[3] {
+		t.Fatalf("resize: %v -> %v", box, resized)
+	}
+	a.Shot("classic-resized")
+	menu(a, "Undo")
+	a.Settle()
+	menu(a, "Redo")
+	a.Settle()
+	if again := h.scene()["Rectangle"].Box; again[2] <= box[2] || again[3] <= box[3] {
+		t.Fatalf("redo did not restore resize: %v", again)
+	}
+	menu(a, "Undo")
+	a.Settle()
+	menu(a, "Undo")
+	a.Settle()
+	if strings.Contains(h.text(), "item Rectangle") {
+		t.Fatalf("undo left the rectangle: %s", h.text())
 	}
 }
 

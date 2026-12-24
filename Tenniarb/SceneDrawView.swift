@@ -120,6 +120,30 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
     var activeItems: [DiagramItem] = []
 
     var dragElements: [DiagramItem] = []
+    var drawingRectangle = false {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
+    private var rectangleStart: CGPoint?
+    private var rectangleCurrent: CGPoint?
+    private var rectanglePointer: CGPoint?
+    private var rectangleOffset = CGPoint.zero
+    private var rectangleMoved = false
+    private var resizingRectangle: DiagramItem?
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if drawingRectangle { addCursorRect(bounds, cursor: .crosshair) }
+    }
+
+    func cancelRectangle() {
+        guard drawingRectangle || rectangleStart != nil else { return }
+        drawingRectangle = false
+        rectangleStart = nil
+        rectangleCurrent = nil
+        resizingRectangle = nil
+        NSCursor.arrow.set()
+        needsDisplay = true
+    }
 
     var dragMap: [DiagramItem: CGPoint] = [:]
 
@@ -1419,6 +1443,10 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
     }
 
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, drawingRectangle || rectangleStart != nil {
+            cancelRectangle()
+            return
+        }
         if self.mode == .Editing {
             return
         }
@@ -1496,6 +1524,24 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
             }
         }
         super.keyDown(with: event)
+    }
+
+    private func resizeClassicRectangle(_ item: DiagramItem, _ box: CGRect) {
+        guard let element, let store else { return }
+        let props = item.toTennAsProps(.BlockExpr)
+        for (name, value) in [("width", box.width), ("height", box.height)] {
+            if let command = props.getNamedElement(name) {
+                command.children?.removeAll()
+                command.add(TennNode.newIdent(name))
+                command.add(TennNode.newFloatNode(Element.roundPos(value)))
+            } else {
+                props.add(TennNode.newCommand(name, TennNode.newFloatNode(Element.roundPos(value))))
+            }
+        }
+        let ops = [store.createProperties(element, item, props),
+                   store.createUpdatePosition(item: item, newPos: CGPoint(x: Element.roundPos(box.minX), y: Element.roundPos(box.maxY)))]
+        store.compositeOperation(notifier: element, undoManaget: undoManager, refresh: scheduleRedraw, ops)
+        scheduleRedraw()
     }
 
     private func handleResizeItem(item: DiagramItem, specialKey: NSEvent.SpecialKey, scene: DrawableScene, isFromCenter: Bool) {
@@ -1759,6 +1805,7 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
 
     /// Enters or leaves the mode where a plain click places a comment, as go/app setCommentMode.
     func setCommentMode(_ on: Bool) {
+        if on { cancelRectangle() }
         guard on != commentMode else { return }
         if on, let reason = commentUnavailable {
             setMessage(reason)
@@ -1816,6 +1863,36 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if let start = rectangleStart, let end = rectangleCurrent {
+            rectangleStart = nil
+            rectangleCurrent = nil
+            let box = rectangleBetween(start, end)
+            if rectangleMoved, box.width >= 1, box.height >= 1 {
+                if let item = resizingRectangle {
+                    resizeClassicRectangle(item, box)
+                } else if drawingRectangle, let element, let store {
+                    var name = "Rectangle"
+                    var suffix = 2
+                    while element.items.contains(where: { $0.name == name }) {
+                        name = "Rectangle_\(suffix)"
+                        suffix += 1
+                    }
+                    let item = DiagramItem(kind: .Item, name: name)
+                    item.x = CGFloat(Element.roundPos(box.minX))
+                    item.y = CGFloat(Element.roundPos(box.maxY))
+                    item.properties.append(TennNode.newCommand("width", TennNode.newFloatNode(Element.roundPos(box.width))))
+                    item.properties.append(TennNode.newCommand("height", TennNode.newFloatNode(Element.roundPos(box.height))))
+                    item.properties.append(TennNode.newCommand("color", TennNode.newIdent("#d9e8ff")))
+                    store.add(element, item, undoManager: undoManager, refresh: scheduleRedraw)
+                    setActiveItem(item)
+                }
+            }
+            drawingRectangle = false
+            NSCursor.arrow.set()
+            resizingRectangle = nil
+            needsDisplay = true
+            return
+        }
         if commentPress {
             commentPress = false
             return
@@ -1909,6 +1986,33 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)  // the C key reaches the canvas
         self.updateMousePosition(event)
+
+        let rectanglePoint = CGPoint(x: x, y: y)
+        if drawingRectangle {
+            guard findElement(x: x, y: y).isEmpty else { cancelRectangle(); return }
+            rectangleStart = rectanglePoint
+            rectangleCurrent = rectanglePoint
+            rectanglePointer = rectanglePoint
+            rectangleOffset = .zero
+            rectangleMoved = false
+            return
+        }
+        if !commentMode, !event.modifierFlags.contains(.control), activeItems.count == 1,
+            let item = activeItems.first, item.kind == .Item, item.properties.get("rotate") == nil,
+            let drawable = scene?.drawables[item] as? RoundBox {
+            let box = drawable.getSelectorBounds()
+            let corners = [box.origin, CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.minX, y: box.maxY), CGPoint(x: box.maxX, y: box.maxY)]
+            let view = convert(event.locationInWindow, from: nil)
+            if let index = corners.firstIndex(where: { abs(viewPoint($0).x - view.x) <= 6 && abs(viewPoint($0).y - view.y) <= 6 }) {
+                rectangleStart = corners[3 - index]
+                rectangleCurrent = corners[index]
+                rectanglePointer = rectanglePoint
+                rectangleOffset = CGPoint(x: corners[index].x - rectanglePoint.x, y: corners[index].y - rectanglePoint.y)
+                rectangleMoved = false
+                resizingRectangle = item
+                return
+            }
+        }
 
         self.downDate = Date()
         self.commentPress = false
@@ -2063,6 +2167,13 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if rectangleStart != nil {
+            updateMousePosition(event)
+            if let down = rectanglePointer, hypot(x - down.x, y - down.y) * zoomLevel >= 3 { rectangleMoved = true }
+            rectangleCurrent = CGPoint(x: x + rectangleOffset.x, y: y + rectangleOffset.y)
+            needsDisplay = true
+            return
+        }
         if self.commentPress {
             return
         }
@@ -2448,6 +2559,19 @@ class SceneDrawView: NSView, IElementModelListener, NSMenuItemValidation {
         }
         drawPins()
         drawMessage()
+        if let item = activeItems.count == 1 ? activeItems.first : nil, item.kind == .Item,
+            item.properties.get("rotate") == nil, let drawable = scene?.drawables[item] as? RoundBox {
+            let box = drawable.getSelectorBounds()
+            NSColor.systemBlue.setFill()
+            for corner in [box.origin, CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.minX, y: box.maxY), CGPoint(x: box.maxX, y: box.maxY)] {
+                let point = viewPoint(corner)
+                NSBezierPath(rect: NSRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)).fill()
+            }
+        }
+        if let start = rectangleStart, let end = rectangleCurrent {
+            NSColor.systemBlue.setStroke()
+            NSBezierPath(rect: rectangleBetween(viewPoint(start), viewPoint(end))).stroke()
+        }
         //        Swift.debugPrint("draw \(Date().timeIntervalSince(now))")
     }
 

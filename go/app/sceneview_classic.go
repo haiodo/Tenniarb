@@ -360,6 +360,12 @@ func (sv *sceneView) selectionPicture(sel []string, green string, links ...*gfx.
 	if sv.band != nil {
 		selectorStroke(r, selectorPath(*sv.band, 0), selectorBlue)
 	}
+	if sv.handles != nil {
+		for _, p := range rectangleCorners(*sv.handles) {
+			s := sv.handleSize
+			r.FillRect(gfx.R(p.X-s/2, p.Y-s/2, s, s), selectorBlue)
+		}
+	}
 	if p, ok := sv.reorderLine(); ok {
 		path := &gfx.Path{}
 		path.MoveTo(p[0].X, p[0].Y)

@@ -165,6 +165,10 @@ func (v *Viewer) edited() bool { return v.isDirty() || v.libsDirty() }
 
 // startSession makes a new editing session on the current element of the document, with its own undo history.
 func (v *Viewer) startSession() {
+	if v.rectMode {
+		v.cancelRectangle()
+	}
+	v.resizeRect = rectangleResize{}
 	v.endInline(false)
 	v.session, v.tracker, v.shownElem, v.docElem = nil, nil, nil, nil
 	v.cmp = nil // the comparison was of the document that was open

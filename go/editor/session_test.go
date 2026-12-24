@@ -407,6 +407,28 @@ func TestArrowsMoveBySnappedStep(t *testing.T) {
 	eq(t, "toward zero", f.a.X, -5.0) // Swift drops the remainder of the truncated value
 }
 
+func TestRectangleAddAndResizeUndo(t *testing.T) {
+	f := newFixture(t)
+	before := len(f.s.Element().Items)
+	f.s.AddRectangle(geometry.Rect{X: 20, Y: 30, Width: 80, Height: 40})
+	if len(f.s.Element().Items) != before+1 || len(f.s.Selection()) != 1 {
+		t.Fatal("rectangle was not added and selected")
+	}
+	item := f.s.Selection()[0]
+	if item.Name != "Rectangle" || item.X != 20 || item.Y != 70 {
+		t.Fatalf("rectangle: %+v", item)
+	}
+	f.s.ResizeRectangle(geometry.Rect{X: 10, Y: 20, Width: 100, Height: 60})
+	f.s.Undo()
+	if item.X != 20 || item.Y != 70 {
+		t.Fatalf("resize undo: %+v", item)
+	}
+	f.s.Undo()
+	if len(f.s.Element().Items) != before {
+		t.Fatal("creation undo left the rectangle")
+	}
+}
+
 func TestResizeByGridStep(t *testing.T) {
 	f := newFixture(t)
 	f.s.Select([]*model.DiagramItem{f.a})

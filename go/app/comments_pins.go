@@ -26,6 +26,9 @@ func (v *Viewer) setCommentMode(on bool) {
 		v.notice("Save the file to comment on it.")
 		return
 	}
+	if on && v.rectMode {
+		v.cancelRectangle()
+	}
 	v.cm.mode = on
 	if v.view != nil {
 		cur := view.CursorArrow
