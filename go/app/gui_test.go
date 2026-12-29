@@ -250,14 +250,11 @@ func TestWorkspaceCards(t *testing.T) {
 		}
 	}
 	checkNative("initial")
-	if canvas.Bounds[0]+canvas.Bounds[2] >= inspector.Bounds[0] {
-		t.Fatalf("no gap between canvas and inspector cards: %v, %v", canvas.Bounds, inspector.Bounds)
+	if gap := inspector.Bounds[0] - (canvas.Bounds[0] + canvas.Bounds[2]); gap < 6 || gap > 10 {
+		t.Fatalf("gap between canvas and inspector cards: %d, want 6-10", gap)
 	}
-	if canvas.Bounds[1]+canvas.Bounds[3] >= code.Bounds[1] {
-		t.Fatalf("no gap between canvas and code cards: %v, %v", canvas.Bounds, code.Bounds)
-	}
-	if code.Bounds[0]+code.Bounds[2] >= inspector.Bounds[0] {
-		t.Fatalf("no gap between code and inspector cards: %v, %v", code.Bounds, inspector.Bounds)
+	if gap := code.Bounds[1] - (canvas.Bounds[1] + canvas.Bounds[3]); gap < 6 || gap > 10 {
+		t.Fatalf("gap between canvas and code cards: %d, want 6-10", gap)
 	}
 	if code.Bounds[0] != canvas.Bounds[0] || code.Bounds[2] != canvas.Bounds[2] {
 		t.Fatalf("code is not aligned with the canvas column: canvas %v, code %v", canvas.Bounds, code.Bounds)
@@ -313,6 +310,7 @@ func TestWorkspaceCards(t *testing.T) {
 		app.State("command", "name", "sidebar-width", "width", 360)
 		app.Settle()
 		checkIcons(true, false)
+		expandedCanvas := app.Find(qa.ID("canvas-card")).Node().Bounds
 		expandedX := app.Find(qa.ID("document-title")).Node().Bounds[0]
 		app.Shot("workspace-sidebar-wide")
 		app.State("command", "name", "toolbar", "item", "sidebar")
@@ -339,8 +337,31 @@ func TestWorkspaceCards(t *testing.T) {
 			t.Fatalf("hidden sidebar: gap after toggle-sidebar is %d, want 8 +/- 1", gap)
 		}
 		app.Shot("workspace-sidebar-hidden")
+		hiddenCanvas := app.Find(qa.ID("canvas-card")).Node().Bounds
+		hiddenCode := app.Find(qa.ID("code-card")).Node().Bounds
+		if hiddenCanvas[0] != 4 || hiddenCode[0] != hiddenCanvas[0] || hiddenCode[2] != hiddenCanvas[2] {
+			t.Fatalf("hidden sidebar: canvas %v, code %v", hiddenCanvas, hiddenCode)
+		}
+		app.State("command", "name", "toolbar", "item", "inspector")
+		app.State("command", "name", "toolbar", "item", "code")
+		app.Settle()
+		allHidden := app.Find(qa.ID("canvas-card")).Node().Bounds
+		frame := state(t, app).Frame
+		if len(frame) != 4 || allHidden[0] != 4 || frame[2]-(allHidden[0]+allHidden[2]) != 4 {
+			t.Fatalf("all panels hidden: canvas %v, frame %v", allHidden, frame)
+		}
+		app.Shot("workspace-all-hidden")
+		app.State("command", "name", "toolbar", "item", "code")
+		app.State("command", "name", "toolbar", "item", "inspector")
+		app.Settle()
+		if got := app.Find(qa.ID("canvas-card")).Node().Bounds; got != hiddenCanvas {
+			t.Fatalf("restored inspector and code: canvas %v, want %v", got, hiddenCanvas)
+		}
 		app.State("command", "name", "toolbar", "item", "sidebar")
 		app.Settle()
+		if got := app.Find(qa.ID("canvas-card")).Node().Bounds; got != expandedCanvas {
+			t.Fatalf("restored sidebar: canvas %v, want %v", got, expandedCanvas)
+		}
 		checkTitlePosition("shown sidebar")
 		if shownX := app.Find(qa.ID("document-title")).Node().Bounds[0]; shownX != expandedX {
 			t.Fatalf("shown sidebar: document title X is %d, want expanded X %d", shownX, expandedX)
@@ -436,9 +457,10 @@ func TestWorkspaceCards(t *testing.T) {
 		}
 		for _, tc := range []struct {
 			cardID, text, id string
+			gap              float64
 		}{
-			{"canvas-card", "Comment Mode (C)", "comment-mode"},
-			{"inspector-card", "Hide Inspector", ""},
+			{"canvas-card", "Comment Mode (C)", "comment-mode", 16},
+			{"inspector-card", "Hide Inspector", "", 12},
 		} {
 			card := app.Find(qa.ID(tc.cardID)).Node()
 			icon := toolItem(tc.text)
@@ -457,8 +479,8 @@ func TestWorkspaceCards(t *testing.T) {
 				t.Fatalf("%s: no %s ink in %v", stage, tc.text, icon.Bounds)
 			}
 			gap := cardRight - right
-			if gap < 11 || gap > 13 {
-				t.Fatalf("%s: %s ink ends %.1f pt left of %s, want 12 +/- 1; icon %v card %v", stage, tc.text, gap, tc.cardID, icon.Bounds, card.Bounds)
+			if gap < tc.gap-1 || gap > tc.gap+1 {
+				t.Fatalf("%s: %s ink ends %.1f pt left of %s, want %.0f +/- 1; icon %v card %v", stage, tc.text, gap, tc.cardID, tc.gap, icon.Bounds, card.Bounds)
 			}
 		}
 	}

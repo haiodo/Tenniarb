@@ -275,6 +275,7 @@ func (v *Viewer) build() {
 	look.SetTitleVisible(v.win, false)
 	v.win.SetBackground(bgApp)
 	var sidebar, content, codePane *g.Panel
+	var canvasRight, canvasBottom, codeRight, canvasLeft, codeLeft *g.Panel
 	v.win.Add(
 		g.VBox(g.Ref(&sidebar), g.ID("sidebar"), g.Background(bgApp), g.Foreground(workspaceFG), g.Padding(0), g.Gap(0),
 			g.Split(g.Vertical(), g.Divider(), g.Grow(), g.Init(func(s *g.SplitView) { s.SetWeights(40, 60) }),
@@ -292,8 +293,8 @@ func (v *Viewer) build() {
 		g.VBox(g.Ref(&content), g.Background(bgApp), g.Foreground(workspaceFG), g.Padding(0), g.Gap(0),
 			g.VBox(g.Size(0, 4)),
 			g.HBox(g.Grow(), g.Padding(0), g.Gap(0),
-				g.VBox(g.Size(8, 0)),
-				paneCard("canvas-card", canvasBG, 3,
+				g.VBox(g.Size(7, 0), g.Ref(&canvasLeft)),
+				paneCard("canvas-card", canvasBG, 4,
 					g.VBox(g.Grow(), g.Ref(&v.canvasBody), g.Background(canvasBG), g.Padding(0), g.Gap(0),
 						g.HBox(g.ID("canvas-drag"), g.Ref(&v.titleDrag), g.GrowX(), g.Size(0, g.Scaled(34)), g.Padding(g.Scaled(6)),
 							g.Label("", g.ID("document-title"), g.Size(1, 0), g.GrowX(), g.Typeface(g.Type.BodyStrong), g.BindText(v.titleText))),
@@ -312,9 +313,9 @@ func (v *Viewer) build() {
 						view.NewWithOptions(v.scene, view.Options{Direct: true}, v.initView, g.Grow(), g.ID("canvas"),
 							g.Background(canvasBG))),
 					g.Ref(&v.canvasCard)),
-				g.VBox(g.Size(4, 0))),
-			g.VBox(g.Size(0, 4))),
-		v.codePane(&codePane),
+				g.VBox(g.Size(4, 0), g.Ref(&canvasRight))),
+			g.VBox(g.Size(0, 4), g.Ref(&canvasBottom))),
+		v.codePane(&codePane, &codeRight, &codeLeft),
 		v.inspectorPane())
 	look.DragsWindow(content)
 	look.DragsWindow(v.insp.panel)
@@ -327,17 +328,31 @@ func (v *Viewer) build() {
 		v.updateSidebarToolbar()
 	})
 	look.OnSidebarChange(v.win, func(visible bool, _ int) {
+		canvasLeft.SetVisible(visible)
+		codeLeft.SetVisible(visible)
 		v.updateSidebarToolbar()
 	})
 	look.SetContentFullHeight(v.win, true)
 	look.SetGlassTint(v.titleDrag, toolbarTint)
 	look.SetBottomPanel(v.win, content, codePane, g.Scaled(200))
+	canvasBottom.SetVisible(false)
+	look.OnBottomPanelChange(v.win, func(visible bool, _ int) {
+		if showPadding := !visible; canvasBottom.Visible() != showPadding {
+			canvasBottom.SetVisible(showPadding)
+		}
+	})
 	look.SetGlass(codePane, false)
 	codePane.SetBackground(bgApp)
 	look.SetInspector(v.win, content, v.insp.panel, inspectorWidth())
 	look.SetInspectorContentFullHeight(v.win, true)
 	look.SetInspectorEdgeLineVisible(v.win, false)
-	look.OnInspectorChange(v.win, func(_ bool, width int) {
+	canvasRight.SetVisible(false)
+	codeRight.SetVisible(false)
+	look.OnInspectorChange(v.win, func(visible bool, width int) {
+		if showPadding := !visible; canvasRight.Visible() != showPadding {
+			canvasRight.SetVisible(showPadding)
+			codeRight.SetVisible(showPadding)
+		}
 		if width < inspectorMinWidth() {
 			look.SetInspectorWidth(v.win, inspectorMinWidth())
 		}

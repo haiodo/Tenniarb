@@ -43,16 +43,16 @@ type props struct {
 }
 
 // codePane is the text of the properties under the canvas, as Swift shows it.
-func (v *Viewer) codePane(ref **g.Panel) g.Option {
+func (v *Viewer) codePane(ref, right, left **g.Panel) g.Option {
 	return g.VBox(g.Ref(ref), g.Grow(), g.Background(bgApp), g.Foreground(workspaceFG), g.Padding(0), g.Gap(0),
-		g.VBox(g.Size(0, 8)),
+		g.VBox(g.Size(0, 6)),
 		g.HBox(g.Grow(), g.Padding(0), g.Gap(0),
-			g.VBox(g.Size(8, 0)),
-			paneCard("code-card", bgShell, 3,
+			g.VBox(g.Size(7, 0), g.Ref(left)),
+			paneCard("code-card", bgShell, 4,
 				g.VBox(g.Grow(), g.Background(bgShell), g.Padding(0), g.Gap(0),
 					v.codeHeader(),
 					g.StyledText(g.NoBackground(), g.NoBorder(), g.Scrollbars(), g.Grow(), g.ID("props"), g.Init(v.initProps)))),
-			g.VBox(g.Size(4, 0))),
+			g.VBox(g.Size(4, 0), g.Ref(right))),
 		g.VBox(g.Size(0, 4)))
 }
 

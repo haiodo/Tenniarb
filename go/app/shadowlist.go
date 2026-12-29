@@ -130,8 +130,8 @@ func (in *inspector) shadowRows(id string, layers func() []editor.Prop, inherite
 		// Three fields in one row do not fit the value column: they were squeezed into stubs that showed a
 		// digit and a half. The pair keeps its row, the blur its own, the colour its own beside the button.
 		rows = append(rows,
-			styleRow("", xy),
-			styleRow("", blur),
+			xy,
+			blur,
 			styleRow("", append(color, remove)...))
 		refresh = append(refresh, xyRefresh, blurRefresh, func() { colorRefresh(kindNone) })
 	}

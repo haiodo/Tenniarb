@@ -63,6 +63,10 @@ func TestShadowFieldsFitTheValueColumn(t *testing.T) {
 			t.Errorf("%s is %d points wide: %v", id, b[2], b)
 		}
 	}
+	x, y, blur := boxes["insp-shadow-0-x"], boxes["insp-shadow-0-y"], boxes["insp-shadow-0-blur"]
+	if x[0] >= y[0] || x[1] != y[1] || x[1] >= blur[1] || blur[2] <= max(x[2], y[2]) {
+		t.Errorf("shadow field alignment: X %v, Y %v, blur %v", x, y, blur)
+	}
 }
 
 // keysOf names the shadow controls a dump held, for a message about the ones that are missing.

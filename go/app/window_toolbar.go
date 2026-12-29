@@ -28,15 +28,16 @@ func (v *Viewer) toolbar() {
 	items := append(leading, look.ToolbarItem{Space: true})
 	items = append(items, v.agentItems()...)
 	creation := v.creationItems()
-	if len(creation) > 0 {
-		items = append(items, look.ToolbarItem{ID: "creation-group", Small: true, Group: creation})
+	for i := range creation {
+		creation[i].Plain = true
 	}
-	items = append(items, look.ToolbarItem{ID: "zoom-group", Small: true, Group: []look.ToolbarItem{
-		look.ToolbarItem{Title: "Zoom Out", Symbol: "minus.magnifyingglass", Small: true, OnClick: func() { v.zoomBy(1 / ZoomStep) }},
-		look.ToolbarItem{Title: "Zoom In", Symbol: "plus.magnifyingglass", Small: true, OnClick: func() { v.zoomBy(ZoomStep) }},
-		look.ToolbarItem{Title: "Fit to Window", Symbol: "arrow.up.left.and.arrow.down.right", Small: true, OnClick: v.fitCommand},
-		look.ToolbarItem{Title: "Reset Zoom", Symbol: "1.magnifyingglass", IconSVG: []byte(resetZoomSVG), Small: true, OnClick: v.resetZoom},
-	}})
+	items = append(items, creation...)
+	items = append(items,
+		look.ToolbarItem{Title: "Zoom Out", Symbol: "minus.magnifyingglass", Small: true, Plain: true, OnClick: func() { v.zoomBy(1 / ZoomStep) }},
+		look.ToolbarItem{Title: "Zoom In", Symbol: "plus.magnifyingglass", Small: true, Plain: true, OnClick: func() { v.zoomBy(ZoomStep) }},
+		look.ToolbarItem{Title: "Fit to Window", Symbol: "arrow.up.left.and.arrow.down.right", Small: true, Plain: true, OnClick: v.fitCommand},
+		look.ToolbarItem{Title: "Reset Zoom", Symbol: "1.magnifyingglass", IconSVG: []byte(resetZoomSVG), Small: true, Plain: true, OnClick: v.resetZoom},
+	)
 	if v.exporting.active {
 		items = append(items, look.ToolbarItem{Title: "Export pages in progress; click for what is left", Text: v.exporting.text, Small: true,
 			ID: "export-progress", OnClick: v.showExportProgress})
