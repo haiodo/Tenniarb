@@ -232,8 +232,9 @@ func newDocFrom(t *testing.T, sh *Shell, doc *Document) *Viewer {
 			sh.docChanged(v)
 			sh.publish(DocEvent{Path: path, Kind: EventChange, Version: v.version})
 		},
-		OnElement: func() { v.state.Current = v.session.Element() },
-		Covers:    v.drawnCovers,
+		OnElement:      func() { v.state.Current = v.session.Element() },
+		CreationTarget: v.creationTarget,
+		Covers:         v.drawnCovers,
 	})
 	if err != nil {
 		t.Fatal(err)

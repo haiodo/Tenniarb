@@ -181,13 +181,14 @@ func (v *Viewer) startSession() {
 		return
 	}
 	s, err := editor.New(v.state.Current, editor.Options{
-		PCKeys:        runtime.GOOS != "darwin",
-		OnModelChange: v.onChange,
-		OnRedraw:      v.onRedraw,
-		OnElement:     v.onElement,
-		OnEdit:        v.onEdit,
-		OnOperation:   v.showOperation,
-		OnError:       v.showStoreError,
+		PCKeys:         runtime.GOOS != "darwin",
+		OnModelChange:  v.onChange,
+		OnRedraw:       v.onRedraw,
+		OnElement:      v.onElement,
+		CreationTarget: v.creationTarget,
+		OnEdit:         v.onEdit,
+		OnOperation:    v.showOperation,
+		OnError:        v.showStoreError,
 		// The picture has the last word on what a press finds: the canvas knows what it drew there.
 		Covers: v.drawnCovers,
 		// The session asks the canvas where the items are: one engine draws and answers for the diagram.

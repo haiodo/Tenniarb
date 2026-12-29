@@ -233,7 +233,7 @@ func (s *Session) AddTopItem() { s.addItem(nil, false) }
 // AddRectangle adds a positioned rectangle as one edit and selects it.
 func (s *Session) AddRectangle(r geometry.Rect) {
 	defer s.EndEvent()
-	if s.opts.Readonly || r.Width <= 0 || r.Height <= 0 {
+	if s.opts.Readonly || s.element.Kind == model.KindRoot || r.Width <= 0 || r.Height <= 0 {
 		return
 	}
 	name := "Rectangle"
@@ -285,6 +285,12 @@ func (s *Session) AddNewItem(copyProps bool) {
 
 func (s *Session) addItem(from *model.DiagramItem, copyProps bool) {
 	defer s.EndEvent()
+	if s.opts.Readonly {
+		return
+	}
+	if s.element.Kind == model.KindRoot && (s.opts.CreationTarget == nil || !s.opts.CreationTarget()) {
+		return
+	}
 	if s.opts.Readonly {
 		return
 	}

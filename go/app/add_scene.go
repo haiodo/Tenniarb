@@ -39,7 +39,9 @@ func (v *Viewer) creationItems() []look.ToolbarItem {
 		}
 		return append(items, v.drawRectangleItem())
 	}
-	item := look.ToolbarItem{Title: "New Item", ID: "create-item", Symbol: "plus.square", IconSVG: []byte(createItemIcon), Enabled: v.createEnabled, Small: true, OnClick: func() { v.creationTarget(); v.session.AddTopItem() }}
+	item := look.ToolbarItem{Title: "New Item", ID: "create-item", Symbol: "plus.square", IconSVG: []byte(createItemIcon), Enabled: v.createEnabled, Small: true, OnClick: func() {
+		v.session.AddTopItem()
+	}}
 	if v.createMode == "classic" {
 		return []look.ToolbarItem{item, {Title: "New Linked Item - Select an item to link", ID: "create-linked", Symbol: "link", IconSVG: []byte(createLinkIcon), Small: true, Enabled: v.createLinked, OnClick: func() { v.session.AddNewItem(false) }}, v.drawRectangleItem()}
 	}
@@ -75,20 +77,30 @@ func (v *Viewer) showCreateScreen() {
 	entries := v.screenSizeEntries()
 	for i := range entries {
 		run := entries[i].Run
-		entries[i].Run = func() { v.creationTarget(); run() }
+		entries[i].Run = func() {
+			v.creationTarget()
+			run()
+		}
 	}
 	fillMenu(v.createScreen, entries)
 	v.createScreen.Show()
 }
 
-func (v *Viewer) creationTarget() {
-	if v.state.Doc.Model == nil || v.state.Current != &v.state.Doc.Model.Element || len(v.state.Current.Items) != 0 || len(v.state.Current.Elements) != 1 {
-		return
+func (v *Viewer) creationTarget() bool {
+	if v.session == nil || v.session.Readonly() || v.state.Current == nil {
+		return false
 	}
-	e := v.state.Current.Elements[0]
-	if len(e.Items) == 0 && len(e.Elements) == 0 && !model.SceneElement(e) {
-		v.selectElement(e)
+	if v.state.Current.Kind != model.KindRoot {
+		return true
 	}
+	if len(v.state.Current.Elements) == 1 && !model.SceneElement(v.state.Current.Elements[0]) {
+		v.selectElement(v.state.Current.Elements[0])
+		return true
+	}
+	if v.win != nil {
+		v.notice("Select a diagram before adding an item.")
+	}
+	return false
 }
 
 func (v *Viewer) syncCreationBar() {

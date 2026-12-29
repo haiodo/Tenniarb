@@ -4,6 +4,7 @@ package app
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/haiodo/gowt/gfx"
@@ -24,6 +25,35 @@ func TestCreationTargetInNewDocument(t *testing.T) {
 	v.session.Undo()
 	if len(v.state.Current.Items) != 0 {
 		t.Fatalf("undo did not empty the diagram: %s", v.text)
+	}
+}
+
+func TestRootTabCreatesInOnlyDiagram(t *testing.T) {
+	v := newDoc(t, &Shell{dir: t.TempDir()}, "", `element "Diagram" { item Existing; element Child {} }`)
+	v.session.SetElement(&v.session.Root().Element)
+	v.session.AddNewItem(false)
+	v.session.AddNewItem(false)
+	if v.state.Current != v.session.Root().Elements[0] || len(v.state.Current.Items) != 4 {
+		t.Fatalf("items not created in diagram: %s", v.text)
+	}
+	if len(v.session.Root().Items) != 0 || !strings.Contains(v.text, "Untitled 2") {
+		t.Fatalf("items not saved in diagram: %s", v.text)
+	}
+	v.session.Undo()
+	if strings.Contains(v.text, "Untitled 2") {
+		t.Fatalf("undo failed: %s", v.text)
+	}
+}
+
+func TestRootTabRequiresUnambiguousDiagram(t *testing.T) {
+	for _, text := range []string{`element A {}; element B {}`, `element A { kind Screen }`} {
+		v := newDoc(t, &Shell{dir: t.TempDir()}, "", text)
+		v.session.SetElement(&v.session.Root().Element)
+		before := v.text
+		v.session.AddNewItem(false)
+		if v.text != before || len(v.session.Root().Items) != 0 {
+			t.Fatalf("ambiguous root changed: %s", v.text)
+		}
 	}
 }
 

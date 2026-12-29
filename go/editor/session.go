@@ -54,7 +54,8 @@ type Options struct {
 	// OnRedraw is called when the scene, the selection or a preview changed.
 	OnRedraw func(Redraw)
 	// OnElement is called when the edited element changes (SetElement, or the old one was removed).
-	OnElement func()
+	OnElement      func()
+	CreationTarget func() bool
 	// OnEdit asks the window to open its inline editor on item (double click, Enter): call
 	// BeginEdit, show the text and call FinishEdit.
 	OnEdit func(item *model.DiagramItem, mode EditMode)

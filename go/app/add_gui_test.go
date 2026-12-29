@@ -137,6 +137,47 @@ func TestTabAddsLinkedItems(t *testing.T) {
 	}
 }
 
+func TestTabFromVirtualRoot(t *testing.T) {
+	if os.Getenv("GOWT_GUI_TEST") == "" {
+		t.Skip("set GOWT_GUI_TEST=1 to open windows")
+	}
+	h := qaHelpers{t: t, app: qatest.App(t)}
+	a := h.app
+	file := filepath.Join(t.TempDir(), "root.tenn")
+	initial := "element Diagram { item Existing { pos 0 0 }; element Nested { item Child { pos 0 0 } } }\n"
+	if err := os.WriteFile(file, []byte(initial), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.open(file)
+	a.State("command", "name", "close-others")
+	a.State("select", "path", file, "element", []string{}, "nodes", []string{})
+	a.Settle()
+	a.Find(qa.ID("canvas")).Focus()
+	a.Key("Tab")
+	a.Settle()
+	first := editor(t, a)
+	if len(first.Selection) != 1 || len(first.Element) != 1 || first.Element[0] != "Diagram" {
+		t.Fatalf("first Tab selection: %+v", first)
+	}
+	name := first.Selection[0]
+	box := first.Screen[name]
+	if len(box) != 4 || box[2] <= 0 || box[3] <= 0 || !strings.Contains(h.text(), "item \""+name+"\"") {
+		t.Fatalf("first item is not drawn and saved: %v\n%s", box, h.text())
+	}
+	firstText := h.text()
+	a.Key("Tab")
+	a.Settle()
+	second := editor(t, a)
+	if len(second.Selection) != 1 || second.Selection[0] == name || len(second.Screen[second.Selection[0]]) != 4 || !strings.Contains(h.text(), "link \""+name+"\" \""+second.Selection[0]+"\"") {
+		t.Fatalf("second Tab did not add a visible linked item: %+v\n%s", second, h.text())
+	}
+	a.Key("Mod+Z")
+	a.Settle()
+	if h.text() != firstText {
+		t.Fatalf("undo did not restore the first item:\n%s", h.text())
+	}
+}
+
 func TestCreationBar(t *testing.T) {
 	if os.Getenv("GOWT_GUI_TEST") == "" {
 		t.Skip("set GOWT_GUI_TEST=1 to open windows")

@@ -341,7 +341,9 @@ func (v *Viewer) startRectangle() {
 		v.setCommentMode(false)
 	}
 	if !v.sceneMode() {
-		v.creationTarget()
+		if !v.creationTarget() {
+			return
+		}
 	}
 	v.rectMode = true
 	v.view.SetCursor(view.CursorCrosshair)
