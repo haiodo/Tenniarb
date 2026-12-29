@@ -4,7 +4,6 @@ package app
 
 import (
 	"os"
-	"runtime"
 	"time"
 
 	g "github.com/haiodo/gowt"
@@ -129,10 +128,6 @@ type Viewer struct {
 	sidebarRecheck     bool
 	sidebarMore        *g.Menu
 	titleDrag          *g.Panel
-	titleSpacer        *g.Panel
-	titleLabel         *g.LabelView
-	titleInset         int
-	titleWidth         int
 
 	id         string // names the stash of an untitled document
 	autosave   *Debounce
@@ -301,8 +296,7 @@ func (v *Viewer) build() {
 				paneCard("canvas-card", canvasBG, 3,
 					g.VBox(g.Grow(), g.Ref(&v.canvasBody), g.Background(canvasBG), g.Padding(0), g.Gap(0),
 						g.HBox(g.ID("canvas-drag"), g.Ref(&v.titleDrag), g.GrowX(), g.Size(0, g.Scaled(34)), g.Padding(g.Scaled(6)),
-							g.VBox(g.Size(0, 0), g.Ref(&v.titleSpacer)),
-							g.Label("", g.ID("document-title"), g.Size(1, 0), g.Ref(&v.titleLabel), g.Typeface(g.Type.BodyStrong), g.BindText(v.titleText))),
+							g.Label("", g.ID("document-title"), g.Size(1, 0), g.GrowX(), g.Typeface(g.Type.BodyStrong), g.BindText(v.titleText))),
 						g.HBox(g.GrowX(), g.Padding(0), g.Gap(g.Scaled(6)),
 							g.Text(g.ID("banner"), g.Multiline(), g.ReadOnly(), g.NoBorder(), g.GrowX(),
 								g.Size(0, g.Scaled(36)), g.Ref(&v.banner)),
@@ -330,14 +324,13 @@ func (v *Viewer) build() {
 	look.SetSidebarFullHeight(v.win, true) // the outline scrolls under the toolbar
 	look.SetSidebarMinWidth(v.win, sidebarMinWidth(36))
 	look.OnSidebarResize(v.win, func(visible bool, _ int) {
-		v.updateDocumentTitle(visible)
 		v.updateSidebarToolbar()
 	})
 	look.OnSidebarChange(v.win, func(visible bool, _ int) {
-		v.updateDocumentTitle(visible)
 		v.updateSidebarToolbar()
 	})
 	look.SetContentFullHeight(v.win, true)
+	look.SetGlassTint(v.titleDrag, toolbarTint)
 	look.SetBottomPanel(v.win, content, codePane, g.Scaled(200))
 	look.SetGlass(codePane, false)
 	codePane.SetBackground(bgApp)
@@ -352,6 +345,7 @@ func (v *Viewer) build() {
 	})
 	look.SetGlass(v.insp.panel, false)
 	v.insp.panel.SetBackground(bgApp)
+	look.SetToolbarHeaders(v.win, look.ToolbarHeaders{Content: v.titleDrag, ContentCard: v.canvasCard, Inspector: v.insp.topSpacer})
 	v.toolbar()
 	v.win.SetSize(1180, 760)
 	v.win.SetMinSize(820, 440)
@@ -362,26 +356,6 @@ func (v *Viewer) build() {
 	v.dragAndDrop()
 	v.dragComponents()
 	v.updateTitle()
-}
-
-func (v *Viewer) updateDocumentTitle(visible bool) {
-	inset := 0
-	if !visible && runtime.GOOS == "darwin" {
-		naturalLeading := 8 + 3 + 12 + g.Scaled(6)
-		inset = max(0, 92+v.measuredSidebarItemWidth()-naturalLeading)
-	}
-	v.setDocumentTitleInset(inset)
-}
-
-func (v *Viewer) setDocumentTitleInset(inset int) {
-	if inset == v.titleInset || v.titleDrag == nil || v.titleDrag.Unwrap().IsDisposed() {
-		return
-	}
-	v.titleInset = inset
-	data := v.titleSpacer.Unwrap().GetLayoutData().(*swt.GridData)
-	data.WidthHint = int32(inset)
-	v.titleDrag.Relayout()
-	v.sizeDocumentTitle()
 }
 
 // paneCard follows Rex: one VBox row keeps Section from adding separators between the child's rows.
@@ -422,7 +396,6 @@ func (v *Viewer) initView(vw *view.View) {
 	vw.OnKey(v.onKey)
 	vw.OnResize(func(int, int) {
 		v.syncCreationBar()
-		v.sizeDocumentTitle()
 		if v.pendingFit {
 			v.applyInitialCamera()
 		}
@@ -442,39 +415,4 @@ func (v *Viewer) initView(vw *view.View) {
 			}
 		}
 	})
-}
-
-func (v *Viewer) sizeDocumentTitle() {
-	if v.view == nil || v.titleLabel == nil || v.titleDrag == nil {
-		return
-	}
-	w, _ := v.view.Canvas().Size()
-	width := w - v.titleInset - g.Scaled(18)
-	if runtime.GOOS == "darwin" {
-		count := 0
-		switch v.createMode {
-		case "empty", "classic":
-			count = 3
-		case "scene":
-			count = len(SceneKinds) + 1
-		case "scene-small":
-			count = 1
-		}
-		width -= v.measuredSidebarItemWidth()*(5+count) + g.Scaled(8)
-		if v.agent.bar {
-			width -= max(look.ToolbarItemWidth(v.win, "agent-status"), g.Scaled(100))
-			width -= max(look.ToolbarItemWidth(v.win, "agent-follow"), g.Scaled(60))
-		}
-		if v.exporting.active {
-			width -= max(look.ToolbarItemWidth(v.win, "export-progress"), g.Scaled(100))
-		}
-	}
-	width = max(1, width)
-	if width == v.titleWidth {
-		return
-	}
-	v.titleWidth = width
-	data := v.titleLabel.Unwrap().GetLayoutData().(*swt.GridData)
-	data.WidthHint = int32(width)
-	v.titleDrag.Relayout()
 }

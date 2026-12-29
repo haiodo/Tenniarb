@@ -9,6 +9,8 @@ import (
 
 const resetZoomSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M9.5 9.5l1-1v5"/></svg>`
 
+var toolbarTint = g.RGB{R: 116, G: 133, B: 153}.Alpha(51)
+
 // toolbar is the unified window toolbar: element, item pane and sidebar buttons, zoom, new item, inspector, and the
 // Goto Item search.
 func (v *Viewer) toolbar() {
@@ -47,8 +49,6 @@ func (v *Viewer) toolbar() {
 		look.ToolbarItem{Title: "Hide Inspector", Symbol: "sidebar.right", Inspector: true, Small: true, OnClick: v.toggleInspector},
 	)
 	look.SetToolbar(v.win, items...)
-	v.sizeDocumentTitle()
-	v.syncInspectorInset()
 	v.scheduleSidebarRecheck()
 }
 
@@ -88,7 +88,6 @@ func (v *Viewer) updateSidebarToolbar() {
 	}
 	variant := sidebarToolbarVariant(width, itemWidth)
 	if itemWidth == v.sidebarMetric && variant == v.sidebarVariant {
-		v.syncInspectorInset()
 		return
 	}
 	v.toolbar()

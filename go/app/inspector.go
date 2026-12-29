@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	g "github.com/haiodo/gowt"
-	"github.com/haiodo/gowt/look"
 	"github.com/haiodo/gowt/swt"
 
 	"github.com/haiodo/tenniarb/go/editor"
@@ -130,7 +129,6 @@ type inspector struct {
 	loading   bool
 	pending   bool
 	topSpacer *g.Panel
-	topInset  int
 }
 
 func (in *inspector) src() propSrc { return in.v.selSrc() }
@@ -433,20 +431,6 @@ func (in *inspector) refresh() {
 	}
 }
 
-func (v *Viewer) syncInspectorInset() {
-	if v.insp == nil || v.insp.topSpacer == nil || v.insp.topSpacer.Unwrap().IsDisposed() {
-		return
-	}
-	inset := look.TitleToolbarHeight(v.win)
-	if inset == v.insp.topInset {
-		return
-	}
-	v.insp.topInset = inset
-	data := v.insp.topSpacer.Unwrap().GetLayoutData().(*swt.GridData)
-	data.HeightHint = int32(inset)
-	v.insp.topSpacer.Relayout()
-}
-
 // inspectorPane is the right column.
 func (v *Viewer) inspectorPane() g.Option {
 	v.insp = &inspector{v: v}
@@ -455,7 +439,7 @@ func (v *Viewer) inspectorPane() g.Option {
 		g.HBox(g.Grow(), g.Padding(0), g.Gap(0),
 			paneCard("inspector-card", bgShell, 6,
 				g.VBox(g.Grow(), g.Background(bgShell), g.Padding(0), g.Gap(0),
-					g.VBox(g.ID("inspector-drag"), g.GrowX(), g.Size(0, 0), g.Ref(&v.insp.topSpacer)),
+					g.HBox(g.ID("inspector-drag"), g.GrowX(), g.Size(0, g.Scaled(34)), g.Ref(&v.insp.topSpacer)),
 					v.insp.build())),
 			g.VBox(g.Size(4, 0))),
 		g.VBox(g.Size(0, 4)))

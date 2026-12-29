@@ -201,6 +201,10 @@ func TestWorkspaceCards(t *testing.T) {
 		}
 	}
 	checkTitlePosition("initial")
+	header := app.Find(qa.ID("inspector-drag")).Node()
+	if !header.Visible || header.Bounds[2] <= 0 || header.Bounds[3] <= 0 {
+		t.Fatalf("inspector header bounds: %+v", header)
+	}
 	var titleLabels []qa.Node
 	var findTitleLabels func([]qa.Node)
 	findTitleLabels = func(nodes []qa.Node) {
